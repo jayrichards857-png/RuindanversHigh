@@ -9,11 +9,19 @@
  */
 import { mulberry32, poisson, skewed } from "./random";
 import { CLASS_PERIODS, demandFactor } from "./schedule";
-import { DEFAULT_CAPACITY, DEFAULT_POLICIES, DWELL_MEDIAN_MIN, FACILITIES } from "./school";
+import { DEFAULT_CAPACITY, DEFAULT_POLICIES, DESTINATIONS, DWELL_MEDIAN_MIN, FACILITIES } from "./school";
 import { previousSchoolDays } from "./seed";
 import type { DestinationKind, FacilityId } from "./types";
 
 export const BLOCKS = CLASS_PERIODS; // P1–P4, Lunch, P5–P7
+
+export const KIND_LIMIT: Record<DestinationKind, number> = {
+  bathroom: DEFAULT_POLICIES["bath-1"].timeLimitMin,
+  nurse: DEFAULT_POLICIES.nurse.timeLimitMin,
+  office: DEFAULT_POLICIES.office.timeLimitMin,
+  library: DEFAULT_POLICIES.library.timeLimitMin,
+  counseling: DEFAULT_POLICIES.counseling.timeLimitMin,
+};
 const DWELL_MEAN = DWELL_MEDIAN_MIN * Math.exp(0.4 ** 2 / 2);
 
 export interface DayRecord {
@@ -21,7 +29,22 @@ export interface DayRecord {
   passes: number;
   passesByBlock: number[];
   passesByKind: Record<DestinationKind, number>;
-  durations: { kind: DestinationKind; minutes: number }[];
+  durations: { kind: DestinationKind; dest: string; minutes: number }[];
+  /** Passes per destination id, per class period (pass records). */
+  passesByDest: Record<string, number[]>;
+  /** Minutes each destination was closed or unavailable during school hours (fictional). */
+  unavailableMin: Record<string, number>;
+  /** Closure events per destination (fictional). */
+  closures: Record<string, number>;
+  /** Request outcomes (pass records). */
+  outcomes: { approved: number; denied: number; expired: number; cancelled: number };
+  /** Mean seconds from request to decision for teacher-approved requests. */
+  waitMeanSec: number;
+  /** Passes whose duration ran past the destination limit, and past the unresolved threshold. */
+  overdue: number;
+  unresolved: number;
+  /** Anonymous estimate adjustments (clamps and staff corrections) per facility. */
+  adjustments: Record<FacilityId, number>;
   /** per facility */
   entries: Record<FacilityId, number>;
   entriesByBlock: Record<FacilityId, number[]>;
@@ -39,12 +62,32 @@ export const SLOT_STARTS: number[] = (() => {
 })();
 
 const KIND_SHARE: [DestinationKind, number][] = [
-  ["bathroom", 0.62],
-  ["library", 0.17],
+  ["bathroom", 0.6],
+  ["library", 0.16],
   ["nurse", 0.11],
-  ["office", 0.1],
+  ["office", 0.09],
+  ["counseling", 0.04],
 ];
-const KIND_MEDIAN: Record<DestinationKind, number> = { bathroom: 5.2, nurse: 13, office: 7, library: 17 };
+/** Lunch shifts demand toward the library and nurse. */
+const LUNCH_SHARE: [DestinationKind, number][] = [
+  ["bathroom", 0.5],
+  ["library", 0.27],
+  ["nurse", 0.12],
+  ["office", 0.07],
+  ["counseling", 0.04],
+];
+/** Daily chance of an unplanned closure for each destination (fictional). */
+const CLOSURE_ODDS: Record<string, number> = { "bath-1": 0.06, "bath-2": 0.08, "bath-3": 0.14, nurse: 0.05, office: 0.02, library: 0.1, counseling: 0.06 };
+
+/** Second-floor demand has trended upward over the last three weeks. */
+function floorLift(id: FacilityId, index: number) {
+  return id === "bath-2" ? 1 + Math.max(0, 0.55 * (1 - index / 15)) : 1;
+}
+
+/** Minutes of the school day covered by the class periods. */
+export const SCHOOL_DAY_MIN = BLOCKS[BLOCKS.length - 1].end - BLOCKS[0].start;
+
+const KIND_MEDIAN: Record<DestinationKind, number> = { bathroom: 5.2, nurse: 13, office: 7, library: 17, counseling: 15 };
 
 function blockDemand(b: (typeof BLOCKS)[number]) {
   let total = 0;
@@ -70,21 +113,50 @@ function generateDay(date: number, index: number): DayRecord {
     return poisson(rng, base);
   });
   const passes = passesByBlock.reduce((a, b) => a + b, 0);
-  const passesByKind = { bathroom: 0, nurse: 0, office: 0, library: 0 } as Record<DestinationKind, number>;
+  const passesByKind = { bathroom: 0, nurse: 0, office: 0, library: 0, counseling: 0 } as Record<DestinationKind, number>;
   const durations: DayRecord["durations"] = [];
-  for (let i = 0; i < passes; i++) {
-    let r = rng();
-    let kind: DestinationKind = "bathroom";
-    for (const [k, share] of KIND_SHARE) {
-      if (r < share) {
-        kind = k;
-        break;
+  const passesByDest: Record<string, number[]> = Object.fromEntries(DESTINATIONS.map((d) => [d.id, BLOCKS.map(() => 0)]));
+  const floorWeights = FACILITIES.map((f) => f.baseRate * floorLift(f.id, index));
+  const floorTotal = floorWeights.reduce((a, b) => a + b, 0);
+  BLOCKS.forEach((b, bi) => {
+    const shares = b.kind === "lunch" ? LUNCH_SHARE : KIND_SHARE;
+    for (let i = 0; i < passesByBlock[bi]; i++) {
+      let r = rng();
+      let kind: DestinationKind = "bathroom";
+      for (const [k, share] of shares) {
+        if (r < share) {
+          kind = k;
+          break;
+        }
+        r -= share;
       }
-      r -= share;
+      let dest: string = kind;
+      if (kind === "bathroom") {
+        let f = rng() * floorTotal;
+        dest = FACILITIES[FACILITIES.length - 1].id;
+        for (let j = 0; j < FACILITIES.length; j++) {
+          if (f < floorWeights[j]) {
+            dest = FACILITIES[j].id;
+            break;
+          }
+          f -= floorWeights[j];
+        }
+      }
+      passesByKind[kind]++;
+      passesByDest[dest][bi]++;
+      durations.push({ kind, dest, minutes: Math.max(0.8, skewed(rng, KIND_MEDIAN[kind], kind === "bathroom" ? 0.38 : 0.42)) });
     }
-    passesByKind[kind]++;
-    durations.push({ kind, minutes: Math.max(0.8, skewed(rng, KIND_MEDIAN[kind], kind === "bathroom" ? 0.38 : 0.42)) });
-  }
+  });
+
+  const overdue = durations.filter((d) => d.minutes > KIND_LIMIT[d.kind]).length;
+  const unresolved = durations.filter((d) => d.minutes > KIND_LIMIT[d.kind] + 7).length;
+  const outcomes = {
+    approved: passes,
+    denied: poisson(rng, passes * 0.055 * dayFactor),
+    expired: poisson(rng, passes * 0.022),
+    cancelled: poisson(rng, passes * 0.018),
+  };
+  const waitMeanSec = 38 + 30 * (dayFactor - 0.85) + rng() * 22;
 
   // ---- facility counts (anonymous, aggregate) ----
   const entries = {} as Record<FacilityId, number>;
@@ -94,7 +166,7 @@ function generateDay(date: number, index: number): DayRecord {
   for (const f of FACILITIES) {
     const cap = DEFAULT_CAPACITY[f.id];
     // the second floor has trended upward over the last three weeks
-    const lift = f.id === "bath-2" ? 1 + Math.max(0, 0.55 * (1 - index / 15)) : 1;
+    const lift = floorLift(f.id, index);
     const rate = (m: number) => f.baseRate * demandFactor(m) * dayFactor * lift;
     entriesByBlock[f.id] = BLOCKS.map((b) => {
       let lambda = 0;
@@ -114,7 +186,29 @@ function generateDay(date: number, index: number): DayRecord {
     });
   }
 
-  return { date, passes, passesByBlock, passesByKind, durations, entries, entriesByBlock, occByBlock, occBySlot };
+  const adjustments = {} as Record<FacilityId, number>;
+  for (const f of FACILITIES) adjustments[f.id] = poisson(rng, entries[f.id] * f.missRate * 0.7 + 0.3);
+
+  // ---- availability (fictional closures: maintenance, nurse coverage, library class bookings) ----
+  const unavailableMin: Record<string, number> = {};
+  const closures: Record<string, number> = {};
+  for (const d of DESTINATIONS) {
+    const p = CLOSURE_ODDS[d.id] ?? 0.04;
+    let minutes = 0;
+    let count = 0;
+    if (rng() < p) {
+      count++;
+      minutes += 15 + Math.round(rng() * 45);
+    }
+    if (rng() < p / 4) {
+      count++;
+      minutes += 10 + Math.round(rng() * 20);
+    }
+    unavailableMin[d.id] = minutes;
+    closures[d.id] = count;
+  }
+
+  return { date, passes, passesByBlock, passesByKind, passesByDest, durations, outcomes, waitMeanSec, overdue, unresolved, entries, entriesByBlock, occByBlock, occBySlot, adjustments, unavailableMin, closures };
 }
 
 const cache = new Map<number, DayRecord[]>();
@@ -138,9 +232,4 @@ export function quantile(sorted: number[], q: number) {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
-export const KIND_LIMIT: Record<DestinationKind, number> = {
-  bathroom: DEFAULT_POLICIES["bath-1"].timeLimitMin,
-  nurse: DEFAULT_POLICIES.nurse.timeLimitMin,
-  office: DEFAULT_POLICIES.office.timeLimitMin,
-  library: DEFAULT_POLICIES.library.timeLimitMin,
-};
+

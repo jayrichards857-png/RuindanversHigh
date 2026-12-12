@@ -401,6 +401,7 @@ export function NumberStepper({
   step = 1,
   suffix,
   label,
+  disabled,
 }: {
   value: number;
   onChange: (v: number) => void;
@@ -409,6 +410,7 @@ export function NumberStepper({
   step?: number;
   suffix?: string;
   label: string;
+  disabled?: boolean;
 }) {
   const set = (v: number) => onChange(Math.max(min, Math.min(max, v)));
   return (
@@ -417,7 +419,7 @@ export function NumberStepper({
         type="button"
         className="grid h-9 w-9 place-items-center text-lg font-semibold text-ink-2 hover:bg-canvas disabled:opacity-40"
         onClick={() => set(value - step)}
-        disabled={value <= min}
+        disabled={disabled || value <= min}
         aria-label={`Decrease ${label}`}
       >
         −
@@ -430,7 +432,7 @@ export function NumberStepper({
         type="button"
         className="grid h-9 w-9 place-items-center text-lg font-semibold text-ink-2 hover:bg-canvas disabled:opacity-40"
         onClick={() => set(value + step)}
-        disabled={value >= max}
+        disabled={disabled || value >= max}
         aria-label={`Increase ${label}`}
       >
         +

@@ -1,19 +1,21 @@
 import { mulberry32, pick, skewed } from "./random";
-import { CLASS_PERIODS, DEMO_START_MINUTE, FIRST_BELL } from "./schedule";
+import { CLASS_PERIODS, DEFAULT_SCHEDULE_SETTINGS, DEMO_START_MINUTE, FIRST_BELL } from "./schedule";
 import {
   DEFAULT_CAPACITY,
   DEFAULT_POLICIES,
   DESTINATIONS,
   PERSONA,
   REASONS,
+  SCHOOL,
   STUDENTS,
   getDestination,
   getStudent,
+  getTeacher,
   studentName,
 } from "./school";
-import type { ActivityEvent, DemoState, Pass, Settings } from "./types";
+import type { ActivityEvent, Announcement, AuditEntry, DemoState, Pass, Settings, StudentException } from "./types";
 
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 
 const MIN = 60_000;
 
@@ -23,10 +25,40 @@ export const DEFAULT_SETTINGS: Settings = {
   backgroundActivity: true,
   cameraFeedRunning: true,
   classPassLimit: 3,
+  classLimits: {},
+  maxSchoolwidePasses: 30,
   busyThresholdPct: 60,
   congestedThresholdPct: 85,
   facilityCapacity: { ...DEFAULT_CAPACITY },
   policies: JSON.parse(JSON.stringify(DEFAULT_POLICIES)),
+  escalation: { reminderBeforeMin: 3, overdueGraceMin: 0, unresolvedAfterMin: 7, returnConfirmMin: 5 },
+  periodRules: {
+    first: { mode: "standard", noPassFirstMin: 10, noPassLastMin: 0, classLimit: null },
+    morning: { mode: "standard", noPassFirstMin: 5, noPassLastMin: 0, classLimit: null },
+    lunch: { mode: "auto-approve", noPassFirstMin: 0, noPassLastMin: 0, classLimit: null },
+    afternoon: { mode: "standard", noPassFirstMin: 5, noPassLastMin: 0, classLimit: null },
+    passing: { mode: "standard", noPassFirstMin: 0, noPassLastMin: 0, classLimit: null },
+    dismissal: { mode: "urgent-only", noPassFirstMin: 0, noPassLastMin: 0, classLimit: null },
+  },
+  gradeRules: {
+    "9": { dailyLimit: 5, extraMinutes: 0, approval: "inherit" },
+    "10": { dailyLimit: 6, extraMinutes: 0, approval: "inherit" },
+    "11": { dailyLimit: null, extraMinutes: 0, approval: "inherit" },
+    "12": { dailyLimit: null, extraMinutes: 2, approval: "inherit" },
+  },
+  schedule: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE_SETTINGS)),
+  general: { schoolName: SCHOOL.name, timezone: "America/Chicago", operatingStart: 7 * 60 + 30, operatingEnd: 15 * 60 + 30, academicYear: "2026–27" },
+  permissions: {
+    teacherSetClassLimit: true,
+    teacherGrantExtensions: true,
+    teacherEndPasses: true,
+    teacherSeeOccupancy: true,
+    substituteApprove: true,
+    substituteViewHistory: false,
+    studentSelfReturn: true,
+    studentSeeOccupancy: true,
+  },
+  privacy: { passRecordRetentionDays: 365, anonymousEventRetentionHours: 24, auditRetentionYears: 7, studentOccupancyDetail: "percent" },
 };
 
 /** The simulated school day: today if it is a weekday, otherwise the previous Friday. */
@@ -93,6 +125,7 @@ export function createInitialState(realNow = Date.now()): DemoState {
     if (p.status === "active" || p.status === "returned") {
       pass.decidedAt = requestedAt + 0.4 * MIN;
       pass.decidedBy = "teacher";
+      pass.decidedByName = getTeacher(pass.teacherId).displayName;
       pass.startedAt = pass.decidedAt;
       pass.plannedMinutes = p.planned;
     }
@@ -100,10 +133,12 @@ export function createInitialState(realNow = Date.now()): DemoState {
       pass.endedAt = pass.startedAt! + (p.dur ?? 5) * MIN;
       pass.endedBy = "student";
       pass.returnVerified = p.verified ?? true;
+      if (pass.returnVerified) pass.confirmedAt = pass.endedAt;
     }
     if (p.status === "denied") {
       pass.decidedAt = requestedAt + 0.6 * MIN;
       pass.decidedBy = "teacher";
+      pass.decidedByName = getTeacher(pass.teacherId).displayName;
       pass.denialReason = p.denial;
     }
     if (p.status === "expired") {
@@ -175,9 +210,161 @@ export function createInitialState(realNow = Date.now()): DemoState {
   }
 
   const activity = buildActivity(passes, schoolNow);
+  const DAY = 24 * 60 * MIN;
+  const at = (dayMs: number, h: number, m: number) => dayMs + (h * 60 + m) * MIN;
+  const today = midnight.getTime();
+
+  /* --- Individual exceptions (fictional records) --------------------------- */
+  const marsh = PERSONA.admin.name;
+  const exceptions: StudentException[] = [
+    {
+      id: "EX-seed-1",
+      studentId: "s-amara",
+      kind: "accommodation",
+      extraMinutes: 5,
+      reason: "Health plan on file — unrestricted restroom and nurse access (fictional demo record)",
+      authorizedBy: marsh,
+      effectiveFrom: today - 30 * DAY,
+      expiresAt: today + 180 * DAY,
+      reviewAt: today + 42 * DAY,
+      createdAt: today - 30 * DAY,
+      history: [{ at: today - 30 * DAY, by: marsh, action: "Created", note: "Reviewed with the school nurse and family" }],
+    },
+    {
+      id: "EX-seed-2",
+      studentId: "s-hazel",
+      kind: "extended-time",
+      extraMinutes: 5,
+      reason: "Independent research project in the library",
+      authorizedBy: "Mr. Robert Hale",
+      effectiveFrom: today - 6 * DAY,
+      expiresAt: today + 21 * DAY,
+      reviewAt: today + 7 * DAY,
+      createdAt: today - 6 * DAY,
+      history: [{ at: today - 6 * DAY, by: "Mr. Robert Hale", action: "Created" }],
+    },
+    {
+      id: "EX-seed-3",
+      studentId: "s-jackson",
+      kind: "daily-limit",
+      dailyLimit: 3,
+      reason: "Attendance support plan agreed with the family",
+      authorizedBy: marsh,
+      effectiveFrom: today - 9 * DAY,
+      expiresAt: today + 19 * DAY,
+      reviewAt: today + 5 * DAY,
+      createdAt: today - 9 * DAY,
+      history: [{ at: today - 9 * DAY, by: marsh, action: "Created", note: "Urgent requests and the nurse remain available at all times" }],
+    },
+    {
+      id: "EX-seed-4",
+      studentId: "s-luna",
+      kind: "auto-approve",
+      reason: "Temporary mobility support after an injury",
+      authorizedBy: marsh,
+      effectiveFrom: today - 40 * DAY,
+      expiresAt: today - 10 * DAY,
+      createdAt: today - 40 * DAY,
+      history: [{ at: today - 40 * DAY, by: marsh, action: "Created" }],
+    },
+    {
+      id: "EX-seed-5",
+      studentId: "s-theo",
+      kind: "limit-exempt",
+      reason: "Peer tutoring schedule",
+      authorizedBy: "Mr. Robert Hale",
+      effectiveFrom: today - 20 * DAY,
+      createdAt: today - 20 * DAY,
+      revokedAt: today - 5 * DAY,
+      revokedBy: marsh,
+      history: [
+        { at: today - 20 * DAY, by: "Mr. Robert Hale", action: "Created" },
+        { at: today - 5 * DAY, by: marsh, action: "Revoked", note: "Tutoring moved to lunch" },
+      ],
+    },
+  ];
+
+  /* --- Announcements ------------------------------------------------------- */
+  const [d1, d2, d3] = previousSchoolDays(midnight, 3).map((d) => d.getTime());
+  const announcements: Announcement[] = [
+    {
+      id: "AN-seed-1",
+      title: "Second-floor restrooms are busy this period",
+      body: "First- and third-floor restrooms have shorter waits right now. Please use them when you can.",
+      audience: "everyone",
+      severity: "info",
+      destinationId: "bath-2",
+      createdAt: schoolNow - 12 * MIN,
+      expiresAt: schoolNow + 50 * MIN,
+      createdBy: marsh,
+    },
+    {
+      id: "AN-seed-2",
+      title: "Library closes at 2:15 PM today",
+      body: "The media center closes early for testing setup. Plan library passes before Period 7.",
+      audience: "everyone",
+      severity: "warning",
+      destinationId: "library",
+      createdAt: at(today, 7, 42),
+      expiresAt: at(today, 15, 0),
+      createdBy: "Ms. Carmen Ruiz",
+    },
+    {
+      id: "AN-seed-3",
+      title: "Third-floor bathroom closed for plumbing repair",
+      body: "Please use the first- or second-floor restrooms until the repair is complete.",
+      audience: "everyone",
+      severity: "warning",
+      destinationId: "bath-3",
+      createdAt: at(d1, 9, 8),
+      expiresAt: at(d1, 13, 0),
+      createdBy: marsh,
+    },
+    {
+      id: "AN-seed-4",
+      title: "Fire drill at 1:30 PM — urgent passes only",
+      body: "Routine passes pause from 1:30 to 1:45 PM during the scheduled drill.",
+      audience: "everyone",
+      severity: "critical",
+      createdAt: at(d2, 12, 55),
+      expiresAt: at(d2, 13, 45),
+      createdBy: "Ms. Carmen Ruiz",
+      withdrawnAt: at(d2, 13, 50),
+      withdrawnBy: "Ms. Carmen Ruiz",
+    },
+  ];
+
+  /* --- Audit history --------------------------------------------------------- */
+  const auditRows: Omit<AuditEntry, "id">[] = [
+    { at: at(d3, 15, 20), actor: marsh, actorRole: "Administrator", action: "policy.changed", target: "Escalation thresholds", prev: "Unresolved 10 min past limit", next: "Unresolved 7 min past limit", reason: "Aligned with the safety committee recommendation" },
+    { at: at(d3, 15, 24), actor: marsh, actorRole: "Administrator", action: "policy.changed", target: "Grade 10 policy", prev: "No daily limit", next: "6 routine passes per day", reason: "Pilot for the spring semester" },
+    { at: at(d2, 12, 55), actor: "Ms. Carmen Ruiz", actorRole: "Administrator", action: "announcement.published", target: "Fire drill at 1:30 PM — urgent passes only", next: "Visible to everyone until expiry" },
+    { at: at(d2, 13, 50), actor: "Ms. Carmen Ruiz", actorRole: "Administrator", action: "announcement.withdrawn", target: "Fire drill at 1:30 PM — urgent passes only", prev: "Published", next: "Withdrawn" },
+    { at: at(d1, 9, 8), actor: marsh, actorRole: "Administrator", action: "destination.status", target: "Third-floor bathroom", destinationId: "bath-3", prev: "Available", next: "Closed", reason: "Plumbing repair" },
+    { at: at(d1, 10, 30), actor: marsh, actorRole: "Administrator", action: "coverage.changed", target: "Room 302 · Mr. Brooks's class", prev: "Mr. Brooks", next: "Mr. Whitaker (substitute)", reason: "Professional development" },
+    { at: at(d1, 11, 15), actor: marsh, actorRole: "Administrator", action: "occupancy.corrected", target: "Second-floor bathroom", destinationId: "bath-2", prev: "6 estimated", next: "4 observed", reason: "Hall monitor walkthrough" },
+    { at: at(d1, 12, 55), actor: marsh, actorRole: "Administrator", action: "destination.status", target: "Third-floor bathroom", destinationId: "bath-3", prev: "Closed", next: "Available", reason: "Repair completed" },
+    { at: at(d1, 14, 59), actor: marsh, actorRole: "Administrator", action: "coverage.changed", target: "Room 302 · Mr. Brooks's class", prev: "Mr. Whitaker (substitute)", next: "Mr. Brooks", reason: "Coverage ended" },
+    { at: at(today, 7, 42), actor: "Ms. Carmen Ruiz", actorRole: "Administrator", action: "announcement.published", target: "Library closes at 2:15 PM today", destinationId: "library", next: "Visible to everyone until expiry" },
+    { at: at(today, 8, 30), actor: marsh, actorRole: "Administrator", action: "destination.updated", target: "Library", destinationId: "library", prev: "max 8", next: "max 10", reason: "Testing-week demand" },
+    { at: schoolNow - 12 * MIN, actor: marsh, actorRole: "Administrator", action: "announcement.published", target: "Second-floor restrooms are busy this period", destinationId: "bath-2", next: "Visible to everyone until expiry" },
+    { at: today - 30 * DAY, actor: marsh, actorRole: "Administrator", action: "exception.created", target: "Amara Nwosu · accommodation", studentId: "s-amara", next: "accommodation", reason: "Health plan on file" },
+    { at: today - 5 * DAY, actor: marsh, actorRole: "Administrator", action: "exception.revoked", target: "Theo Laurent · limit-exempt", studentId: "s-theo", prev: "Active", next: "Revoked", reason: "Tutoring moved to lunch" },
+  ];
+  for (const p of passes) {
+    if (!p.decidedAt || p.decidedAt > schoolNow || p.decidedBy !== "teacher" || p.requestedAt < today) continue;
+    const t = `Pass ${p.id} · ${studentName(p.studentId)} · ${getDestination(p.destinationId).name}`;
+    auditRows.push(
+      p.status === "denied"
+        ? { at: p.decidedAt, actor: p.decidedByName ?? "Teacher", actorRole: "Teacher", action: "pass.denied", target: t, studentId: p.studentId, destinationId: p.destinationId, reason: p.denialReason }
+        : { at: p.decidedAt, actor: p.decidedByName ?? "Teacher", actorRole: "Teacher", action: "pass.approved", target: t, studentId: p.studentId, destinationId: p.destinationId, next: "Active" },
+    );
+  }
+  const audit: AuditEntry[] = auditRows.sort((a, b) => b.at - a.at).map((r, i) => ({ ...r, id: `AU-seed-${i}` }));
 
   return {
     version: STATE_VERSION,
+    schoolId: SCHOOL.id,
     sessionId: `demo-${realNow}`,
     sessionStart: schoolNow,
     visited: [],
@@ -187,6 +374,12 @@ export function createInitialState(realNow = Date.now()): DemoState {
     passes,
     activity,
     settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+    alerts: [],
+    audit,
+    announcements,
+    exceptions,
+    coverage: [],
+    notifRead: { student: [], teacher: [], admin: [] },
     seq,
   };
 }

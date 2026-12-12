@@ -1,8 +1,61 @@
 "use client";
 
-import { ChartColumn, Table2 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ChartColumn, Copy, Download, Table2 } from "lucide-react";
+import { createContext, isValidElement, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { copyText, downloadCsv, slug, toCsv } from "@/lib/csv";
 import { cx } from "./ui";
+
+/** Pages for administrators turn this on so every ChartCard offers CSV export. */
+export const CsvExportContext = createContext<{ enabled: boolean; prefix: string; notify?: (msg: string) => void }>({ enabled: false, prefix: "passsmart" });
+
+function plain(node: ReactNode): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(plain).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) return plain(node.props.children);
+  return "";
+}
+
+export function tableToCsv(spec: TableSpec) {
+  return toCsv(
+    spec.columns.map((c) => c.label),
+    spec.rows.map((r) => spec.columns.map((c) => plain(r[c.key]))),
+  );
+}
+
+export function CsvButtons({ spec, name }: { spec: TableSpec; name: string }) {
+  const ctx = useContext(CsvExportContext);
+  if (!ctx.enabled) return null;
+  const file = `${ctx.prefix}-${slug(name)}.csv`;
+  return (
+    <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5">
+      <button
+        type="button"
+        title="Download CSV"
+        aria-label={`Download ${name} as CSV`}
+        className="grid size-7 place-items-center rounded-md text-ink-3 hover:bg-white hover:text-ink"
+        onClick={() => {
+          const ok = downloadCsv(file, tableToCsv(spec));
+          ctx.notify?.(ok ? `Downloaded ${file}` : "Download blocked here. Use Copy CSV instead.");
+        }}
+      >
+        <Download className="size-3.5" />
+      </button>
+      <button
+        type="button"
+        title="Copy CSV"
+        aria-label={`Copy ${name} as CSV`}
+        className="grid size-7 place-items-center rounded-md text-ink-3 hover:bg-white hover:text-ink"
+        onClick={async () => {
+          const ok = await copyText(tableToCsv(spec));
+          ctx.notify?.(ok ? `Copied ${spec.rows.length} rows as CSV` : "Clipboard unavailable in this browser.");
+        }}
+      >
+        <Copy className="size-3.5" />
+      </button>
+    </div>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Shared pieces                                                       */
@@ -124,6 +177,7 @@ export function ChartCard({
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-2">
           {action}
+          <CsvButtons spec={table} name={title} />
           <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5" role="radiogroup" aria-label={`${title} view`}>
             {(["chart", "table"] as const).map((m) => (
               <button

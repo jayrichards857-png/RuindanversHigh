@@ -1,16 +1,30 @@
 export type Role = "student" | "teacher" | "admin";
 
 export type View =
+  // student
   | "dashboard"
   | "request-pass"
+  | "pass-history"
+  | "guidelines"
+  // teacher
   | "active-passes"
+  | "attention"
+  | "my-class"
+  // administrator
+  | "alerts"
+  | "announcements"
+  | "building"
   | "bathroom-intelligence"
+  | "facilities"
   | "analytics"
+  | "policies"
+  | "audit-log"
+  // everyone
   | "preferences";
 
 export type FloorId = 1 | 2 | 3;
 
-export type DestinationKind = "bathroom" | "nurse" | "office" | "library";
+export type DestinationKind = "bathroom" | "nurse" | "office" | "library" | "counseling";
 
 export interface Destination {
   id: string;
@@ -24,11 +38,26 @@ export interface Destination {
   facilityId?: FacilityId;
 }
 
+/** Operational state an administrator sets. "At capacity" is derived, never stored. */
+export type DestinationStatus = "available" | "unavailable" | "closed";
+
+/** Who approves a request to this destination under normal conditions. */
+export type ApprovalMode = "teacher" | "auto";
+
 export interface DestinationPolicy {
   /** Pass time limit in minutes. */
   timeLimitMin: number;
   /** Max simultaneous active passes school-wide to this destination. */
   maxConcurrent: number;
+  approval: ApprovalMode;
+  status: DestinationStatus;
+  statusReason?: string;
+  /** School-clock ms when a temporary closure ends automatically. */
+  statusUntil?: number;
+  /** Offered to students at this school. */
+  enabled: boolean;
+  /** Display-name override set in Building management. */
+  name?: string;
 }
 
 export interface Teacher {
@@ -49,15 +78,21 @@ export interface Student {
   teacherId: string;
 }
 
-export type PassStatus =
-  | "pending"
-  | "active"
-  | "returned"
-  | "denied"
-  | "expired"
-  | "cancelled";
+export type PassStatus = "pending" | "active" | "returned" | "denied" | "expired" | "cancelled";
 
-export type DecisionSource = "teacher" | "simulated-teacher" | "admin" | "system";
+export type DecisionSource = "teacher" | "simulated-teacher" | "admin" | "system" | "policy";
+
+/** Neutral operational escalation stages. Elapsed time never implies misconduct. */
+export type EscalationStage = "active" | "approaching" | "overdue" | "unresolved";
+
+export interface PassEscalation {
+  stage: EscalationStage;
+  approachingAt?: number;
+  overdueAt?: number;
+  unresolvedAt?: number;
+  /** Staff paused escalation (e.g. the student is known to be with the nurse). */
+  hold?: { at: number; by: string; reason: string };
+}
 
 export interface Pass {
   id: string;
@@ -71,6 +106,8 @@ export interface Pass {
   requestedAt: number;
   decidedAt?: number;
   decidedBy?: DecisionSource;
+  /** Person who decided, e.g. "Mr. Okafor" or "Ms. Diaz (substitute)". */
+  decidedByName?: string;
   denialReason?: string;
   startedAt?: number;
   endedAt?: number;
@@ -81,12 +118,30 @@ export interface Pass {
    * confirms the student is back in the room. Staff-ended passes are verified.
    */
   returnVerified?: boolean;
+  confirmedAt?: number;
+  confirmedBy?: string;
+  /** Time limit fixed when the pass started (policy engine result plus extensions). */
+  limitMin?: number;
+  /** Which policy layer controlled this pass when it was decided. */
+  policySource?: string;
+  /** Urgent health or safety request: never blocked by ordinary limits. */
+  urgent?: boolean;
+  /** Issued under an approved accommodation. */
+  accommodation?: boolean;
+  /** Teacher asked the student for more information before deciding. */
+  info?: { question: string; askedAt: number; askedBy: string; answer?: string; answeredAt?: number };
+  extensions?: { at: number; by: string; minutes: number }[];
+  escalation?: PassEscalation;
+  /** Substitute supervising the class when the request was made or decided. */
+  coveredBy?: string;
   /** Demo simulation: when the simulated teacher will answer (school ms). */
   autoDecideAt?: number;
   /** Background simulation: how long this simulated student will be out. */
   plannedMinutes?: number;
   /** Background simulation: what another (simulated) teacher will decide. */
   simOutcome?: "approve" | "deny";
+  /** Background simulation: when a simulated student answers an info request. */
+  autoAnswerAt?: number;
   /** Set once the overdue event has been logged to the activity feed. */
   overdueLogged?: boolean;
 }
@@ -101,7 +156,9 @@ export type ActivityKind =
   | "ended"
   | "verified"
   | "overdue"
-  | "facility";
+  | "facility"
+  | "admin"
+  | "escalation";
 
 export interface ActivityEvent {
   id: string;
@@ -120,7 +177,7 @@ export interface CameraEvent {
   id: string;
   at: number;
   facilityId: FacilityId;
-  direction: "entry" | "exit";
+  direction: "entry" | "exit" | "correction";
   /** Estimated occupancy immediately after this event. */
   occupancyAfter: number;
 }
@@ -135,6 +192,8 @@ export interface OccupancySample {
   baseline: number;
 }
 
+export type ConfidenceLevel = "high" | "medium" | "low" | "insufficient";
+
 export interface FacilityState {
   id: FacilityId;
   occupancy: number;
@@ -144,6 +203,228 @@ export interface FacilityState {
   history: OccupancySample[];
   /** Most recent anonymous events, newest first. */
   events: CameraEvent[];
+  /**
+   * Reconciliation: count adjustments the estimator had to make because the
+   * raw entry/exit counts became impossible (below zero or above capacity).
+   */
+  discrepancy: number;
+  /** Number of impossible-count adjustments since the last correction. */
+  adjustments: number;
+  /** School ms of the most recent impossible-count adjustment. */
+  lastAdjustmentAt?: number;
+  /** School ms of the last manual correction by staff. */
+  lastCorrectionAt?: number;
+  /** School ms when the simulated feed was last paused (insufficient data). */
+  pausedSince?: number;
+}
+
+/* ---------------------------- Alerts & audit ---------------------------- */
+
+export type AlertType =
+  | "capacity"
+  | "closure"
+  | "pass-approaching"
+  | "pass-overdue"
+  | "pass-unresolved"
+  | "return-unconfirmed"
+  | "occupancy-unreliable"
+  | "feed-paused";
+
+export type AlertStatus = "open" | "acknowledged" | "resolved";
+export type AlertSeverity = "info" | "warning" | "critical";
+
+export interface AlertEvent {
+  at: number;
+  by: string;
+  action: string;
+  note?: string;
+}
+
+export interface OpsAlert {
+  id: string;
+  /** Deduplication key, e.g. "pass:P-1004" or "capacity:bath-2". */
+  key: string;
+  type: AlertType;
+  severity: AlertSeverity;
+  title: string;
+  detail: string;
+  createdAt: number;
+  updatedAt: number;
+  status: AlertStatus;
+  /** "class" alerts are visible to that class's teacher; all alerts are visible to administrators. */
+  scope: "class" | "admin";
+  passId?: string;
+  teacherId?: string;
+  destinationId?: string;
+  facilityId?: FacilityId;
+  assignee?: string;
+  resolutionNote?: string;
+  history: AlertEvent[];
+}
+
+export type AuditAction =
+  | "pass.approved"
+  | "pass.denied"
+  | "pass.override"
+  | "pass.ended"
+  | "pass.extended"
+  | "pass.info-requested"
+  | "pass.return-confirmed"
+  | "escalation.hold"
+  | "policy.changed"
+  | "destination.status"
+  | "destination.updated"
+  | "occupancy.corrected"
+  | "coverage.changed"
+  | "schedule.changed"
+  | "settings.changed"
+  | "permissions.changed"
+  | "announcement.published"
+  | "announcement.withdrawn"
+  | "exception.created"
+  | "exception.revoked"
+  | "alert.updated";
+
+export interface AuditEntry {
+  id: string;
+  at: number;
+  actor: string;
+  actorRole: string;
+  action: AuditAction;
+  /** Human-readable affected record, e.g. "Pass P-1012 · Maya Chen". */
+  target: string;
+  destinationId?: string;
+  studentId?: string;
+  prev?: string;
+  next?: string;
+  reason?: string;
+}
+
+/* ----------------------------- Announcements ---------------------------- */
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  audience: "everyone" | "students" | "staff";
+  severity: "info" | "warning" | "critical";
+  destinationId?: string;
+  createdAt: number;
+  expiresAt: number;
+  createdBy: string;
+  withdrawnAt?: number;
+  withdrawnBy?: string;
+}
+
+/* ------------------------------- Policies ------------------------------- */
+
+export type PeriodCategory = "first" | "morning" | "lunch" | "afternoon" | "passing" | "dismissal";
+
+export interface PeriodRule {
+  mode: "standard" | "auto-approve" | "urgent-only";
+  /** No routine passes in the first N minutes of a class. */
+  noPassFirstMin: number;
+  /** No routine passes in the last N minutes of a class. */
+  noPassLastMin: number;
+  /** Students out at once per class during this period; null inherits the class limit. */
+  classLimit: number | null;
+}
+
+export type GradeKey = "9" | "10" | "11" | "12";
+
+export interface GradeRule {
+  /** Routine passes per day; null means no grade-level limit. */
+  dailyLimit: number | null;
+  /** Minutes added to (or removed from) every destination's time limit. */
+  extraMinutes: number;
+  approval: "inherit" | "auto";
+}
+
+export type ExceptionKind = "accommodation" | "extended-time" | "limit-exempt" | "auto-approve" | "daily-limit";
+
+export interface StudentException {
+  id: string;
+  studentId: string;
+  kind: ExceptionKind;
+  extraMinutes?: number;
+  dailyLimit?: number;
+  reason: string;
+  authorizedBy: string;
+  effectiveFrom: number;
+  expiresAt?: number;
+  reviewAt?: number;
+  createdAt: number;
+  revokedAt?: number;
+  revokedBy?: string;
+  history: { at: number; by: string; action: string; note?: string }[];
+}
+
+export interface EscalationSettings {
+  /** Reminder this many minutes before the time limit. */
+  reminderBeforeMin: number;
+  /** Grace minutes after the time limit before a pass counts as overdue. */
+  overdueGraceMin: number;
+  /** Minutes past the time limit before an overdue pass escalates as unresolved. */
+  unresolvedAfterMin: number;
+  /** Minutes a self-reported return may wait for teacher confirmation before alerting. */
+  returnConfirmMin: number;
+}
+
+/* ------------------------------- Schedule ------------------------------- */
+
+export interface BellPeriod {
+  id: string;
+  label: string;
+  short: string;
+  /** Minutes after midnight. */
+  start: number;
+  end: number;
+  kind: "class" | "lunch";
+}
+
+export interface BellSchedule {
+  id: string;
+  name: string;
+  periods: BellPeriod[];
+}
+
+export type Weekday = "1" | "2" | "3" | "4" | "5";
+
+export interface ScheduleSettings {
+  schedules: BellSchedule[];
+  weekdays: Record<Weekday, string>;
+  /** Final minutes of the last period treated as the dismissal window. */
+  dismissalWindowMin: number;
+}
+
+/* -------------------------- Settings categories ------------------------- */
+
+export interface GeneralSettings {
+  schoolName: string;
+  timezone: string;
+  /** Minutes after midnight. */
+  operatingStart: number;
+  operatingEnd: number;
+  academicYear: string;
+}
+
+export interface Permissions {
+  teacherSetClassLimit: boolean;
+  teacherGrantExtensions: boolean;
+  teacherEndPasses: boolean;
+  teacherSeeOccupancy: boolean;
+  substituteApprove: boolean;
+  substituteViewHistory: boolean;
+  studentSelfReturn: boolean;
+  studentSeeOccupancy: boolean;
+}
+
+export interface PrivacySettings {
+  passRecordRetentionDays: number;
+  anonymousEventRetentionHours: number;
+  auditRetentionYears: number;
+  /** How much occupancy detail students see. */
+  studentOccupancyDetail: "level" | "percent";
 }
 
 export interface Settings {
@@ -155,18 +436,39 @@ export interface Settings {
   backgroundActivity: boolean;
   /** Run the simulated camera analytics feed. */
   cameraFeedRunning: boolean;
-  /** Teacher policy: max students from one class out at once. */
+  /** School default: max students from one class out at once. */
   classPassLimit: number;
+  /** Per-class overrides set by teachers where permitted. */
+  classLimits: Record<string, number>;
+  /** Max simultaneous active passes across the whole school. */
+  maxSchoolwidePasses: number;
   /** Utilization thresholds (percent of capacity). */
   busyThresholdPct: number;
   congestedThresholdPct: number;
   /** Estimated safe occupancy per monitored facility. */
   facilityCapacity: Record<FacilityId, number>;
   policies: Record<string, DestinationPolicy>;
+  escalation: EscalationSettings;
+  periodRules: Record<PeriodCategory, PeriodRule>;
+  gradeRules: Record<GradeKey, GradeRule>;
+  schedule: ScheduleSettings;
+  general: GeneralSettings;
+  permissions: Permissions;
+  privacy: PrivacySettings;
+}
+
+export interface Coverage {
+  teacherId: string;
+  substitute: string;
+  since: number;
+  assignedBy: string;
+  reason: string;
 }
 
 export interface DemoState {
   version: number;
+  /** Multi-school foundation: every record in this state belongs to this school. */
+  schoolId: string;
   /** Changes on every reset; used to rebuild simulations. */
   sessionId: string;
   /** School-clock ms when this demo session began. */
@@ -181,5 +483,12 @@ export interface DemoState {
   passes: Pass[];
   activity: ActivityEvent[];
   settings: Settings;
+  alerts: OpsAlert[];
+  audit: AuditEntry[];
+  announcements: Announcement[];
+  exceptions: StudentException[];
+  coverage: Coverage[];
+  /** Notification ids each role has marked read. */
+  notifRead: Record<Role, string[]>;
   seq: number;
 }

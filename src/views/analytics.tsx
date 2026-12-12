@@ -2,7 +2,8 @@
 
 import { ArrowDownRight, ArrowUpRight, Cctv, ClipboardList, DoorOpen, Flame, Gauge, Timer } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ChartCard, ColumnChart, Heatmap, LegendItem, LineChart, type Series } from "@/components/charts";
+import { ChartCard, ColumnChart, CsvExportContext, Heatmap, LegendItem, LineChart, type Series } from "@/components/charts";
+import { useToast } from "@/components/overlay";
 import { floorColor } from "@/components/facility";
 import { Badge, Card, FloorDot, PageHeader, Segmented, cx } from "@/components/ui";
 import { BLOCKS, KIND_LIMIT, SLOT_STARTS, historyBefore, quantile, type DayRecord } from "@/lib/analytics";
@@ -15,8 +16,9 @@ type Range = "week" | "month" | "quarter";
 const RANGE_DAYS: Record<Range, number> = { week: 5, month: 20, quarter: 60 };
 const RANGE_LABEL: Record<Range, string> = { week: "Last 5 school days", month: "Last 4 weeks", quarter: "Last 12 weeks" };
 const PASS_COLOR = "#1a3366"; // pass records are navy; floors keep their own hues
-const KINDS: DestinationKind[] = ["bathroom", "library", "nurse", "office"];
-const KIND_LABEL: Record<DestinationKind, string> = { bathroom: "Bathrooms", library: "Library", nurse: "Nurse", office: "Main office" };
+const KINDS: DestinationKind[] = ["bathroom", "library", "nurse", "office", "counseling"];
+const KIND_LABEL: Record<DestinationKind, string> = { bathroom: "Bathrooms", library: "Library", nurse: "Nurse", office: "Main office", counseling: "Counseling" };
+const OUTCOME_COLORS = { approved: "#1a3366", denied: "#6f86b3", expired: "#b4c2dc" };
 
 const dayLabel = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "numeric", day: "numeric" });
 const weekLabel = (ms: number) => `Wk of ${dayLabel(ms)}`;
@@ -66,6 +68,16 @@ function SourceBadge({ kind }: { kind: "pass" | "facility" }) {
 }
 
 export function AnalyticsView() {
+  const toast = useToast();
+  const exportCtx = useMemo(() => ({ enabled: true, prefix: "passsmart-analytics", notify: (m: string) => toast(m, "info") }), [toast]);
+  return (
+    <CsvExportContext.Provider value={exportCtx}>
+      <AnalyticsBody />
+    </CsvExportContext.Provider>
+  );
+}
+
+function AnalyticsBody() {
   const now = useNow();
   const [range, setRange] = useState<Range>("month");
   const midnight = useMemo(() => {
@@ -86,7 +98,7 @@ export function AnalyticsView() {
     <>
       <PageHeader
         title="Analytics"
-        description="Pass activity and bathroom usage over time. Pass duration comes from digital pass records; occupancy comes from anonymous facility counts. They are measured separately and never matched to each other."
+        description="Pass activity and bathroom usage over time. Pass duration comes from digital pass records; occupancy comes from anonymous facility counts. They are measured separately and never matched to each other. Every chart has a table view and CSV export."
       />
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -169,6 +181,27 @@ export function AnalyticsView() {
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <PassesByPeriod days={cur} />
         <OccupancyThroughDay days={cur} />
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        <RequestOutcomes days={cur} weekly={range !== "week"} />
+        <ApprovalWait days={cur} weekly={weekly} />
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        <DestinationMix days={cur} />
+        <OverLimitTrend days={cur} weekly={weekly} />
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        <EstimateAdjustments days={cur} weekly={weekly} />
+        <Card title="How to read pass time and occupancy">
+          <ul className="space-y-2 text-[13px] text-ink-2">
+            <li>• “Past the time limit” is a pass-record measure. It does not show where a student was or that anything was wrong.</li>
+            <li>• Occupancy and entries are anonymous counts at bathroom entrances. They never identify anyone.</li>
+            <li>• Estimate adjustments show how often the counter had to be reconciled, a data-quality signal for each sensor, not a behavior measure.</li>
+          </ul>
+        </Card>
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
@@ -527,6 +560,140 @@ function DurationStats({ days }: { days: DayRecord[] }) {
           </tbody>
         </table>
       </div>
+    </ChartCard>
+  );
+}
+
+function RequestOutcomes({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
+  const buckets = bucketize(days, weekly);
+  const fmt = weekly ? weekLabel : dayLabel;
+  const keys = ["approved", "denied", "expired"] as const;
+  const series: Series[] = keys.map((k) => ({
+    id: k,
+    label: k[0].toUpperCase() + k.slice(1),
+    color: OUTCOME_COLORS[k],
+    values: buckets.map((b) => sum(b.days.map((d) => d.outcomes[k]))),
+  }));
+  const totals = buckets.map((b) => sum(b.days.map((d) => d.outcomes.approved + d.outcomes.denied + d.outcomes.expired)));
+  return (
+    <ChartCard
+      title="Request outcomes"
+      subtitle={`Approved, denied and expired requests per ${weekly ? "week" : "day"}`}
+      action={<SourceBadge kind="pass" />}
+      legend={series.map((x) => <LegendItem key={x.id} color={x.color} label={x.label} />)}
+      table={{
+        columns: [{ key: "d", label: weekly ? "Week" : "Day" }, ...series.map((x) => ({ key: x.id, label: x.label, align: "right" as const })), { key: "r", label: "Approval rate", align: "right" }],
+        rows: buckets
+          .map((b, i) => ({ d: fmt(b.key), ...Object.fromEntries(series.map((x) => [x.id, x.values[i]])), r: `${(((series[0].values[i] ?? 0) / Math.max(1, totals[i])) * 100).toFixed(1)}%` }))
+          .reverse(),
+      }}
+      footnote="Cancelled requests are excluded. Expired means no one answered within the request window."
+    >
+      <ColumnChart categories={buckets.map((b) => fmt(b.key))} series={series} height={230} labelMax={false} yFormat={(v) => formatNumber(v)} ariaLabel="Grouped column chart of request outcomes" />
+    </ChartCard>
+  );
+}
+
+function ApprovalWait({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
+  const buckets = bucketize(days, weekly);
+  const fmt = weekly ? weekLabel : dayLabel;
+  const values = buckets.map((b) => Math.round(mean(b.days.map((d) => d.waitMeanSec))));
+  return (
+    <ChartCard
+      title="Average approval wait"
+      subtitle="Seconds from request to a teacher's decision"
+      action={<SourceBadge kind="pass" />}
+      table={{
+        columns: [
+          { key: "d", label: weekly ? "Week" : "Day" },
+          { key: "v", label: "Seconds", align: "right" },
+        ],
+        rows: buckets.map((b, i) => ({ d: fmt(b.key), v: values[i] })).reverse(),
+      }}
+      footnote="Automatic and urgent passes start immediately and are not included."
+    >
+      <LineChart x={buckets.map((b) => b.key)} series={[{ id: "wait", label: "Seconds", color: PASS_COLOR, values }]} height={230} xFormat={fmt} xTickCount={weekly ? 6 : 7} yFormat={(v) => `${Math.round(v)}s`} ariaLabel="Line chart of average approval wait in seconds" />
+    </ChartCard>
+  );
+}
+
+function DestinationMix({ days }: { days: DayRecord[] }) {
+  const totals = KINDS.map((k) => sum(days.map((d) => d.passesByKind[k])));
+  const all = sum(totals);
+  return (
+    <ChartCard
+      title="Most and least used destinations"
+      subtitle="Passes issued by destination type in the selected range"
+      action={<SourceBadge kind="pass" />}
+      table={{
+        columns: [
+          { key: "k", label: "Destination" },
+          { key: "n", label: "Passes", align: "right" },
+          { key: "d", label: "Per day", align: "right" },
+          { key: "s", label: "Share", align: "right" },
+        ],
+        rows: KINDS.map((k, i) => ({ k: KIND_LABEL[k], n: totals[i].toLocaleString(), d: (totals[i] / days.length).toFixed(1), s: `${((totals[i] / Math.max(1, all)) * 100).toFixed(1)}%` })),
+      }}
+    >
+      <ColumnChart categories={KINDS.map((k) => KIND_LABEL[k])} series={[{ id: "n", label: "Passes", color: PASS_COLOR, values: totals }]} height={230} yFormat={(v) => formatNumber(v)} ariaLabel="Column chart of passes by destination type" />
+    </ChartCard>
+  );
+}
+
+function OverLimitTrend({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
+  const buckets = bucketize(days, weekly);
+  const fmt = weekly ? weekLabel : dayLabel;
+  const pctOf = (b: { days: DayRecord[] }, key: "overdue" | "unresolved") => {
+    const n = sum(b.days.map((d) => d.passes));
+    return n ? Math.round((sum(b.days.map((d) => d[key])) / n) * 1000) / 10 : 0;
+  };
+  const series: Series[] = [
+    { id: "overdue", label: "Past the time limit", color: PASS_COLOR, values: buckets.map((b) => pctOf(b, "overdue")) },
+    { id: "unresolved", label: "Past the unresolved threshold", color: "#6f86b3", values: buckets.map((b) => pctOf(b, "unresolved")) },
+  ];
+  return (
+    <ChartCard
+      title="Passes that ran past their time limit"
+      subtitle="Share of passes, from pass duration records"
+      action={<SourceBadge kind="pass" />}
+      legend={
+        <>
+          <LegendItem color={PASS_COLOR} label="Past the time limit" shape="line" />
+          <LegendItem color="#6f86b3" label="Past the unresolved threshold" shape="dash" />
+        </>
+      }
+      table={{
+        columns: [
+          { key: "d", label: weekly ? "Week" : "Day" },
+          { key: "o", label: "Past limit", align: "right" },
+          { key: "u", label: "Past unresolved threshold", align: "right" },
+        ],
+        rows: buckets.map((b, i) => ({ d: fmt(b.key), o: `${series[0].values[i]}%`, u: `${series[1].values[i]}%` })).reverse(),
+      }}
+      footnote="A pass running long is a prompt to check in. It does not establish location or misconduct."
+    >
+      <LineChart x={buckets.map((b) => b.key)} series={series} dashedSeries={["unresolved"]} height={230} xFormat={fmt} xTickCount={weekly ? 6 : 7} yFormat={(v) => `${v}%`} ariaLabel="Line chart of the share of passes past their time limit" />
+    </ChartCard>
+  );
+}
+
+function EstimateAdjustments({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
+  const buckets = bucketize(days, weekly);
+  const fmt = weekly ? weekLabel : dayLabel;
+  const series: Series[] = FACILITIES.map((f) => ({ id: f.id, label: FLOOR_LABEL[f.floor], color: floorColor(f.floor), values: buckets.map((b) => sum(b.days.map((d) => d.adjustments[f.id]))) }));
+  return (
+    <ChartCard
+      title="Occupancy estimate adjustments"
+      subtitle="Times each anonymous counter had to be reconciled"
+      action={<SourceBadge kind="facility" />}
+      legend={series.map((x) => <LegendItem key={x.id} color={x.color} label={x.label} shape="line" />)}
+      table={{
+        columns: [{ key: "d", label: weekly ? "Week" : "Day" }, ...series.map((x) => ({ key: x.id, label: x.label, align: "right" as const }))],
+        rows: buckets.map((b, i) => ({ d: fmt(b.key), ...Object.fromEntries(series.map((x) => [x.id, x.values[i]])) })).reverse(),
+      }}
+      footnote="The third-floor counter misses more crossings in this simulation, so its estimate needs reconciling more often."
+    >
+      <LineChart x={buckets.map((b) => b.key)} series={series} height={230} xFormat={fmt} xTickCount={weekly ? 6 : 7} endLabels ariaLabel="Line chart of occupancy estimate adjustments by floor" />
     </ChartCard>
   );
 }

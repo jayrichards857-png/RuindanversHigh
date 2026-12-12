@@ -6,11 +6,19 @@ import { PERSONA } from "@/lib/school";
 import { DemoProvider, useDemo } from "@/state/demo";
 import { useView } from "@/state/router";
 import { AdminDashboard, AdminPassesView } from "@/views/admin";
+import { AlertsView } from "@/views/alerts";
 import { AnalyticsView } from "@/views/analytics";
+import { AnnouncementsView } from "@/views/announcements";
+import { AuditLogView } from "@/views/audit";
 import { BathroomIntelligenceView } from "@/views/bathrooms";
+import { BuildingView } from "@/views/building";
+import { FacilityIntelligenceView } from "@/views/facilities";
+import { PoliciesView } from "@/views/policies";
 import { SettingsView } from "@/views/settings";
-import { RequestPassView, StudentDashboard, StudentPassesView } from "@/views/student";
-import { TeacherDashboard, TeacherPassesView } from "@/views/teacher";
+import { GuidelinesView, RequestPassView, StudentDashboard, StudentHistoryView } from "@/views/student";
+import { AttentionView, MyClassView, TeacherDashboard, TeacherPassesView } from "@/views/teacher";
+import { InspectorProvider } from "./inspector";
+import { OverlayProvider } from "./overlay";
 import { AppShell, BrandMark } from "./shell";
 
 const noopSubscribe = () => () => {};
@@ -24,7 +32,11 @@ export function PassSmartApp() {
   if (!isClient) return <Splash />;
   return (
     <DemoProvider>
-      <Routed />
+      <OverlayProvider>
+        <InspectorProvider>
+          <Routed />
+        </InspectorProvider>
+      </OverlayProvider>
     </DemoProvider>
   );
 }
@@ -60,8 +72,10 @@ function Routed() {
     content =
       view === "request-pass" ? (
         <RequestPassView onNavigate={navigate} />
-      ) : view === "active-passes" ? (
-        <StudentPassesView onNavigate={navigate} />
+      ) : view === "pass-history" ? (
+        <StudentHistoryView onNavigate={navigate} />
+      ) : view === "guidelines" ? (
+        <GuidelinesView onNavigate={navigate} />
       ) : view === "preferences" ? (
         <SettingsView />
       ) : (
@@ -69,20 +83,31 @@ function Routed() {
       );
   } else if (role === "teacher") {
     content =
-      view === "active-passes" ? <TeacherPassesView /> : view === "preferences" ? <SettingsView /> : <TeacherDashboard onNavigate={navigate} />;
-  } else {
-    content =
       view === "active-passes" ? (
-        <AdminPassesView />
-      ) : view === "bathroom-intelligence" ? (
-        <BathroomIntelligenceView />
-      ) : view === "analytics" ? (
-        <AnalyticsView />
+        <TeacherPassesView />
+      ) : view === "attention" ? (
+        <AttentionView />
+      ) : view === "my-class" ? (
+        <MyClassView />
       ) : view === "preferences" ? (
         <SettingsView />
       ) : (
-        <AdminDashboard onNavigate={navigate} />
+        <TeacherDashboard onNavigate={navigate} />
       );
+  } else {
+    const ADMIN: Partial<Record<typeof view, React.ReactNode>> = {
+      "active-passes": <AdminPassesView />,
+      alerts: <AlertsView />,
+      announcements: <AnnouncementsView />,
+      building: <BuildingView />,
+      "bathroom-intelligence": <BathroomIntelligenceView />,
+      facilities: <FacilityIntelligenceView />,
+      analytics: <AnalyticsView />,
+      policies: <PoliciesView />,
+      "audit-log": <AuditLogView />,
+      preferences: <SettingsView />,
+    };
+    content = ADMIN[view] ?? <AdminDashboard onNavigate={navigate} />;
   }
 
   return (

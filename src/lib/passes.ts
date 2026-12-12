@@ -1,3 +1,4 @@
+import { passLimitMin } from "./policy";
 import { getDestination } from "./school";
 import type { CongestionLevel, DemoState, Pass, Settings } from "./types";
 
@@ -13,12 +14,13 @@ export function elapsedMs(pass: Pass, now: number): number {
   return Math.max(0, end - pass.startedAt);
 }
 
+/** The pass's own limit (fixed at approval, plus any extensions). */
 export function limitMs(pass: Pass, settings: Settings): number {
-  return policyFor(settings, pass.destinationId).timeLimitMin * MIN;
+  return passLimitMin(pass, settings) * MIN;
 }
 
 export function isOverdue(pass: Pass, now: number, settings: Settings): boolean {
-  return pass.status === "active" && elapsedMs(pass, now) > limitMs(pass, settings);
+  return pass.status === "active" && elapsedMs(pass, now) > limitMs(pass, settings) + settings.escalation.overdueGraceMin * MIN;
 }
 
 /** Student ended the pass themself and the teacher has not confirmed it yet. */

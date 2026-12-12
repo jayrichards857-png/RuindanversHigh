@@ -57,6 +57,12 @@
 
   --animate-fade-in: fade-in 240ms ease-out;
   --animate-pulse-ring: pulse-ring 1.8s ease-out infinite;
+  --animate-slide-in: slide-in 220ms ease-out;
+}
+
+@keyframes slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
 }
 
 @keyframes fade-in {

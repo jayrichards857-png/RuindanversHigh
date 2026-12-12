@@ -7,26 +7,34 @@ import {
   CircleX,
   ClipboardList,
   Clock3,
+  HeartHandshake,
   Hourglass,
   Info,
+  Lock,
   Send,
+  ShieldCheck,
+  Siren,
   TicketPlus,
   Timer,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DestinationAvailability } from "@/components/destination";
-import { FacilityAvailability } from "@/components/facility";
 import { DigitalPass, DestinationIcon, PassHistoryTable, PendingRequestCard } from "@/components/passes";
-import { Badge, Button, Card, EmptyState, PageHeader, PassStatusBadge, StatTile, cx } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, PageHeader, PassStatusBadge, Segmented, StatTile, cx } from "@/components/ui";
 import { formatClock, formatMinutes, formatRelative, isSameDay } from "@/lib/format";
-import { currentPassFor, displayStatus, elapsedMs, latestPassFor, policyFor } from "@/lib/passes";
-import { blockAt } from "@/lib/schedule";
+import { currentPassFor, displayStatus, elapsedMs, latestPassFor, type PassDisplayStatus } from "@/lib/passes";
+import { EXCEPTION_META, activeExceptions, exceptionSummary, isClosureBlock, resolvePolicy } from "@/lib/policy";
+import { PERIOD_CATEGORY_LABEL, activeSchedule, blockAt, formatMinuteOfDay } from "@/lib/schedule";
 import { DESTINATIONS, FACILITIES, PERSONA, REASONS, getDestination, getFacility, getStudent, getTeacher } from "@/lib/school";
-import type { View } from "@/lib/types";
+import type { PeriodCategory, View } from "@/lib/types";
+import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { clearPrefillDestination, peekPrefillDestination, setPrefillDestination } from "@/state/prefill";
+import { ActiveAnnouncements } from "@/views/announcements";
+import { Greeting, KIND_COLOR, SectionTitle } from "@/components/board";
 
 type Nav = { onNavigate: (v: View) => void };
+const URGENT_REASONS = ["Feeling unwell", "Health need", "Emergency"];
 
 function useStudentContext() {
   const { state } = useDemo();
@@ -43,122 +51,123 @@ function useStudentContext() {
 
 export function StudentDashboard({ onNavigate }: Nav) {
   const { actions } = useDemo();
-  const { state, now, student, teacher, block } = useStudentContext();
+  const { state, now, student, teacher } = useStudentContext();
   const current = currentPassFor(state, student.id);
   const latest = latestPassFor(state, student.id);
-  const today = state.passes
-    .filter((p) => p.studentId === student.id && isSameDay(p.requestedAt, now))
-    .sort((a, b) => b.requestedAt - a.requestedAt);
-  const greeting = new Date(now).getHours() < 12 ? "Good morning" : "Good afternoon";
+  const coverage = state.coverage.find((c) => c.teacherId === teacher.id);
+  const today = state.passes.filter((p) => p.studentId === student.id && isSameDay(p.requestedAt, now)).sort((a, b) => b.requestedAt - a.requestedAt);
+  const offered = DESTINATIONS.filter((d) => state.settings.policies[d.id]?.enabled);
 
   return (
     <>
-      <PageHeader
-        eyebrow={`${block.label} · ${teacher.subject} with ${teacher.displayName} · ${teacher.room}`}
-        title={`${greeting}, ${student.firstName}`}
-        description="Request a pass, follow its status and check which facilities are busy before you go."
-        actions={
-          !current && (
-            <Button icon={TicketPlus} size="lg" onClick={() => onNavigate("request-pass")}>
-              Request a pass
+      <Greeting name={student.firstName} line={`${teacher.subject} with ${coverage ? `${coverage.substitute} (substitute)` : teacher.displayName} · ${teacher.room}`} />
+
+      {current?.status === "active" && (
+        <div className="max-w-3xl">
+          <DigitalPass pass={current} />
+        </div>
+      )}
+      {current?.status === "pending" && (
+        <div className="max-w-3xl">
+          <PendingRequestCard
+            pass={current}
+            onSwitchToTeacher={() => {
+              actions.setRole("teacher");
+              onNavigate("dashboard");
+            }}
+          />
+        </div>
+      )}
+      {!current && (
+        <section aria-label="Request a pass">
+          {latest && latest.requestedAt >= state.sessionStart && <OutcomeNotice passId={latest.id} onNavigate={onNavigate} />}
+          <SectionTitle>Where do you need to go?</SectionTitle>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+            {offered.map((d) => {
+              const policy = state.settings.policies[d.id];
+              const closed = policy.status !== "available";
+              const color = closed ? "#6b768c" : KIND_COLOR[d.kind].bg;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => {
+                    setPrefillDestination(d.id);
+                    onNavigate("request-pass");
+                  }}
+                  aria-label={`${d.name}${closed ? ", closed" : ""}. Request a pass`}
+                  className="group flex min-w-0 flex-col items-center rounded-2xl p-4 text-center text-white shadow-[0_2px_6px_rgba(16,37,79,0.12)] transition-transform hover:-translate-y-0.5"
+                  style={{ background: color }}
+                >
+                  <span className="grid size-14 place-items-center rounded-full bg-white shadow-sm" style={{ color }}>
+                    <DestinationIcon id={d.id} className="size-7" />
+                  </span>
+                  <span className="mt-3 w-full truncate text-[15px] font-bold">{d.shortName}</span>
+                  <span className="text-[13px] text-white/90">{resolvePolicy(state, student.id, d.id, now).timeLimitMin} min</span>
+                  <span className="mt-2 max-w-full rounded-full bg-white px-2.5 py-1">
+                    <DestinationAvailability id={d.id} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" onClick={() => onNavigate("request-pass")} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-crit-ink hover:underline">
+            <Siren className="size-4" aria-hidden /> Feeling unwell or an emergency? Get urgent access
+          </button>
+        </section>
+      )}
+
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Card
+          title="Today's passes"
+          subtitle={`${today.length} ${today.length === 1 ? "pass" : "passes"} so far today`}
+          action={
+            <Button variant="ghost" size="sm" icon={ClipboardList} onClick={() => onNavigate("pass-history")}>
+              History
             </Button>
-          )
-        }
-      />
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          }
+        >
+          {today.length ? (
+            <ul className="divide-y divide-line">
+              {today.map((p) => {
+                const d = getDestination(p.destinationId);
+                return (
+                  <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
+                    <span className="grid size-9 place-items-center rounded-full text-white" style={{ background: KIND_COLOR[d.kind].bg }}>
+                      <DestinationIcon id={d.id} className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-ink">{d.name}</div>
+                      <div className="tabular text-xs text-ink-3">
+                        {formatClock(p.requestedAt)} · {p.reason}
+                        {p.startedAt && p.status !== "active" && ` · ${formatMinutes(elapsedMs(p, now) / 60_000)} out`}
+                      </div>
+                    </div>
+                    <PassStatusBadge status={displayStatus(p, now, state.settings)} />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <EmptyState icon={CalendarDays} title="No passes yet today" body="Passes you request today will appear here." />
+          )}
+        </Card>
         <div className="min-w-0 space-y-6">
-          {current?.status === "active" && <DigitalPass pass={current} />}
-          {current?.status === "pending" && (
-            <PendingRequestCard
-              pass={current}
-              onSwitchToTeacher={() => {
-                actions.setRole("teacher");
-                onNavigate("dashboard");
-              }}
-            />
-          )}
-          {!current && (
-            <Card title="Where do you need to go?" subtitle="Pick a destination to start a request. Your teacher is notified right away.">
-              {latest && latest.requestedAt >= state.sessionStart && <OutcomeNotice passId={latest.id} onNavigate={onNavigate} />}
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {DESTINATIONS.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => {
-                      setPrefillDestination(d.id);
-                      onNavigate("request-pass");
-                    }}
-                    className="group flex items-center gap-3 rounded-xl border border-line bg-white p-3.5 text-left transition-colors hover:border-brand-300 hover:bg-brand-50/50"
-                  >
-                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-canvas text-ink-2 group-hover:bg-white group-hover:text-brand-600">
-                      <DestinationIcon id={d.id} className="size-5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-ink">{d.name}</span>
-                      <DestinationAvailability id={d.id} />
-                    </span>
-                    <ArrowRight className="size-4 text-ink-3 group-hover:text-brand-600" aria-hidden />
-                  </button>
-                ))}
-              </div>
-            </Card>
-          )}
-
+          <ActiveAnnouncements audience="students" compact />
           <Card
-            title="Today's passes"
-            subtitle={`${today.length} ${today.length === 1 ? "pass" : "passes"} so far today`}
+            title="Good to know"
+            icon={Info}
             action={
-              <Button variant="ghost" size="sm" icon={ClipboardList} onClick={() => onNavigate("active-passes")}>
-                Full history
+              <Button size="sm" variant="ghost" onClick={() => onNavigate("guidelines")}>
+                All rules
               </Button>
             }
           >
-            {today.length ? (
-              <ul className="divide-y divide-line">
-                {today.map((p) => {
-                  const d = getDestination(p.destinationId);
-                  return (
-                    <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
-                      <span className="grid size-9 place-items-center rounded-lg bg-canvas text-ink-2">
-                        <DestinationIcon id={d.id} className="size-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold text-ink">{d.name}</div>
-                        <div className="tabular text-xs text-ink-3">
-                          {formatClock(p.requestedAt)} · {p.reason}
-                          {p.startedAt && p.status !== "active" && ` · ${formatMinutes(elapsedMs(p, now) / 60_000)} out`}
-                        </div>
-                      </div>
-                      <PassStatusBadge status={displayStatus(p, now, state.settings)} />
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <EmptyState icon={CalendarDays} title="No passes yet today" body="Passes you request today will appear here." />
-            )}
-          </Card>
-        </div>
-
-        <div className="min-w-0 space-y-6">
-          <Card title="Bathroom availability" subtitle="Live estimate by floor">
-            <FacilityAvailability />
-          </Card>
-          <Card title="Pass guidelines" icon={Info}>
-            <ul className="space-y-2.5 text-[13px] text-ink-2">
-              {DESTINATIONS.map((d) => (
-                <li key={d.id} className="flex items-center justify-between gap-2">
-                  <span>{d.name}</span>
-                  <span className="tabular font-semibold text-ink">{policyFor(state.settings, d.id).timeLimitMin} min</span>
-                </li>
-              ))}
+            <ul className="space-y-2 text-[13px] text-ink-2">
+              <li>• One pass at a time. {state.settings.permissions.studentSelfReturn ? "Tap “I’m back in class” when you return." : "Your teacher ends your pass when you are back."}</li>
+              <li>• Requests expire after {state.settings.pendingExpiryMinutes} minutes without an answer.</li>
+              <li>• Urgent access for health or safety is never blocked by ordinary limits.</li>
             </ul>
-            <p className="mt-4 border-t border-line pt-3 text-xs text-ink-3">
-              One pass at a time. Requests expire after {state.settings.pendingExpiryMinutes} minutes without a response.
-              Tap “I&apos;m back in class” as soon as you return.
-            </p>
           </Card>
         </div>
       </div>
@@ -172,7 +181,7 @@ function OutcomeNotice({ passId, onNavigate }: { passId: string; onNavigate: (v:
   const p = state.passes.find((x) => x.id === passId);
   if (!p) return null;
   const d = getDestination(p.destinationId);
-  const teacher = getTeacher(p.teacherId);
+  const who = p.decidedByName ?? getTeacher(p.teacherId).displayName;
   const when = formatRelative(p.decidedAt ?? p.endedAt ?? p.requestedAt, now);
   if (p.status === "denied") {
     return (
@@ -180,11 +189,18 @@ function OutcomeNotice({ passId, onNavigate }: { passId: string; onNavigate: (v:
         <CircleX className="mt-0.5 size-5 shrink-0 text-crit-ink" aria-hidden />
         <div className="min-w-0 flex-1 text-sm">
           <p className="font-semibold text-ink">
-            {teacher.displayName} denied your request for the {d.name.toLowerCase()} ({when})
+            {who} denied your request for the {d.name.toLowerCase()} ({when})
           </p>
           {p.denialReason && <p className="mt-0.5 text-ink-2">“{p.denialReason}”</p>}
         </div>
-        <Button size="sm" variant="secondary" onClick={() => { setPrefillDestination(d.id); onNavigate("request-pass"); }}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            setPrefillDestination(d.id);
+            onNavigate("request-pass");
+          }}
+        >
           Request again
         </Button>
       </div>
@@ -194,9 +210,7 @@ function OutcomeNotice({ passId, onNavigate }: { passId: string; onNavigate: (v:
     return (
       <div className="mb-4 flex items-start gap-3 rounded-xl border border-line bg-canvas p-4 text-sm">
         <Clock3 className="mt-0.5 size-5 shrink-0 text-ink-3" aria-hidden />
-        <p className="text-ink-2">
-          Your request for the {d.name.toLowerCase()} expired {when} without a response. You can send a new one.
-        </p>
+        <p className="text-ink-2">Your request for the {d.name.toLowerCase()} expired {when} without a response. You can send a new one.</p>
       </div>
     );
   }
@@ -205,9 +219,12 @@ function OutcomeNotice({ passId, onNavigate }: { passId: string; onNavigate: (v:
       <div className="mb-4 flex items-start gap-3 rounded-xl border border-good/25 bg-good-bg/60 p-4 text-sm">
         <CircleCheck className="mt-0.5 size-5 shrink-0 text-good-ink" aria-hidden />
         <p className="text-ink-2">
-          <span className="font-semibold text-ink">Welcome back.</span> Your pass to the {d.name.toLowerCase()} ended after{" "}
-          {formatMinutes(elapsedMs(p, now) / 60_000)}.
-          {p.returnVerified === false && ` ${teacher.displayName} will confirm your return.`}
+          <span className="font-semibold text-ink">Welcome back.</span> Your pass to the {d.name.toLowerCase()} ended after {formatMinutes(elapsedMs(p, now) / 60_000)}.
+          {p.returnVerified === false
+            ? ` Your teacher will confirm you are back. That's a normal step and nothing you need to do.`
+            : p.endedBy === "student" && p.confirmedBy
+              ? ` ${p.confirmedBy} confirmed your return.`
+              : ""}
         </p>
       </div>
     );
@@ -231,12 +248,19 @@ export function RequestPassView({ onNavigate }: Nav) {
   const { actions } = useDemo();
   const { state, now, student, teacher } = useStudentContext();
   const facilities = useFacilities();
+  const caps = useCapabilities();
   const current = currentPassFor(state, student.id);
   const [destId, setDestId] = useState<string | null>(() => peekPrefillDestination());
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [urgent, setUrgent] = useState(false);
+  const coverage = state.coverage.find((c) => c.teacherId === teacher.id);
+  const approver = coverage ? `${coverage.substitute} (substitute)` : teacher.displayName;
 
   useEffect(() => clearPrefillDestination(), []);
+
+  const offered = DESTINATIONS.filter((d) => state.settings.policies[d.id]?.enabled);
+  const policies = useMemo(() => Object.fromEntries(offered.map((d) => [d.id, resolvePolicy(state, student.id, d.id, now)])), [offered, state, student.id, now]);
 
   if (current) {
     const d = getDestination(current.destinationId);
@@ -259,44 +283,72 @@ export function RequestPassView({ onNavigate }: Nav) {
     );
   }
 
-  const dest = destId ? getDestination(destId) : null;
+  const dest = destId && policies[destId] ? getDestination(destId) : null;
+  const policy = dest ? policies[dest.id] : null;
+  const closure = policy?.requestBlocks.find(isClosureBlock);
+  const routineBlocks = policy?.requestBlocks.filter((b) => !isClosureBlock(b)) ?? [];
   const facility = dest?.facilityId ? facilities[dest.facilityId] : undefined;
-  const quietest = FACILITIES.map((m) => facilities[m.id]).sort((a, b) => a.utilization - b.utilization)[0];
-  const suggestAlt = facility && facility.level !== "normal" && quietest.id !== facility.id && quietest.level === "normal";
-  const canSend = !!dest && !!reason;
+  const quietest = FACILITIES.map((m) => facilities[m.id])
+    .filter((f) => state.settings.policies[f.id]?.status === "available" && state.settings.policies[f.id]?.enabled)
+    .sort((a, b) => a.utilization - b.utilization)[0];
+  const suggestAlt = caps.seeOccupancy && facility && quietest && facility.level !== "normal" && quietest.id !== facility.id && quietest.level === "normal";
+  const reasons = dest ? (urgent ? URGENT_REASONS : REASONS[dest.kind]) : [];
+  const blockedForRoutine = !urgent && routineBlocks.length > 0;
+  const canSend = !!dest && !!reason && !closure && !blockedForRoutine;
   const secs = state.settings.autoDecideSeconds;
+  const instant = urgent || policy?.accommodation || (policy?.approval === "auto" && policy.approvalBlocks.length === 0);
 
   const submit = () => {
-    if (!dest || !reason) return;
-    actions.requestPass(dest.id, reason, note);
+    if (!dest || !reason || !canSend) return;
+    actions.requestPass(dest.id, reason, note, urgent);
     onNavigate("dashboard");
   };
 
   return (
     <>
-      <PageHeader
-        title="Request a Pass"
-        description={`Your request goes to ${teacher.displayName} (${teacher.subject}, ${teacher.room}) for approval.`}
-      />
+      <PageHeader title="Request a Pass" description={`Your request goes to ${approver} (${teacher.subject}, ${teacher.room}) for approval.`} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-6">
+          <div className={cx("flex flex-wrap items-center gap-3 rounded-2xl border p-4", urgent ? "border-crit/40 bg-crit-bg/50" : "border-line bg-white")}>
+            <Siren className={cx("size-5 shrink-0", urgent ? "text-crit-ink" : "text-ink-3")} aria-hidden />
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="font-semibold text-ink">Do you need to go right now?</p>
+              <p className="text-ink-2">Urgent access starts your pass immediately and tells your teacher. Ordinary limits never block it.</p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink">
+              <input
+                type="checkbox"
+                checked={urgent}
+                onChange={(e) => {
+                  setUrgent(e.target.checked);
+                  setReason(null);
+                }}
+                className="size-5 accent-[var(--color-crit)]"
+              />
+              Urgent
+            </label>
+          </div>
+
           <Card title="1. Choose a destination">
             <div role="radiogroup" aria-label="Destination" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {DESTINATIONS.map((d) => {
+              {offered.map((d) => {
                 const selected = d.id === destId;
+                const pol = policies[d.id];
+                const closed = pol.requestBlocks.some(isClosureBlock);
                 return (
                   <button
                     key={d.id}
                     type="button"
                     role="radio"
                     aria-checked={selected}
+                    aria-disabled={closed}
                     onClick={() => {
                       setDestId(d.id);
                       if (!dest || getDestination(d.id).kind !== dest.kind) setReason(null);
                     }}
                     className={cx(
                       "flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors",
-                      selected ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20" : "border-line bg-white hover:border-brand-300",
+                      selected ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20" : closed ? "border-line bg-canvas/70" : "border-line bg-white hover:border-brand-300",
                     )}
                   >
                     <span className="flex items-center justify-between">
@@ -307,12 +359,26 @@ export function RequestPassView({ onNavigate }: Nav) {
                     </span>
                     <span className="text-sm font-semibold text-ink">{d.name}</span>
                     <span className="text-xs text-ink-3">{d.location}</span>
-                    <DestinationAvailability id={d.id} showLimit />
+                    <DestinationAvailability id={d.id} showLimit limitMin={pol.timeLimitMin} />
                   </button>
                 );
               })}
             </div>
-            {suggestAlt && dest && (
+            {closure && (
+              <p className="mt-4 flex items-start gap-2 rounded-xl border border-crit/30 bg-crit-bg/60 p-3.5 text-sm text-ink">
+                <Lock className="mt-0.5 size-4 shrink-0 text-crit-ink" aria-hidden /> {closure.message} Please choose another destination{urgent ? " or tell any staff member right away" : ""}.
+              </p>
+            )}
+            {!closure && routineBlocks.length > 0 && (
+              <div className={cx("mt-4 rounded-xl border p-3.5 text-sm", urgent ? "border-line bg-canvas text-ink-2" : "border-warn/50 bg-warn-bg/60 text-ink")}>
+                {routineBlocks.map((b) => (
+                  <p key={b.code}>{b.message}</p>
+                ))}
+                {policy?.opensAt && <p className="mt-1 text-ink-2">Routine requests open at {formatClock(policy.opensAt)}.</p>}
+                <p className="mt-1 text-ink-2">{urgent ? "Urgent access is not affected by this rule." : "If you feel unwell or it's an emergency, turn on urgent access above."}</p>
+              </div>
+            )}
+            {suggestAlt && dest && !closure && (
               <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-warn/50 bg-warn-bg/60 p-3.5 text-sm">
                 <Info className="size-5 shrink-0 text-warn-ink" aria-hidden />
                 <p className="min-w-0 flex-1 text-ink-2">
@@ -328,7 +394,7 @@ export function RequestPassView({ onNavigate }: Nav) {
           <Card title="2. Select a reason" subtitle={dest ? undefined : "Choose a destination first."}>
             {dest ? (
               <div role="radiogroup" aria-label="Reason" className="flex flex-wrap gap-2">
-                {REASONS[dest.kind].map((r) => (
+                {reasons.map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -348,7 +414,9 @@ export function RequestPassView({ onNavigate }: Nav) {
               <p className="text-sm text-ink-3">Reasons depend on where you are going.</p>
             )}
             <label className="mt-5 block">
-              <span className="text-sm font-semibold text-ink">Note for your teacher <span className="font-normal text-ink-3">(optional)</span></span>
+              <span className="text-sm font-semibold text-ink">
+                Note for your teacher <span className="font-normal text-ink-3">(optional)</span>
+              </span>
               <textarea
                 value={note}
                 onChange={(e) => setNote(e.target.value.slice(0, 140))}
@@ -375,27 +443,47 @@ export function RequestPassView({ onNavigate }: Nav) {
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-ink-3">Time limit</dt>
-                  <dd className="text-right font-semibold text-ink">{dest ? `${policyFor(state.settings, dest.id).timeLimitMin} min` : "—"}</dd>
+                  <dd className="text-right font-semibold text-ink">{policy ? `${policy.timeLimitMin} min` : "—"}</dd>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <dt className="text-ink-3">Approver</dt>
-                  <dd className="text-right font-semibold text-ink">{teacher.displayName}</dd>
+                  <dt className="text-ink-3">Approval</dt>
+                  <dd className="text-right font-semibold text-ink">{!policy ? "—" : urgent ? "Starts immediately (urgent)" : policy.accommodation ? "Starts immediately (accommodation)" : instant ? "Automatic" : approver}</dd>
                 </div>
+                {policy && policy.dailyLimit != null && !urgent && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-ink-3">Today</dt>
+                    <dd className="text-right font-semibold text-ink">
+                      {policy.routinePassesToday} of {policy.dailyLimit} passes
+                    </dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-3">
                   <dt className="text-ink-3">Requested at</dt>
                   <dd className="tabular text-right font-semibold text-ink">{formatClock(now)}</dd>
                 </div>
               </dl>
-              <Button className="mt-5 w-full" size="lg" icon={Send} disabled={!canSend} onClick={submit}>
-                Send request
+              <Button className="mt-5 w-full" size="lg" variant={urgent ? "danger" : "primary"} icon={urgent ? Siren : Send} disabled={!canSend} onClick={submit}>
+                {urgent ? "Start urgent pass" : "Send request"}
               </Button>
-              {!canSend && <p className="mt-2 text-center text-xs text-ink-3">Choose a destination and a reason to continue.</p>}
+              {!canSend && (
+                <p className="mt-2 text-center text-xs text-ink-3">
+                  {closure ? "This destination is closed." : blockedForRoutine ? "Routine requests are paused right now." : "Choose a destination and a reason to continue."}
+                </p>
+              )}
             </Card>
+            {policy?.accommodation && (
+              <div className="flex items-start gap-3 rounded-xl border border-brand-200 bg-brand-50/60 p-4 text-[13px] text-ink-2">
+                <HeartHandshake className="mt-0.5 size-4 shrink-0 text-brand-600" aria-hidden />
+                Your approved accommodation applies. Your pass starts as soon as you send it.
+              </div>
+            )}
             <div className="rounded-xl border border-line bg-white p-4 text-[13px] text-ink-2">
-              <Badge tone="brand" className="mb-2">Demo behavior</Badge>
+              <Badge tone="brand" className="mb-2">
+                Demo behavior
+              </Badge>
               <p>
                 {secs > 0
-                  ? `A simulated teacher answers after ${secs} seconds. To approve it yourself, switch to the Teacher role before then.`
+                  ? `A simulated teacher answers routine requests after ${secs} seconds. To decide it yourself, switch to the Teacher role before then.`
                   : "Simulated teacher responses are off. Switch to the Teacher role to approve or deny."}{" "}
                 You can change this in Settings.
               </p>
@@ -408,58 +496,197 @@ export function RequestPassView({ onNavigate }: Nav) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Student: Active passes & history                                    */
+/* History                                                             */
 /* ------------------------------------------------------------------ */
 
-export function StudentPassesView({ onNavigate }: Nav) {
-  const { actions } = useDemo();
+type HistoryRange = "today" | "week" | "all";
+type HistoryStatus = "all" | "completed" | "not-granted";
+
+export function StudentHistoryView({ onNavigate }: Nav) {
   const { state, now, student } = useStudentContext();
-  const current = currentPassFor(state, student.id);
+  const [range, setRange] = useState<HistoryRange>("all");
+  const [status, setStatus] = useState<HistoryStatus>("all");
   const mine = state.passes.filter((p) => p.studentId === student.id).sort((a, b) => b.requestedAt - a.requestedAt);
-  const weekAgo = now - 7 * 24 * 60 * 60_000;
-  const week = mine.filter((p) => p.requestedAt >= weekAgo);
-  const completed = mine.filter((p) => p.status === "returned");
+  const inRange = mine.filter((p) => (range === "today" ? isSameDay(p.requestedAt, now) : range === "week" ? p.requestedAt >= now - 7 * 86_400_000 : true));
+  const filtered = inRange.filter((p) => {
+    if (status === "all") return true;
+    const s: PassDisplayStatus = displayStatus(p, now, state.settings);
+    return status === "completed" ? s === "returned" || s === "unverified" : s === "denied" || s === "expired" || s === "cancelled";
+  });
+  const completed = inRange.filter((p) => p.status === "returned");
   const avg = completed.length ? completed.reduce((a, p) => a + elapsedMs(p, now), 0) / completed.length / 60_000 : 0;
-  const notGranted = mine.filter((p) => p.status === "denied" || p.status === "expired").length;
+  const notGranted = inRange.filter((p) => p.status === "denied" || p.status === "expired").length;
 
   return (
     <>
-      <PageHeader title="Active Passes" description="Your current pass and every pass you have requested." />
-      <div className="space-y-6">
-        {current?.status === "active" && <DigitalPass pass={current} />}
-        {current?.status === "pending" && (
-          <PendingRequestCard
-            pass={current}
-            onSwitchToTeacher={() => {
-              actions.setRole("teacher");
-              onNavigate("dashboard");
-            }}
-          />
+      <PageHeader
+        title="Pass History"
+        description="Every pass you have requested: where you went, when it was requested, approved and returned, and how it ended."
+        actions={
+          <Button icon={TicketPlus} onClick={() => onNavigate("request-pass")}>
+            Request a pass
+          </Button>
+        }
+      />
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Segmented<HistoryRange>
+          label="Date range"
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: "today", label: "Today" },
+            { value: "week", label: "Last 7 days" },
+            { value: "all", label: "All" },
+          ]}
+        />
+        <Segmented<HistoryStatus>
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "all", label: "All statuses" },
+            { value: "completed", label: "Completed" },
+            { value: "not-granted", label: "Not granted" },
+          ]}
+        />
+      </div>
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <StatTile label="Passes in range" value={inRange.length} icon={CalendarDays} />
+        <StatTile label="Average pass duration" value={formatMinutes(avg)} sub="Completed passes, approval to return" icon={Timer} />
+        <StatTile label="Denied or expired" value={notGranted} icon={CircleX} tone="warn" />
+      </div>
+      <Card title="Your passes" subtitle={`${filtered.length} shown · most recent first`}>
+        {filtered.length ? (
+          <PassHistoryTable passes={filtered} detailed />
+        ) : (
+          <EmptyState icon={ClipboardList} title="No passes match" body="Try a longer date range or another status." />
         )}
-        {!current && (
-          <Card>
-            <EmptyState
-              icon={Timer}
-              title="You don't have an active pass"
-              body="When a teacher approves a request, your live pass appears here and on your dashboard."
-              action={
-                <Button icon={TicketPlus} onClick={() => onNavigate("request-pass")}>
-                  Request a pass
-                </Button>
-              }
-            />
-          </Card>
-        )}
+        <p className="mt-3 text-xs text-ink-3">
+          Duration is the time from approval until the pass ended. “Awaiting confirmation” means your teacher has not yet confirmed you are back, a routine
+          record-keeping step.
+        </p>
+      </Card>
+    </>
+  );
+}
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <StatTile label="Passes in the last 7 days" value={week.length} icon={CalendarDays} />
-          <StatTile label="Average pass duration" value={formatMinutes(avg)} sub="Completed passes, approval to return" icon={Timer} />
-          <StatTile label="Denied or expired" value={notGranted} icon={CircleX} tone="warn" />
+/* ------------------------------------------------------------------ */
+/* Guidelines                                                          */
+/* ------------------------------------------------------------------ */
+
+export function GuidelinesView({ onNavigate }: Nav) {
+  const { state, now, student } = useStudentContext();
+  const s = state.settings;
+  const offered = DESTINATIONS.filter((d) => s.policies[d.id]?.enabled);
+  const exceptions = activeExceptions(state, student.id, now).filter((e) => EXCEPTION_META[e.kind].supportive);
+  const sample = resolvePolicy(state, student.id, offered[0]?.id ?? "bath-1", now);
+  const schedule = activeSchedule();
+  const cats: PeriodCategory[] = ["first", "morning", "lunch", "afternoon", "passing", "dismissal"];
+
+  return (
+    <>
+      <PageHeader title="Guidelines" description="How passes work at your school today. Rules come from the school, your grade and any plan you have, in that order." />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-6">
+          <Card title="Destinations and time limits" subtitle="Your limits, including any grade-level or individual adjustments">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-sm">
+                <thead className="text-left text-xs text-ink-3">
+                  <tr>
+                    <th className="py-2 pr-3 font-semibold">Destination</th>
+                    <th className="py-2 pr-3 font-semibold">Time limit</th>
+                    <th className="py-2 pr-3 font-semibold">Approval</th>
+                    <th className="py-2 font-semibold">Availability</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {offered.map((d) => {
+                    const p = resolvePolicy(state, student.id, d.id, now);
+                    return (
+                      <tr key={d.id} className="border-t border-line">
+                        <td className="py-2.5 pr-3 font-medium text-ink">
+                          <span className="inline-flex items-center gap-2">
+                            <DestinationIcon id={d.id} className="size-4 text-ink-3" />
+                            {d.name}
+                          </span>
+                        </td>
+                        <td className="tabular py-2.5 pr-3 text-ink">{p.timeLimitMin} min</td>
+                        <td className="py-2.5 pr-3 text-ink-2">{p.accommodation ? "Starts immediately" : p.approval === "auto" ? "Automatic" : "Teacher"}</td>
+                        <td className="py-2.5">
+                          <DestinationAvailability id={d.id} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <Card title="Rules" icon={ShieldCheck}>
+            <ul className="space-y-2.5 text-sm text-ink-2">
+              <li>• One pass at a time. Return or cancel your current pass before requesting another.</li>
+              <li>• Requests expire after {s.pendingExpiryMinutes} minutes without a response.</li>
+              <li>
+                • Building hours: {formatMinuteOfDay(s.general.operatingStart)} to {formatMinuteOfDay(s.general.operatingEnd)}.
+              </li>
+              <li>
+                • Up to {sample.classLimit} students from your class can be out at once, and up to {s.maxSchoolwidePasses} across the school.
+              </li>
+              {sample.dailyLimit != null && <li>• Up to {sample.dailyLimit} routine passes per day for your grade.</li>}
+              <li>• You get a reminder {s.escalation.reminderBeforeMin} minutes before your time is up.</li>
+              <li>• {s.permissions.studentSelfReturn ? "Tap “I’m back in class” when you return. Your teacher then confirms it." : "Your teacher ends your pass when you are back in the room."}</li>
+              <li className="font-medium text-ink">• Urgent access for health or safety is never blocked by these limits. Only a closed destination redirects you.</li>
+            </ul>
+          </Card>
+
+          <Card title={`When passes are available · ${schedule.name}`} subtitle="Rules follow the bell schedule">
+            <ul className="divide-y divide-line text-sm">
+              {cats.map((c) => {
+                const r = s.periodRules[c];
+                const parts = [
+                  r.mode === "auto-approve" ? "Approved automatically" : r.mode === "urgent-only" ? "Urgent requests only" : "Teacher approval",
+                  r.noPassFirstMin ? `none in the first ${r.noPassFirstMin} min` : "",
+                  r.noPassLastMin ? `none in the last ${r.noPassLastMin} min` : "",
+                ].filter(Boolean);
+                return (
+                  <li key={c} className="flex flex-wrap justify-between gap-2 py-2.5">
+                    <span className="font-medium text-ink">{PERIOD_CATEGORY_LABEL[c]}</span>
+                    <span className="text-ink-2">{parts.join(" · ")}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {schedule.periods.map((p) => (
+                <Badge key={p.id} tone="muted">
+                  {p.short} {formatMinuteOfDay(p.start)}–{formatMinuteOfDay(p.end)}
+                </Badge>
+              ))}
+            </div>
+          </Card>
         </div>
 
-        <Card title="Pass history" subtitle="Most recent first">
-          <PassHistoryTable passes={mine} />
-        </Card>
+        <div className="min-w-0 space-y-6">
+          <ActiveAnnouncements audience="students" />
+          <Card title="Your plan" icon={HeartHandshake}>
+            {exceptions.length ? (
+              <ul className="space-y-2 text-sm">
+                {exceptions.map((e) => (
+                  <li key={e.id} className="rounded-xl bg-brand-50/60 px-3 py-2">
+                    <span className="font-semibold text-ink">{exceptionSummary(e)}</span>
+                    <p className="text-[13px] text-ink-2">{EXCEPTION_META[e.kind].description}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-ink-3">No individual adjustments on file. Talk to your counselor if you need one.</p>
+            )}
+          </Card>
+          <Button variant="secondary" icon={TicketPlus} className="w-full" onClick={() => onNavigate("request-pass")}>
+            Request a pass
+          </Button>
+        </div>
       </div>
     </>
   );

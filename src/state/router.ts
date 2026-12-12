@@ -7,20 +7,25 @@ import type { Role, View } from "@/lib/types";
  * Section routing lives in the URL hash (#dashboard, #active-passes, …) so the
  * prototype works as one static page anywhere, and back/forward still work.
  */
-export const VIEWS: View[] = [
-  "dashboard",
-  "request-pass",
-  "active-passes",
-  "bathroom-intelligence",
-  "analytics",
-  "preferences",
-];
-
 export const ROLE_VIEWS: Record<Role, View[]> = {
-  student: ["dashboard", "request-pass", "active-passes", "preferences"],
-  teacher: ["dashboard", "active-passes", "preferences"],
-  admin: ["dashboard", "active-passes", "bathroom-intelligence", "analytics", "preferences"],
+  student: ["dashboard", "request-pass", "pass-history", "guidelines", "preferences"],
+  teacher: ["dashboard", "active-passes", "attention", "my-class", "preferences"],
+  admin: [
+    "dashboard",
+    "active-passes",
+    "alerts",
+    "announcements",
+    "building",
+    "bathroom-intelligence",
+    "facilities",
+    "analytics",
+    "policies",
+    "audit-log",
+    "preferences",
+  ],
 };
+
+export const VIEWS: View[] = [...new Set(Object.values(ROLE_VIEWS).flat())];
 
 function subscribe(cb: () => void) {
   window.addEventListener("hashchange", cb);

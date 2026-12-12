@@ -3,92 +3,199 @@
 import {
   ArrowRight,
   Bell,
+  ChevronDown,
+  ChevronUp,
   CircleCheck,
   CircleX,
   Clock3,
-  DoorOpen,
+  FileClock,
   Hourglass,
   LogIn,
   Search,
-  ShieldQuestionMark,
+  ShieldAlert,
   Sparkles,
-  TicketPlus,
   TriangleAlert,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { FacilityCard, InsightCard, SimulationBanner, useInsights } from "@/components/facility";
+import { Sparkline } from "@/components/charts";
+import { DestinationCapacity, FacilityCard, InsightCard, SimulationBanner, useInsights } from "@/components/facility";
+import { useInspector } from "@/components/inspector";
+import { OpsStatusBadge, PassActions } from "@/components/pass-actions";
 import { ActivePassRow, DestinationIcon } from "@/components/passes";
-import { Avatar, Badge, Button, Card, EmptyState, FloorDot, LEVEL_META, PageHeader, PassStatusBadge, Segmented, StatTile, cx } from "@/components/ui";
+import { Avatar, Badge, Button, Card, EmptyState, FloorDot, LEVEL_META, LevelBadge, PageHeader, PassStatusBadge, Segmented, cx } from "@/components/ui";
 import { formatClock, formatMinutes, formatRelative, formatTimer, isSameDay } from "@/lib/format";
-import { displayStatus, elapsedMs, isOverdue, isUnverified, limitMs, policyFor } from "@/lib/passes";
-import { blockAt } from "@/lib/schedule";
-import { DESTINATIONS, FACILITY_IDS, SCHOOL, TEACHERS, getDestination, getStudent, getTeacher } from "@/lib/school";
-import type { ActivityKind, FloorId, Pass, View } from "@/lib/types";
+import { displayStatus, elapsedMs, isUnverified, limitMs } from "@/lib/passes";
+import { operationalStatus, passLimitMin } from "@/lib/policy";
+import { firstBell } from "@/lib/schedule";
+import { DESTINATIONS, FACILITY_IDS, FLOOR_LABEL, PERSONA, TEACHERS, getDestination, getStudent, getTeacher } from "@/lib/school";
+import type { ActivityKind, DestinationKind, FloorId, Pass, View } from "@/lib/types";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
+import { EmptyBoard, Greeting, KindFilter, PassTile, RequestTile, SectionTitle, TileGrid } from "@/components/board";
+
+const isLate = (p: Pass, now: number, s: Parameters<typeof operationalStatus>[2]) => {
+  const st = operationalStatus(p, now, s);
+  return st === "overdue" || st === "unresolved";
+};
 
 /* ------------------------------------------------------------------ */
 /* Command center                                                      */
 /* ------------------------------------------------------------------ */
 
+function Count({ label, value, sub, color, onClick }: { label: string; value: React.ReactNode; sub?: string; color: string; onClick?: () => void }) {
+  const body = (
+    <>
+      <span className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+        <span className="size-2.5 rounded-full" style={{ background: color }} aria-hidden />
+        {label}
+      </span>
+      <span className="tabular mt-1 block font-display text-[30px] font-bold leading-none text-navy-900">{value}</span>
+      {sub && <span className="mt-1.5 block truncate text-xs text-ink-3">{sub}</span>}
+    </>
+  );
+  const cls = "min-w-0 rounded-2xl border border-line bg-white p-4 text-left shadow-[0_1px_2px_rgba(16,37,79,0.05)]";
+  return onClick ? (
+    <button type="button" onClick={onClick} className={cx(cls, "transition-colors hover:border-brand-300")}>
+      {body}
+    </button>
+  ) : (
+    <div className={cls}>{body}</div>
+  );
+}
+
 export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }) {
   const { state } = useDemo();
   const now = useNow();
   const facilities = useFacilities();
-  const insights = useInsights();
-  const block = blockAt(now);
-
-  const active = state.passes.filter((p) => p.status === "active");
-  const pending = state.passes.filter((p) => p.status === "pending");
-  const overdue = active.filter((p) => isOverdue(p, now, state.settings));
-  const studentsOut = new Set(active.map((p) => p.studentId)).size;
-  const levels = FACILITY_IDS.map((id) => facilities[id].level);
-  const congested = levels.filter((l) => l === "congested").length;
-  const busy = levels.filter((l) => l === "busy").length;
-  const classroomsPending = new Set(pending.map((p) => p.teacherId)).size;
-  const approvedRecently = state.passes.filter((p) => p.startedAt && now - p.startedAt < 10 * 60_000).length;
+  const [kind, setKind] = useState<DestinationKind | "all">("all");
+  const [details, setDetails] = useState(false);
+  const active = state.passes
+    .filter((p) => p.status === "active")
+    .sort((a, b) => {
+      const la = isLate(a, now, state.settings) ? 1 : 0;
+      const lb = isLate(b, now, state.settings) ? 1 : 0;
+      return lb - la || (a.startedAt ?? 0) - (b.startedAt ?? 0);
+    });
+  const pending = state.passes.filter((p) => p.status === "pending").sort((a, b) => a.requestedAt - b.requestedAt);
+  const late = active.filter((p) => isLate(p, now, state.settings));
+  const shown = kind === "all" ? active : active.filter((p) => getDestination(p.destinationId).kind === kind);
+  const counts: Partial<Record<DestinationKind | "all", number>> = { all: active.length };
+  for (const p of active) {
+    const k = getDestination(p.destinationId).kind;
+    counts[k] = (counts[k] ?? 0) + 1;
+  }
+  const occ = FACILITY_IDS.reduce((a, id) => a + facilities[id].occupancy, 0);
+  const cap = FACILITY_IDS.reduce((a, id) => a + facilities[id].capacity, 0);
+  const openAlerts = state.alerts.filter((a) => a.status === "open" && (a.scope === "admin" || a.type === "pass-unresolved"));
+  const lastName = PERSONA.admin.name.split(" ").slice(-1)[0];
 
   return (
     <>
-      <PageHeader
-        eyebrow={`${SCHOOL.name} · ${block.label} · ${formatClock(now)}`}
-        title="Command center"
-        description="Digital passes and facility intelligence in one view. Every number updates live as students, teachers and the simulated sensors act."
+      <Greeting
+        name={`Dr. ${lastName}`}
+        line={`${state.settings.general.schoolName} · ${active.length} ${active.length === 1 ? "student" : "students"} out of class right now`}
         actions={
-          <>
-            <Button variant="secondary" icon={TicketPlus} onClick={() => onNavigate("active-passes")}>
-              All passes
+          openAlerts.length > 0 && (
+            <Button variant="danger" icon={TriangleAlert} onClick={() => onNavigate("alerts")}>
+              {openAlerts.length} open {openAlerts.length === 1 ? "alert" : "alerts"}
             </Button>
-            <Button icon={ArrowRight} onClick={() => onNavigate("bathroom-intelligence")}>
-              Bathroom Intelligence
-            </Button>
-          </>
+          )
         }
       />
 
-      {/* 5 tiles: one row on wide screens, 3 + 2 on laptops, 2 columns on tablets */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6 xl:grid-cols-5">
-        <StatTile className="lg:col-span-2 xl:col-span-1" label="Active passes" value={active.length} icon={DoorOpen} sub={`${approvedRecently} approved in the last 10 min`} />
-        <StatTile className="lg:col-span-2 xl:col-span-1" label="Pending requests" value={pending.length} icon={Hourglass} tone="warn" sub={`Across ${classroomsPending} ${classroomsPending === 1 ? "classroom" : "classrooms"}`} />
-        <StatTile
-          className="lg:col-span-2 xl:col-span-1"
-          label="Students authorized out of class"
-          value={studentsOut}
-          icon={Users}
-          tone="navy"
-          sub={`${((studentsOut / SCHOOL.enrollment) * 100).toFixed(1)}% of ${SCHOOL.enrollment.toLocaleString()} enrolled`}
-        />
-        <StatTile className="lg:col-span-3 xl:col-span-1" label="Overdue passes" value={overdue.length} icon={Clock3} tone="crit" emphasis={overdue.length > 0} sub="Past destination time limit" />
-        <StatTile
-          className="sm:col-span-2 lg:col-span-3 xl:col-span-1"
-          label="Congestion alerts"
-          value={congested + busy}
-          icon={TriangleAlert}
-          tone={congested ? "crit" : "warn"}
-          emphasis={congested > 0}
-          sub={`${congested} congested · ${busy} busy`}
-        />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Count label="Out of class" value={active.length} sub={`${new Set(active.map((p) => p.teacherId)).size} classrooms`} color="#2563eb" onClick={() => onNavigate("active-passes")} />
+        <Count label="Waiting for approval" value={pending.length} sub={pending.length ? "Teachers are notified" : "Nothing waiting"} color="#fbb315" />
+        <Count label="Over time" value={late.length} sub={late.length ? "Teachers asked to check in" : "Everyone within limits"} color="#c42a2a" onClick={() => onNavigate("active-passes")} />
+        <Count label="In bathrooms (estimate)" value={`${occ} / ${cap}`} sub="Anonymous counts, simulated" color="#0b7d55" onClick={() => onNavigate("bathroom-intelligence")} />
+      </div>
+
+      <section aria-label="Students out of class">
+        <SectionTitle count={active.length}>Out of class</SectionTitle>
+        <div className="mb-3">
+          <KindFilter value={kind} onChange={setKind} counts={counts} />
+        </div>
+        {shown.length ? (
+          <TileGrid>
+            {shown.map((p) => (
+              <PassTile key={p.id} pass={p} showTeacher />
+            ))}
+          </TileGrid>
+        ) : (
+          <EmptyBoard icon={Users} title={kind === "all" ? "No students are out of class" : "Nobody is out to this destination"} body="Approved passes appear here with a live timer." />
+        )}
+      </section>
+
+      {pending.length > 0 && (
+        <section aria-label="Requests waiting for approval">
+          <SectionTitle count={pending.length}>Waiting for approval</SectionTitle>
+          <TileGrid wide>
+            {pending.map((p) => (
+              <RequestTile key={p.id} pass={p} showTeacher />
+            ))}
+          </TileGrid>
+        </section>
+      )}
+
+      <div className="mt-10 border-t border-line pt-6">
+        <Button variant="secondary" icon={details ? ChevronUp : ChevronDown} onClick={() => setDetails((d) => !d)} aria-expanded={details}>
+          {details ? "Hide building details" : "Show building details"}
+        </Button>
+        <p className="mt-2 text-[13px] text-ink-3">Alerts, floor status, trends, bathroom monitors, activity and recent staff actions.</p>
+        {details && (
+          <div className="mt-6">
+            <CommandCenterDetails onNavigate={onNavigate} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Command center details                                              */
+/* ------------------------------------------------------------------ */
+
+function CommandCenterDetails({ onNavigate }: { onNavigate: (v: View) => void }) {
+  const { state } = useDemo();
+  const now = useNow();
+  const insights = useInsights();
+  const active = state.passes.filter((p) => p.status === "active");
+  const overdue = active.filter((p) => isLate(p, now, state.settings));
+  const openAlerts = state.alerts.filter((a) => a.status !== "resolved" && (a.scope === "admin" || a.type === "pass-unresolved"));
+  const adminActions = state.audit.filter((e) => e.actorRole !== "System").slice(0, 6);
+
+  return (
+    <>
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card title="Open alerts" subtitle="Escalations, closures and system warnings" action={<Button size="sm" variant="ghost" icon={ArrowRight} onClick={() => onNavigate("alerts")}>Alert center</Button>}>
+          {openAlerts.length ? (
+            <ul className="space-y-2">
+              {openAlerts.slice(0, 5).map((a) => (
+                <li key={a.id} className="flex items-start gap-2.5 rounded-xl border border-line p-2.5">
+                  <ShieldAlert className={cx("mt-0.5 size-4 shrink-0", a.severity === "critical" ? "text-crit-ink" : a.severity === "warning" ? "text-warn-ink" : "text-brand-600")} aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-semibold text-ink">{a.title}</div>
+                    <div className="text-xs text-ink-3">
+                      {a.status === "acknowledged" ? `Acknowledged${a.assignee ? ` · ${a.assignee}` : ""}` : "Open"} · {formatRelative(a.updatedAt, now)}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-ink-2">
+              <CircleCheck className="size-4 text-good-ink" aria-hidden /> No open alerts.
+            </p>
+          )}
+        </Card>
+        <Card title="Floor status" subtitle="Bathrooms, passes and closures per floor" action={<Button size="sm" variant="ghost" icon={ArrowRight} onClick={() => onNavigate("building")}>Building</Button>}>
+          <FloorStatus />
+        </Card>
+        <Card title="Movement trend" subtitle="Passes started per 30 minutes today">
+          <TodayTrend />
+        </Card>
       </div>
 
       <section className="mt-8" aria-labelledby="bathroom-monitoring">
@@ -117,7 +224,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
             {insights.slice(0, 2).map((i) => (
               <InsightCard key={i.id} insight={i} />
             ))}
-            {overdue.slice(0, 4).map((p) => (
+            {overdue.slice(0, 3).map((p) => (
               <OverdueAlert key={p.id} pass={p} />
             ))}
             {!overdue.length && (
@@ -143,8 +250,8 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
             <div className="space-y-2.5">
               {[...active]
                 .sort((a, b) => {
-                  const oa = isOverdue(a, now, state.settings) ? 1 : 0;
-                  const ob = isOverdue(b, now, state.settings) ? 1 : 0;
+                  const oa = isLate(a, now, state.settings) ? 1 : 0;
+                  const ob = isLate(b, now, state.settings) ? 1 : 0;
                   return ob - oa || (b.startedAt ?? 0) - (a.startedAt ?? 0);
                 })
                 .slice(0, 6)
@@ -160,12 +267,95 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
           <ActivityFeed limit={10} />
         </Card>
       </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        <Card title="Destination availability" subtitle="Simultaneous passes against each destination's limit">
+          <DestinationCapacity />
+        </Card>
+        <Card title="Recent staff actions" subtitle="From the audit log" action={<Button size="sm" variant="ghost" icon={FileClock} onClick={() => onNavigate("audit-log")}>Audit log</Button>}>
+          {adminActions.length ? (
+            <ul className="divide-y divide-line">
+              {adminActions.map((e) => (
+                <li key={e.id} className="py-2 text-[13px]">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="font-semibold text-ink">{e.target}</span>
+                    <span className="tabular text-xs text-ink-3">{formatClock(e.at)}</span>
+                  </div>
+                  <div className="text-ink-2">
+                    {e.action.replace(".", " · ")} by {e.actor}
+                    {e.prev && e.next ? ` · ${e.prev} → ${e.next}` : e.next ? ` · ${e.next}` : ""}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-ink-3">No staff actions yet.</p>
+          )}
+        </Card>
+      </div>
     </>
   );
 }
 
+function FloorStatus() {
+  const { state } = useDemo();
+  const now = useNow();
+  const facilities = useFacilities();
+  return (
+    <ul className="space-y-3">
+      {([1, 2, 3] as FloorId[]).map((floor) => {
+        const dests = DESTINATIONS.filter((d) => d.floor === floor);
+        const bath = dests.find((d) => d.facilityId);
+        const f = bath?.facilityId ? facilities[bath.facilityId] : undefined;
+        const out = state.passes.filter((p) => p.status === "active" && getDestination(p.destinationId).floor === floor).length;
+        const closed = dests.filter((d) => state.settings.policies[d.id]?.status !== "available");
+        const late = state.passes.filter((p) => p.status === "active" && getDestination(p.destinationId).floor === floor && isLate(p, now, state.settings)).length;
+        return (
+          <li key={floor} className="rounded-xl border border-line p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <FloorDot floor={floor} /> {FLOOR_LABEL[floor]}
+              </span>
+              {f && <LevelBadge level={f.level} />}
+            </div>
+            <div className="mt-1 text-xs text-ink-3">
+              {out} active {out === 1 ? "pass" : "passes"} to this floor{late ? ` · ${late} overdue` : ""}
+              {f ? ` · bathroom ~${f.occupancy}/${f.capacity}` : ""}
+            </div>
+            {closed.length > 0 && <div className="mt-1 text-xs font-semibold text-crit-ink">{closed.map((d) => `${d.shortName} ${state.settings.policies[d.id].status}`).join(" · ")}</div>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function TodayTrend() {
+  const { state } = useDemo();
+  const now = useNow();
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const start = midnight + firstBell() * 60_000;
+  const slots: number[] = [];
+  for (let t = start; t <= now; t += 30 * 60_000) slots.push(t);
+  const values = slots.map((t) => state.passes.filter((p) => p.startedAt && p.startedAt >= t && p.startedAt < t + 30 * 60_000).length);
+  const total = values.reduce((a, b) => a + b, 0);
+  const peakIdx = values.indexOf(Math.max(0, ...values));
+  if (values.length < 2) return <p className="text-sm text-ink-3">Not enough of the day has passed yet.</p>;
+  return (
+    <div>
+      <Sparkline values={values} color="#1a3366" height={70} ariaLabel={`Passes started per 30 minutes today: ${values.join(", ")}`} />
+      <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-ink-3">
+        <span>{total} passes since {formatClock(start)}</span>
+        <span>
+          Busiest: {formatClock(slots[peakIdx])} ({values[peakIdx]})
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function OverdueAlert({ pass }: { pass: Pass }) {
-  const { state, actions } = useDemo();
+  const { state } = useDemo();
   const now = useNow();
   const s = getStudent(pass.studentId);
   const over = elapsedMs(pass, now) - limitMs(pass, state.settings);
@@ -174,15 +364,16 @@ function OverdueAlert({ pass }: { pass: Pass }) {
       <Clock3 className="size-5 shrink-0 text-crit-ink" aria-hidden />
       <div className="min-w-0 flex-1 text-sm">
         <div className="font-semibold text-ink">
-          {s.firstName} {s.lastName} · {formatMinutes(over / 60_000)} overdue
+          {s.firstName} {s.lastName} · {formatMinutes(over / 60_000)} past the limit
         </div>
         <div className="text-[13px] text-ink-2">
           {getDestination(pass.destinationId).name} · from {getTeacher(pass.teacherId).displayName}, {getTeacher(pass.teacherId).room}
         </div>
       </div>
-      <Button size="sm" variant="secondary" icon={LogIn} onClick={() => actions.endPass(pass.id)}>
-        End pass
-      </Button>
+      <OpsStatusBadge pass={pass} />
+      <div className="w-full">
+        <PassActions pass={pass} showDetails />
+      </div>
     </div>
   );
 }
@@ -213,7 +404,7 @@ function MovementMap() {
               <div className="flex flex-1 flex-wrap items-center gap-2 bg-white p-3">
                 {DESTINATIONS.filter((d) => d.floor === f).map((d) => {
                   const n = active.filter((p) => p.destinationId === d.id).length;
-                  const max = policyFor(state.settings, d.id).maxConcurrent;
+                  const max = state.settings.policies[d.id].maxConcurrent;
                   const level = d.facilityId ? facilities[d.facilityId].level : null;
                   const lm = level ? LEVEL_META[level] : null;
                   return (
@@ -268,6 +459,8 @@ const ACTIVITY_ICON: Record<ActivityKind, { icon: LucideIcon; tone: string }> = 
   verified: { icon: CircleCheck, tone: "bg-good-bg text-good-ink" },
   overdue: { icon: Clock3, tone: "bg-crit-bg text-crit-ink" },
   facility: { icon: Sparkles, tone: "bg-navy-800 text-white" },
+  admin: { icon: FileClock, tone: "bg-brand-50 text-brand-700" },
+  escalation: { icon: ShieldAlert, tone: "bg-warn-bg text-warn-ink" },
 };
 
 export function ActivityFeed({ limit = 10 }: { limit?: number }) {
@@ -303,8 +496,9 @@ export function ActivityFeed({ limit = 10 }: { limit?: number }) {
 type Filter = "active" | "pending" | "overdue" | "unverified" | "completed";
 
 export function AdminPassesView() {
-  const { state, actions } = useDemo();
+  const { state } = useDemo();
   const now = useNow();
+  const inspector = useInspector();
   const [filter, setFilter] = useState<Filter>("active");
   const [floor, setFloor] = useState<"all" | "1" | "2" | "3">("all");
   const [query, setQuery] = useState("");
@@ -314,7 +508,7 @@ export function AdminPassesView() {
     return {
       active: state.passes.filter((p) => p.status === "active"),
       pending: state.passes.filter((p) => p.status === "pending"),
-      overdue: state.passes.filter((p) => isOverdue(p, now, state.settings)),
+      overdue: state.passes.filter((p) => isLate(p, now, state.settings)),
       unverified: state.passes.filter(isUnverified),
       completed: today.filter((p) => p.status === "returned" && p.returnVerified !== false),
     };
@@ -332,7 +526,7 @@ export function AdminPassesView() {
 
   return (
     <>
-      <PageHeader title="Active Passes" eyebrow={SCHOOL.name} description="Every pass in the building. Filters apply to the table below." />
+      <PageHeader title="Active Passes" eyebrow={state.settings.general.schoolName} description="Every pass in the building. Select a student for the full pass timeline and the rules that apply." />
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <div className="overflow-x-auto">
@@ -343,8 +537,8 @@ export function AdminPassesView() {
             options={[
               { value: "active", label: `Active (${groups.active.length})` },
               { value: "pending", label: `Pending (${groups.pending.length})` },
-              { value: "overdue", label: `Overdue (${groups.overdue.length})` },
-              { value: "unverified", label: `Unverified (${groups.unverified.length})` },
+              { value: "overdue", label: `Overdue or unresolved (${groups.overdue.length})` },
+              { value: "unverified", label: `Awaiting confirmation (${groups.unverified.length})` },
               { value: "completed", label: `Completed today (${groups.completed.length})` },
             ]}
           />
@@ -375,7 +569,7 @@ export function AdminPassesView() {
       <Card bodyClassName="p-0" className="overflow-hidden">
         {rows.length ? (
           <div className="overflow-x-auto scroll-thin">
-            <table className="w-full min-w-[860px] border-collapse text-sm">
+            <table className="w-full min-w-[980px] border-collapse text-sm">
               <thead className="bg-canvas text-left text-xs text-ink-2">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-semibold">Student</th>
@@ -399,9 +593,9 @@ export function AdminPassesView() {
                         <div className="flex items-center gap-2.5">
                           <Avatar first={s.firstName} last={s.lastName} size="sm" />
                           <div>
-                            <div className="font-semibold text-ink">
+                            <button type="button" onClick={() => inspector.open({ kind: "pass", id: p.id })} className="font-semibold text-ink hover:text-brand-700 hover:underline">
                               {s.firstName} {s.lastName}
-                            </div>
+                            </button>
                             <div className="text-xs text-ink-3">Grade {s.grade}</div>
                           </div>
                         </div>
@@ -422,39 +616,24 @@ export function AdminPassesView() {
                         {p.startedAt ? (
                           <span className={status === "overdue" ? "font-semibold text-crit-ink" : "text-ink"}>
                             {formatTimer(elapsedMs(p, now))}
-                            <span className="text-ink-3"> / {policyFor(state.settings, d.id).timeLimitMin}:00</span>
+                            <span className="text-ink-3"> / {passLimitMin(p, state.settings)}:00</span>
                           </span>
                         ) : (
                           <span className="text-ink-3">waiting {formatTimer(now - p.requestedAt)}</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <PassStatusBadge status={status} />
+                        <div className="flex flex-col items-start gap-1">
+                          <PassStatusBadge status={status} />
+                          {p.status === "active" && operationalStatus(p, now, state.settings) !== "active" && <OpsStatusBadge pass={p} />}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex gap-2">
-                          {p.status === "active" && (
-                            <Button size="sm" variant="secondary" icon={LogIn} onClick={() => actions.endPass(p.id)}>
-                              End pass
-                            </Button>
-                          )}
-                          {p.status === "pending" && (
-                            <>
-                              <Button size="sm" variant="danger" onClick={() => actions.deny(p.id, "Denied by an administrator")}>
-                                Deny
-                              </Button>
-                              <Button size="sm" variant="success" onClick={() => actions.approve(p.id)}>
-                                Approve
-                              </Button>
-                            </>
-                          )}
-                          {isUnverified(p) && (
-                            <Button size="sm" variant="secondary" icon={ShieldQuestionMark} onClick={() => actions.verify(p.id)}>
-                              Confirm return
-                            </Button>
-                          )}
-                          {p.status === "returned" && p.returnVerified !== false && (
+                        <div className="flex justify-end">
+                          {p.status === "returned" && p.returnVerified !== false ? (
                             <span className="text-xs text-ink-3">Out {formatMinutes(elapsedMs(p, now) / 60_000)}</span>
+                          ) : (
+                            <PassActions pass={p} />
                           )}
                         </div>
                       </td>

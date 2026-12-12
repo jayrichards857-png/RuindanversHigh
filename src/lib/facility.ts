@@ -20,6 +20,12 @@ export interface FacilityRuntime {
   /** Scheduled exit times (school ms) for people currently inside. */
   exits: number[];
   eventSeq: number;
+  /**
+   * Simulation ground truth (people physically inside). A real counter never
+   * knows this; it is only used to drive the model and the simulated
+   * "staff walkthrough" that demonstrates manual correction.
+   */
+  trueOccupancy: number;
 }
 
 export function baselineOccupancy(meta: FacilityMeta, minute: number): number {
@@ -58,6 +64,10 @@ export function advanceFacility(
 ): { state: FacilityState; runtime: FacilityRuntime } {
   let exits = runtime.exits.slice();
   let seq = runtime.eventSeq;
+  let trueOcc = runtime.trueOccupancy;
+  let discrepancy = state.discrepancy;
+  let adjustments = state.adjustments;
+  let lastAdjustmentAt = state.lastAdjustmentAt;
   let occupancy = state.occupancy;
   let entriesToday = state.entriesToday;
   let exitsToday = state.exitsToday;
@@ -84,7 +94,7 @@ export function advanceFacility(
 
     // People arriving (crowding suppresses arrivals: students go elsewhere)
     let arrivals = poisson(rng, lambda);
-    const room = capacity - (occupancy - raw.length);
+    const room = capacity - (trueOcc - raw.length);
     arrivals = Math.max(0, Math.min(arrivals, room));
     for (let i = 0; i < arrivals; i++) {
       const at = t + rng() * dt;
@@ -94,12 +104,25 @@ export function advanceFacility(
 
     raw.sort((a, b) => a.at - b.at);
     for (const r of raw) {
+      trueOcc += r.direction === "entry" ? 1 : -1;
+      // Simulated sensor imperfection: occasionally a crossing is not detected.
+      if (rng() < meta.missRate) continue;
       if (r.direction === "entry") {
-        occupancy += 1;
         entriesToday += 1;
+        if (occupancy + 1 > capacity) {
+          // Impossible count (above capacity): reconcile instead of pretending.
+          discrepancy += 1;
+          adjustments += 1;
+          lastAdjustmentAt = r.at;
+        } else occupancy += 1;
       } else {
-        occupancy = Math.max(0, occupancy - 1);
         exitsToday += 1;
+        if (occupancy - 1 < 0) {
+          // Impossible count (below zero): occupancy never goes negative.
+          discrepancy -= 1;
+          adjustments += 1;
+          lastAdjustmentAt = r.at;
+        } else occupancy -= 1;
       }
       const ms = minuteStart(r.at);
       let sample = history[history.length - 1];
@@ -146,8 +169,8 @@ export function advanceFacility(
     : state.events;
 
   return {
-    state: { ...state, occupancy, entriesToday, exitsToday, history, events },
-    runtime: { exits, eventSeq: seq },
+    state: { ...state, occupancy, entriesToday, exitsToday, history, events, discrepancy, adjustments, lastAdjustmentAt },
+    runtime: { exits, eventSeq: seq, trueOccupancy: trueOcc },
   };
 }
 
@@ -160,8 +183,8 @@ export function buildFacilityDay(
   rng: Rng,
 ): { state: FacilityState; runtime: FacilityRuntime } {
   const start = dayStart - 10 * MIN;
-  const empty: FacilityState = { id: meta.id, occupancy: 0, entriesToday: 0, exitsToday: 0, history: [], events: [] };
-  const runtime: FacilityRuntime = { exits: [], eventSeq: 1 };
+  const empty: FacilityState = { id: meta.id, occupancy: 0, entriesToday: 0, exitsToday: 0, history: [], events: [], discrepancy: 0, adjustments: 0 };
+  const runtime: FacilityRuntime = { exits: [], eventSeq: 1, trueOccupancy: 0 };
   // Fast-forward quietly, then record the final stretch so the event log is populated.
   const recordFrom = Math.max(start, now - 6 * MIN);
   const first = advanceFacility(empty, runtime, meta, capacity, start, recordFrom, rng, false);
@@ -200,4 +223,33 @@ export function peakOccupancy(history: OccupancySample[], fromMs = 0): { value: 
     if (s.t >= fromMs && s.occupancy > best.value) best = { value: s.occupancy, at: s.t };
   }
   return best;
+}
+
+/**
+ * Applies a staff-observed count (for example after a hallway walkthrough).
+ * Records an anonymous correction event and resets the reconciliation counter.
+ */
+export function correctFacility(state: FacilityState, observed: number, at: number, seq: number): FacilityState {
+  const event: CameraEvent = { id: `${state.id}-c${seq}`, at, facilityId: state.id, direction: "correction", occupancyAfter: observed };
+  const history = state.history.slice();
+  const last = history[history.length - 1];
+  if (last) history[history.length - 1] = { ...last, occupancy: observed };
+  return { ...state, occupancy: observed, discrepancy: 0, adjustments: 0, lastAdjustmentAt: undefined, lastCorrectionAt: at, history, events: [event, ...state.events].slice(0, MAX_EVENTS) };
+}
+
+export type Confidence = { level: import("./types").ConfidenceLevel; reasons: string[] };
+
+/** How much to trust the current estimate, from reconciliation signals only. */
+export function estimateConfidence(state: FacilityState, now: number, running: boolean): Confidence {
+  const reasons: string[] = [];
+  if (!running || state.pausedSince) return { level: "insufficient", reasons: ["Simulated feed paused — no new crossings are being counted"] };
+  const lastEvent = state.events.find((e) => e.direction !== "correction");
+  if (!lastEvent || now - lastEvent.at > 12 * MIN) return { level: "insufficient", reasons: ["No crossings counted in the last 12 minutes"] };
+  const drift = state.adjustments;
+  const recentAdjust = state.lastAdjustmentAt && now - state.lastAdjustmentAt < 10 * MIN;
+  if (drift >= 3) reasons.push(`${drift} impossible counts reconciled since the last correction`);
+  if (recentAdjust) reasons.push("Count adjusted in the last 10 minutes");
+  if (drift >= 3 || (recentAdjust && drift >= 2)) return { level: "low", reasons };
+  if (drift >= 1) return { level: "medium", reasons: reasons.length ? reasons : [`${drift} impossible count reconciled since the last correction`] };
+  return { level: "high", reasons: ["Entries and exits reconcile cleanly"] };
 }

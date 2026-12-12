@@ -1,23 +1,52 @@
 "use client";
 
-import { ArrowDownLeft, ArrowUpRight, Cctv, EyeOff, Pause, Play, ScanLine, ShieldCheck } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Cctv, ClipboardCheck, ClipboardList, EyeOff, Pause, Play, ScanLine, ShieldCheck, TriangleAlert, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ChartCard, ColumnChart, LegendItem, LineChart, type Series } from "@/components/charts";
 import { InsightCard, PrivacySafeguards, SimulationBanner, floorColor, useInsights } from "@/components/facility";
-import { Badge, Button, Card, FloorDot, LevelBadge, Meter, PageHeader, Segmented, cx } from "@/components/ui";
+import { Field, Modal, Tip, TextInput, useToast } from "@/components/overlay";
+import { Badge, Button, Card, FloorDot, LevelBadge, Meter, PageHeader, Segmented, cx, type Tone } from "@/components/ui";
+import type { ConfidenceLevel } from "@/lib/types";
 import { exitsInWindow, entriesInWindow } from "@/lib/facility";
 import { formatClock } from "@/lib/format";
 import { hashString } from "@/lib/random";
 import { FACILITIES, FACILITY_IDS, getFacility } from "@/lib/school";
 import type { CameraEvent, FacilityId } from "@/lib/types";
-import { useDemo, useFacilities, useNow, type FacilityView } from "@/state/demo";
+import { useDemo, useFacilities, useFacilityControls, useNow, type FacilityView } from "@/state/demo";
 
 const MIN = 60_000;
+
+export const CONFIDENCE_META: Record<ConfidenceLevel, { label: string; tone: Tone; help: string }> = {
+  high: { label: "High confidence", tone: "good", help: "Entries and exits reconcile cleanly." },
+  medium: { label: "Medium confidence", tone: "brand", help: "The counter had to reconcile at least one impossible count." },
+  low: { label: "Low confidence", tone: "warn", help: "Several impossible counts were reconciled recently. A staff walkthrough count is recommended." },
+  insufficient: { label: "Insufficient data", tone: "muted", help: "No recent crossings were counted, or the simulated feed is paused." },
+};
+
+export function ConfidenceBadge({ facility }: { facility: FacilityView }) {
+  const meta = CONFIDENCE_META[facility.confidence.level];
+  return (
+    <Tip label={`${meta.help} ${facility.confidence.reasons.join(". ")}`}>
+      <Badge tone={meta.tone}>
+        <span tabIndex={0}>{meta.label}</span>
+      </Badge>
+    </Tip>
+  );
+}
 
 export function BathroomIntelligenceView() {
   const { state, actions } = useDemo();
   const insights = useInsights();
+  const toast = useToast();
   const running = state.settings.cameraFeedRunning;
+  const [correcting, setCorrecting] = useState<FacilityId | null>(null);
+  const toggleFeed = () => {
+    actions.updateSettings(
+      { cameraFeedRunning: !running },
+      { action: "settings.changed", target: "Simulated camera feed", prev: running ? "Running" : "Paused", next: running ? "Paused" : "Running" },
+    );
+    toast(running ? "Simulated feed paused. Estimates will show insufficient data until it resumes." : "Simulated feed resumed.", "info");
+  };
 
   return (
     <>
@@ -28,7 +57,7 @@ export function BathroomIntelligenceView() {
           <Button
             variant={running ? "secondary" : "primary"}
             icon={running ? Pause : Play}
-            onClick={() => actions.updateSettings({ cameraFeedRunning: !running })}
+            onClick={toggleFeed}
           >
             {running ? "Pause simulated feed" : "Resume simulated feed"}
           </Button>
@@ -62,10 +91,15 @@ export function BathroomIntelligenceView() {
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
           {FACILITY_IDS.map((id) => (
-            <CameraPanel key={id} id={id} />
+            <CameraPanel key={id} id={id} onCorrect={() => setCorrecting(id)} />
           ))}
         </div>
       </section>
+
+      <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <Reconciliation onCorrect={setCorrecting} />
+        <RecordsStaySeparate />
+      </div>
 
       <div className="mt-8 grid gap-6 xl:grid-cols-2">
         <UtilizationTrend />
@@ -84,6 +118,7 @@ export function BathroomIntelligenceView() {
               <li>Each crossing becomes an anonymous ENTRY or EXIT event with a timestamp. Nothing else is kept.</li>
               <li>Estimated occupancy = entries − exits, compared with each facility&apos;s configured capacity.</li>
               <li>Insights compare recent volume with the typical pattern for the same time of day.</li>
+              <li>If the count becomes impossible (below zero or above capacity), the estimate is clamped and the adjustment is recorded, which lowers confidence until staff correct it.</li>
             </ol>
             <p className="mt-3 text-xs text-ink-3">
               Occupancy is a physical estimate for a facility. It is separate from pass duration, which is a digital record of when a pass
@@ -92,7 +127,186 @@ export function BathroomIntelligenceView() {
           </Card>
         </div>
       </div>
+      {correcting && <CorrectionDialog id={correcting} onClose={() => setCorrecting(null)} />}
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Reconciliation and manual correction                                */
+/* ------------------------------------------------------------------ */
+
+function Reconciliation({ onCorrect }: { onCorrect: (id: FacilityId) => void }) {
+  const facilities = useFacilities();
+  const now = useNow();
+  const flagged = FACILITY_IDS.filter((id) => ["low", "insufficient"].includes(facilities[id].confidence.level));
+  return (
+    <Card title="Estimate confidence and reconciliation" subtitle="How much to trust each occupancy estimate right now" icon={ClipboardCheck} bodyClassName="px-0 pb-2">
+      {flagged.length > 0 && (
+        <div role="status" className="mx-5 mb-3 flex gap-2 rounded-xl bg-warn-bg px-3 py-2.5 text-[13px] text-warn-ink">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            {flagged.map((id) => getFacility(id).name).join(", ")} {flagged.length === 1 ? "has" : "have"} an uncertain estimate. Treat
+            {flagged.length === 1 ? " its" : " their"} occupancy as approximate until a staff walkthrough count corrects it.
+          </span>
+        </div>
+      )}
+      <div className="relative overflow-x-auto scroll-thin">
+        <table className="w-full min-w-[640px] text-[13px]">
+          <thead className="bg-canvas text-left text-xs text-ink-2">
+            <tr>
+              <th scope="col" className="px-5 py-2 font-semibold">Facility</th>
+              <th scope="col" className="px-3 py-2 font-semibold">Confidence</th>
+              <th scope="col" className="px-3 py-2 text-right font-semibold">Adjustments</th>
+              <th scope="col" className="px-3 py-2 font-semibold">Last adjustment</th>
+              <th scope="col" className="px-3 py-2 font-semibold">Last staff correction</th>
+              <th scope="col" className="px-5 py-2 text-right font-semibold">
+                <span className="sr-only">Action</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {FACILITY_IDS.map((id) => {
+              const f = facilities[id];
+              const m = getFacility(id);
+              return (
+                <tr key={id} className="border-t border-line align-top">
+                  <td className="px-5 py-2.5">
+                    <span className="flex items-center gap-1.5 font-medium text-ink">
+                      <FloorDot floor={m.floor} />
+                      {m.name}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-ink-3">
+                      Estimate {f.occupancy} of {f.capacity}
+                      {f.discrepancy ? ` · ${f.discrepancy > 0 ? "+" : ""}${f.discrepancy} net clamped` : ""}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <ConfidenceBadge facility={f} />
+                    <span className="mt-1 block max-w-[220px] text-xs text-ink-3">{f.confidence.reasons[0]}</span>
+                  </td>
+                  <td className="tabular px-3 py-2.5 text-right font-semibold text-ink">{f.adjustments}</td>
+                  <td className="tabular px-3 py-2.5 text-ink-2">{f.lastAdjustmentAt ? `${formatClock(f.lastAdjustmentAt)} · ${Math.max(0, Math.round((now - f.lastAdjustmentAt) / MIN))} min ago` : "None"}</td>
+                  <td className="tabular px-3 py-2.5 text-ink-2">{f.lastCorrectionAt ? formatClock(f.lastCorrectionAt) : "None today"}</td>
+                  <td className="px-5 py-2.5 text-right">
+                    <Button size="sm" variant={["low", "insufficient"].includes(f.confidence.level) ? "primary" : "secondary"} onClick={() => onCorrect(id)}>
+                      Correct count
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="px-5 pt-3 text-xs text-ink-3">
+        Adjustments are a data-quality signal for each sensor, not a behavior measure. Corrections are recorded in the audit log.
+      </p>
+    </Card>
+  );
+}
+
+function CorrectionDialog({ id, onClose }: { id: FacilityId; onClose: () => void }) {
+  const f = useFacilities()[id];
+  const controls = useFacilityControls();
+  const toast = useToast();
+  const m = getFacility(id);
+  const [observed, setObserved] = useState<string>("");
+  const [reason, setReason] = useState("Hallway walkthrough count");
+  const value = Number(observed);
+  const valid = observed.trim() !== "" && Number.isInteger(value) && value >= 0 && value <= f.capacity * 2;
+  const submit = () => {
+    if (!valid || !reason.trim()) return;
+    controls.correct(id, value, reason.trim());
+    toast(`${m.name} estimate set to ${value}. Logged in the audit log.`, "good");
+    onClose();
+  };
+  return (
+    <Modal title={`Correct ${m.name} count`} description="Replace the current estimate with a number a staff member observed. This is a simulation: the walkthrough button reads the simulator's true count." onClose={onClose}>
+      <div className="grid grid-cols-2 gap-3 rounded-xl bg-canvas p-3 text-sm">
+        <div>
+          <div className="text-xs text-ink-3">Current estimate</div>
+          <div className="font-display text-xl font-bold text-ink">
+            {f.occupancy}
+            <span className="text-sm font-semibold text-ink-3"> / {f.capacity}</span>
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-ink-3">Confidence</div>
+          <div className="mt-1">
+            <ConfidenceBadge facility={f} />
+          </div>
+        </div>
+      </div>
+      <form
+        className="mt-4 space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <Field label="Observed people inside" hint="Count from the hallway or a custodial check. Never record who.">
+          <div className="flex flex-wrap gap-2">
+            <TextInput type="number" min={0} max={f.capacity * 2} inputMode="numeric" value={observed} onChange={(e) => setObserved(e.target.value)} className="w-28" aria-label="Observed people inside" />
+            <Button type="button" variant="secondary" icon={Users} onClick={() => setObserved(String(controls.walkthrough(id)))}>
+              Simulate walkthrough count
+            </Button>
+          </div>
+        </Field>
+        <Field label="Reason (required)">
+          <TextInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why the count is being corrected" />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {["Hallway walkthrough count", "Custodial check", "Sensor reset after maintenance"].map((r) => (
+              <button key={r} type="button" onClick={() => setReason(r)} className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-brand-300 hover:text-ink">
+                {r}
+              </button>
+            ))}
+          </div>
+        </Field>
+        {observed !== "" && !valid && <p className="text-xs text-crit-ink">Enter a whole number from 0 to {f.capacity * 2}.</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!valid || !reason.trim()}>
+            Apply correction
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Shows pass records and anonymous counts next to each other without ever joining them. */
+function RecordsStaySeparate() {
+  const { state } = useDemo();
+  const facilities = useFacilities();
+  const passesOut = state.passes.filter((p) => p.status === "active" && FACILITY_IDS.includes(p.destinationId as FacilityId)).length;
+  const inside = FACILITY_IDS.reduce((a, id) => a + facilities[id].occupancy, 0);
+  return (
+    <Card title="Pass records and anonymous counts stay separate" icon={ShieldCheck}>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-xl bg-navy-900 p-3 text-white">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-navy-200">
+            <ClipboardList className="size-3.5" aria-hidden /> Pass records
+          </div>
+          <div className="mt-1 font-display text-2xl font-bold">{passesOut}</div>
+          <div className="text-xs text-navy-200">active bathroom passes</div>
+        </div>
+        <div className="rounded-xl bg-brand-50 p-3">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-700">
+            <Cctv className="size-3.5" aria-hidden /> Anonymous counts
+          </div>
+          <div className="mt-1 font-display text-2xl font-bold text-ink">{inside}</div>
+          <div className="text-xs text-ink-2">estimated people inside</div>
+        </div>
+      </div>
+      <ul className="mt-3 space-y-1.5 text-[13px] text-ink-2">
+        <li>• The two numbers usually differ. Anyone can enter a bathroom, with or without a pass, and a pass includes walking time.</li>
+        <li>• An entrance event is never attributed to a pass, and a pass never confirms that a student entered a bathroom.</li>
+        <li>• Corrections change only the anonymous estimate. They never touch a student&apos;s pass record.</li>
+      </ul>
+    </Card>
   );
 }
 
@@ -100,7 +314,7 @@ export function BathroomIntelligenceView() {
 /* Camera schematic panel                                              */
 /* ------------------------------------------------------------------ */
 
-function CameraPanel({ id }: { id: FacilityId }) {
+function CameraPanel({ id, onCorrect }: { id: FacilityId; onCorrect: () => void }) {
   const f = useFacilities()[id];
   const { state } = useDemo();
   const now = useNow();
@@ -124,6 +338,18 @@ function CameraPanel({ id }: { id: FacilityId }) {
         </div>
         <LevelBadge level={f.level} />
       </header>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-2">
+        <ConfidenceBadge facility={f} />
+        <button type="button" onClick={onCorrect} className="text-xs font-semibold text-brand-600 hover:text-brand-700">
+          Correct count
+        </button>
+      </div>
+      {(f.confidence.level === "low" || f.confidence.level === "insufficient") && (
+        <p className="mx-4 mt-2 flex gap-1.5 rounded-lg bg-warn-bg px-2.5 py-1.5 text-xs text-warn-ink">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {f.confidence.reasons[0] ?? "Estimate uncertain"}
+        </p>
+      )}
 
       <div className="px-4 pt-3">
         <Schematic facility={f} running={state.settings.cameraFeedRunning} />
@@ -176,14 +402,22 @@ function CameraPanel({ id }: { id: FacilityId }) {
   );
 }
 
+const EVENT_LABEL: Record<CameraEvent["direction"], string> = { entry: "Anonymous entry", exit: "Anonymous exit", correction: "Staff count correction" };
+
+function EventIcon({ direction }: { direction: CameraEvent["direction"] }) {
+  if (direction === "entry") return <ArrowUpRight className="size-3.5" aria-hidden />;
+  if (direction === "exit") return <ArrowDownLeft className="size-3.5" aria-hidden />;
+  return <ClipboardCheck className="size-3.5" aria-hidden />;
+}
+
 function EventRow({ e, compact }: { e: CameraEvent; compact?: boolean }) {
   const entry = e.direction === "entry";
   return (
     <li className={cx("flex items-center gap-3 px-4", compact ? "py-2" : "py-2.5")}>
-      <span className={cx("grid size-6 shrink-0 place-items-center rounded-md", entry ? "bg-brand-50 text-brand-700" : "bg-canvas text-ink-2")}>
-        {entry ? <ArrowUpRight className="size-3.5" aria-hidden /> : <ArrowDownLeft className="size-3.5" aria-hidden />}
+      <span className={cx("grid size-6 shrink-0 place-items-center rounded-md", entry ? "bg-brand-50 text-brand-700" : e.direction === "correction" ? "bg-warn-bg text-warn-ink" : "bg-canvas text-ink-2")}>
+        <EventIcon direction={e.direction} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-[13px] text-ink">Anonymous {entry ? "entry" : "exit"}</span>
+      <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{EVENT_LABEL[e.direction]}</span>
       <span className="tabular text-xs text-ink-3">{formatClock(e.at, true)}</span>
       <span className="tabular w-14 text-right text-xs font-semibold text-ink">→ {e.occupancyAfter}</span>
     </li>
@@ -197,8 +431,9 @@ function EventRow({ e, compact }: { e: CameraEvent; compact?: boolean }) {
 function Schematic({ facility, running }: { facility: FacilityView; running: boolean }) {
   const now = useNow();
   const meta = getFacility(facility.id);
-  const recent = facility.events.filter((e) => e.at >= now - 3200).slice(0, 8);
-  const last = facility.events[0];
+  const crossings = facility.events.filter((e) => e.direction !== "correction");
+  const recent = crossings.filter((e) => e.at >= now - 3200).slice(0, 8);
+  const last = crossings[0];
   const gid = `grid-${facility.id}`;
   const v = (name: string, value: string) => ({ [name]: value }) as Record<string, string>;
 
@@ -437,9 +672,9 @@ function EventLog() {
                     </span>
                   </td>
                   <td className="px-3 py-2">
-                    <span className="inline-flex items-center gap-1 font-medium text-ink">
-                      {entry ? <ArrowUpRight className="size-3.5 text-brand-600" aria-hidden /> : <ArrowDownLeft className="size-3.5 text-ink-3" aria-hidden />}
-                      Anonymous {entry ? "entry" : "exit"}
+                    <span className={cx("inline-flex items-center gap-1 font-medium", entry ? "text-ink [&_svg]:text-brand-600" : "text-ink [&_svg]:text-ink-3")}>
+                      <EventIcon direction={e.direction} />
+                      {EVENT_LABEL[e.direction]}
                     </span>
                   </td>
                   <td className="tabular px-5 py-2 text-right font-semibold text-ink">{e.occupancyAfter}</td>

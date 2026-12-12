@@ -4,12 +4,14 @@ import {
   ArrowLeftRight,
   BookOpen,
   Building,
-  Check,
   CircleCheck,
-  Clock3,
+  HeartHandshake,
   Hourglass,
   LogIn,
   MapPin,
+  MessageCircleQuestion,
+  Send,
+  Siren,
   Stethoscope,
   Toilet,
   UserCheck,
@@ -18,9 +20,11 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { formatClock, formatMinutes, formatRelative, formatTimer } from "@/lib/format";
-import { displayStatus, elapsedMs, isOverdue, limitMs, policyFor } from "@/lib/passes";
-import { DENIAL_REASONS, getDestination, getStudent, getTeacher } from "@/lib/school";
+import { displayStatus, elapsedMs, isOverdue, limitMs } from "@/lib/passes";
+import { STAGE_RANK, passLimitMin, stageFor } from "@/lib/policy";
+import { getDestination, getStudent, getTeacher } from "@/lib/school";
 import type { DestinationKind, Pass } from "@/lib/types";
+import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { Avatar, Badge, Button, FloorDot, LevelBadge, PassStatusBadge, cx } from "./ui";
 import { BrandMark } from "./shell";
@@ -30,6 +34,7 @@ export const KIND_ICON: Record<DestinationKind, LucideIcon> = {
   nurse: Stethoscope,
   office: Building,
   library: BookOpen,
+  counseling: HeartHandshake,
 };
 
 export function DestinationIcon({ id, className }: { id: string; className?: string }) {
@@ -59,7 +64,7 @@ export function PassTimer({ pass, className }: { pass: Pass; className?: string 
   return (
     <span className={cx("tabular font-semibold", over ? "text-crit-ink" : "text-ink", className)}>
       {formatTimer(elapsedMs(pass, now))}
-      <span className="font-normal text-ink-3"> / {policyFor(state.settings, pass.destinationId).timeLimitMin}:00</span>
+      <span className="font-normal text-ink-3"> / {passLimitMin(pass, state.settings)}:00</span>
     </span>
   );
 }
@@ -72,6 +77,8 @@ export function DigitalPass({ pass }: { pass: Pass }) {
   const { state, actions } = useDemo();
   const now = useNow();
   const facilities = useFacilities();
+  const caps = useCapabilities();
+  const stage = stageFor(pass, now, state.settings);
   const dest = getDestination(pass.destinationId);
   const student = getStudent(pass.studentId);
   const teacher = getTeacher(pass.teacherId);
@@ -94,7 +101,7 @@ export function DigitalPass({ pass }: { pass: Pass }) {
           </div>
           <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
             <span className="size-2 animate-pulse-ring rounded-full bg-good" aria-hidden />
-            Approved · Live
+            {pass.urgent ? "Urgent · Live" : pass.accommodation ? "Accommodation · Live" : "Approved · Live"}
           </span>
         </div>
 
@@ -126,11 +133,20 @@ export function DigitalPass({ pass }: { pass: Pass }) {
             />
           </div>
           <div className="tabular mt-2 flex justify-between text-xs text-white/75">
-            <span>Approved by {teacher.displayName} at {formatClock(pass.startedAt!)}</span>
+            <span>
+              {pass.urgent ? "Started immediately (urgent access)" : `Approved by ${pass.decidedByName ?? teacher.displayName}`} at {formatClock(pass.startedAt!)}
+            </span>
             <span>
               {over ? `${formatTimer(-remaining)} over the ${lim / 60_000}-minute limit` : `${formatTimer(remaining)} left of ${lim / 60_000} min`}
             </span>
           </div>
+          {STAGE_RANK[stage] >= 1 && (
+            <p className="mt-3 rounded-lg bg-white/15 px-3 py-2 text-[13px]">
+              {STAGE_RANK[stage] >= 2
+                ? "Your pass time is up. Please head back to class. If something is wrong, tell any staff member."
+                : "A few minutes left. Start heading back when you can."}
+            </p>
+          )}
         </div>
       </div>
 
@@ -145,9 +161,13 @@ export function DigitalPass({ pass }: { pass: Pass }) {
             </span>
           )}
         </div>
-        <Button variant="secondary" size="lg" icon={LogIn} onClick={() => actions.returnPass(pass.id)} className="border-white bg-white text-navy-900 hover:bg-brand-50">
-          I&apos;m back in class
-        </Button>
+        {caps.selfReturn ? (
+          <Button variant="secondary" size="lg" icon={LogIn} onClick={() => actions.returnPass(pass.id)} className="border-white bg-white text-navy-900 hover:bg-brand-50">
+            I&apos;m back in class
+          </Button>
+        ) : (
+          <span className="max-w-xs text-xs text-navy-200">Your teacher ends this pass when you are back in the room.</span>
+        )}
       </div>
     </section>
   );
@@ -160,9 +180,12 @@ export function DigitalPass({ pass }: { pass: Pass }) {
 export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; onSwitchToTeacher: () => void }) {
   const { actions } = useDemo();
   const now = useNow();
+  const [answer, setAnswer] = useState("");
   const dest = getDestination(pass.destinationId);
   const teacher = getTeacher(pass.teacherId);
+  const approver = pass.coveredBy ? `${pass.coveredBy} (substitute)` : teacher.displayName;
   const countdown = pass.autoDecideAt ? Math.max(0, pass.autoDecideAt - now) : null;
+  const question = pass.info && !pass.info.answer ? pass.info : null;
 
   return (
     <section aria-label="Pending pass request" className="rounded-3xl border border-warn/50 bg-white p-6 shadow-sm sm:p-7">
@@ -173,7 +196,7 @@ export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; on
           </span>
           <div>
             <Badge tone="warn" icon={Hourglass}>Pending approval</Badge>
-            <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-ink">Waiting for {teacher.displayName}</h2>
+            <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-ink">Waiting for {approver}</h2>
             <p className="mt-1 text-sm text-ink-2">
               {dest.name} · {pass.reason} · requested {formatRelative(pass.requestedAt, now)}
             </p>
@@ -183,6 +206,38 @@ export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; on
           Cancel request
         </Button>
       </div>
+
+      {question && (
+        <div className="mt-5 rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <MessageCircleQuestion className="size-4 text-brand-600" aria-hidden /> {question.askedBy} asked: “{question.question}”
+          </p>
+          <form
+            className="mt-3 flex flex-col gap-2 sm:flex-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              actions.answerInfo(pass.id, answer);
+              setAnswer("");
+            }}
+          >
+            <input
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value.slice(0, 140))}
+              placeholder="Type a short answer"
+              aria-label="Your answer"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-line-strong bg-white px-3 text-base focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 sm:text-sm"
+            />
+            <Button type="submit" icon={Send} disabled={!answer.trim()}>
+              Send answer
+            </Button>
+          </form>
+        </div>
+      )}
+      {pass.info?.answer && (
+        <p className="mt-4 text-[13px] text-ink-2">
+          You answered “{pass.info.answer}”. {approver} will decide shortly.
+        </p>
+      )}
 
       <div className="mt-6 rounded-2xl bg-canvas p-4">
         <div className="flex items-start gap-3">
@@ -207,84 +262,6 @@ export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; on
         </div>
       </div>
     </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Teacher: incoming request                                           */
-/* ------------------------------------------------------------------ */
-
-export function RequestCard({ pass }: { pass: Pass }) {
-  const { state, actions } = useDemo();
-  const now = useNow();
-  const facilities = useFacilities();
-  const [denying, setDenying] = useState(false);
-  const student = getStudent(pass.studentId);
-  const dest = getDestination(pass.destinationId);
-  const policy = policyFor(state.settings, dest.id);
-  const out = state.passes.filter((p) => p.status === "active" && p.destinationId === dest.id).length;
-  const atCapacity = out >= policy.maxConcurrent;
-  const facility = dest.facilityId ? facilities[dest.facilityId] : undefined;
-  const expiresIn = state.settings.pendingExpiryMinutes * 60_000 - (now - pass.requestedAt);
-
-  return (
-    <div className="animate-fade-in rounded-xl border border-line bg-white p-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <Avatar first={student.firstName} last={student.lastName} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold text-ink">
-              {student.firstName} {student.lastName}
-            </span>
-            <span className="text-xs text-ink-3">Grade {student.grade}</span>
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
-            <DestinationIcon id={dest.id} className="size-4 text-ink-3" />
-            <span className="font-medium text-ink">{dest.name}</span>
-            <span aria-hidden>·</span>
-            <span>{pass.reason}</span>
-          </div>
-          {pass.note && <p className="mt-1 text-[13px] italic text-ink-3">“{pass.note}”</p>}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">
-            <span className="tabular">Requested {formatClock(pass.requestedAt)} ({formatRelative(pass.requestedAt, now)})</span>
-            <span aria-hidden>·</span>
-            <span className="tabular">Expires in {formatTimer(Math.max(0, expiresIn))}</span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <Badge tone={atCapacity ? "crit" : "neutral"}>
-              {out} of {policy.maxConcurrent} school passes in use
-            </Badge>
-            {facility && <LevelBadge level={facility.level} />}
-            <Badge tone="muted" icon={Clock3}>{policy.timeLimitMin} min limit</Badge>
-          </div>
-        </div>
-        {!denying && (
-          <div className="flex w-full gap-2 sm:w-auto">
-            <Button variant="danger" icon={X} onClick={() => setDenying(true)} className="flex-1 sm:flex-none">
-              Deny
-            </Button>
-            <Button variant="success" icon={Check} onClick={() => actions.approve(pass.id)} className="flex-1 sm:flex-none">
-              Approve
-            </Button>
-          </div>
-        )}
-      </div>
-      {denying && (
-        <div className="mt-3 rounded-lg bg-canvas p-3">
-          <p className="mb-2 text-[13px] font-semibold text-ink">Choose a reason to send with the denial</p>
-          <div className="flex flex-wrap gap-2">
-            {DENIAL_REASONS.map((r) => (
-              <Button key={r} size="sm" variant="secondary" onClick={() => actions.deny(pass.id, r)}>
-                {r}
-              </Button>
-            ))}
-            <Button size="sm" variant="ghost" onClick={() => setDenying(false)}>
-              Back
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -336,12 +313,12 @@ export function ActivePassRow({
   );
 }
 
-export function PassHistoryTable({ passes, showStudent, showTeacher }: { passes: Pass[]; showStudent?: boolean; showTeacher?: boolean }) {
+export function PassHistoryTable({ passes, showStudent, showTeacher, detailed }: { passes: Pass[]; showStudent?: boolean; showTeacher?: boolean; detailed?: boolean }) {
   const { state } = useDemo();
   const now = useNow();
   return (
     <div className="overflow-x-auto rounded-xl border border-line scroll-thin">
-      <table className="w-full min-w-[640px] border-collapse text-sm">
+      <table className={cx("w-full border-collapse text-sm", detailed ? "min-w-[860px]" : "min-w-[640px]")}>
         <thead className="bg-canvas text-left text-xs text-ink-2">
           <tr>
             <th scope="col" className="px-3 py-2.5 font-semibold">Requested</th>
@@ -349,6 +326,8 @@ export function PassHistoryTable({ passes, showStudent, showTeacher }: { passes:
             <th scope="col" className="px-3 py-2.5 font-semibold">Destination</th>
             <th scope="col" className="px-3 py-2.5 font-semibold">Reason</th>
             {showTeacher && <th scope="col" className="px-3 py-2.5 font-semibold">Teacher</th>}
+            {detailed && <th scope="col" className="px-3 py-2.5 font-semibold">Approved</th>}
+            {detailed && <th scope="col" className="px-3 py-2.5 font-semibold">Returned</th>}
             <th scope="col" className="px-3 py-2.5 text-right font-semibold">Pass duration</th>
             <th scope="col" className="px-3 py-2.5 font-semibold">Status</th>
           </tr>
@@ -377,8 +356,29 @@ export function PassHistoryTable({ passes, showStudent, showTeacher }: { passes:
                 <td className="px-3 py-2.5 text-ink-2">
                   {p.reason}
                   {p.denialReason && <div className="text-xs text-crit-ink">Teacher: {p.denialReason}</div>}
+                  {p.urgent && (
+                    <div className="inline-flex items-center gap-1 text-xs text-crit-ink">
+                      <Siren className="size-3" aria-hidden /> Urgent
+                    </div>
+                  )}
                 </td>
                 {showTeacher && <td className="whitespace-nowrap px-3 py-2.5 text-ink-2">{getTeacher(p.teacherId).displayName}</td>}
+                {detailed && (
+                  <td className="tabular whitespace-nowrap px-3 py-2.5 text-ink-2">
+                    {p.startedAt ? formatClock(p.startedAt) : "—"}
+                    {p.startedAt && <div className="text-xs text-ink-3">{p.urgent ? "Urgent access" : p.decidedByName}</div>}
+                  </td>
+                )}
+                {detailed && (
+                  <td className="tabular whitespace-nowrap px-3 py-2.5 text-ink-2">
+                    {p.endedAt ? formatClock(p.endedAt) : "—"}
+                    {p.endedAt && (
+                      <div className="text-xs text-ink-3">
+                        {p.endedBy === "student" ? (p.returnVerified ? `Confirmed${p.confirmedBy ? ` by ${p.confirmedBy}` : ""}` : "Awaiting confirmation") : "Ended by staff"}
+                      </div>
+                    )}
+                  </td>
+                )}
                 <td className="tabular whitespace-nowrap px-3 py-2.5 text-right text-ink">
                   {p.startedAt ? (p.status === "active" ? formatTimer(elapsedMs(p, now)) : formatMinutes(elapsedMs(p, now) / 60_000)) : "—"}
                 </td>

@@ -23,8 +23,11 @@ for (const file of htmlFiles) {
   let html = readFileSync(path, "utf8");
   if (html.includes("TURBOPACK_CHUNK_BASE_PATH")) continue;
   html = html
+    // Asset URLs in tags and in the embedded React payload (where quotes are escaped).
     .replaceAll('"/_next/', '"./_next/')
-    .replaceAll('"/favicon.ico', '"./favicon.ico');
+    .replaceAll('"/icon.svg', '"./icon.svg')
+    // Any other root-relative href/src (but not protocol-relative "//host" or the bare "/").
+    .replace(/\b(href|src)="\/(?!\/)([^"]+)"/g, '$1="./$2"');
   html = html.replace(/<head>|<head [^>]*>/, (m) => m + baseScript);
   writeFileSync(path, html);
   console.log(`relativized ${file}`);

@@ -1,0 +1,155 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   PassSmart design tokens
+   Navy sidebar, white workspace, restrained blue accent.
+   Status colors are reserved for meaning (normal / busy / congested,
+   overdue, approved) and always ship with an icon + label.
+   Floor series colors are a validated categorical set (CVD-safe,
+   all pairs) and follow the floor everywhere in the product.
+   ------------------------------------------------------------------ */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-navy-950: #06122b;
+  --color-navy-900: #0a1a3a;
+  --color-navy-800: #10254f;
+  --color-navy-700: #1a3366;
+  --color-navy-600: #28457f;
+  --color-navy-400: #6f86b3;
+  --color-navy-300: #9fb1d1;
+  --color-navy-200: #c6d2e6;
+
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dbe7fe;
+  --color-brand-200: #bcd3fd;
+  --color-brand-300: #8fb5fa;
+  --color-brand-500: #3b7cf0;
+  --color-brand-600: #1f63e0;
+  --color-brand-700: #1a50b8;
+
+  --color-ink: #0f1a2e;
+  --color-ink-2: #4b5873;
+  --color-ink-3: #6b768c;
+  --color-line: #e4e8f0;
+  --color-line-strong: #cfd6e2;
+  --color-canvas: #f4f6fa;
+  --color-surface: #ffffff;
+
+  --color-good: #0aac23;
+  --color-good-ink: #006c10;
+  --color-good-bg: #e7f6e9;
+  --color-warn: #fbb315;
+  --color-warn-ink: #7a4d00;
+  --color-warn-bg: #fff4d9;
+  --color-serious: #f18a59;
+  --color-crit: #dc3c3d;
+  --color-crit-ink: #b0201f;
+  --color-crit-bg: #fdeceb;
+
+  --color-floor-1: #257de0;
+  --color-floor-2: #f47230;
+  --color-floor-3: #00b894;
+
+  --color-grid: #e8ecf2;
+  --color-axis: #c2c9d6;
+
+  --animate-fade-in: fade-in 240ms ease-out;
+  --animate-pulse-ring: pulse-ring 1.8s ease-out infinite;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(10 172 35 / 0.45); }
+  70% { box-shadow: 0 0 0 10px rgb(10 172 35 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(10 172 35 / 0); }
+}
+
+/* Anonymous movement markers on the simulated camera schematic.
+   Positions come from CSS custom properties set per marker. */
+@keyframes cam-walk {
+  0% { transform: translate(var(--x0), var(--y0)); opacity: 0; }
+  12% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(var(--x1), var(--y1)); opacity: 0; }
+}
+
+@keyframes cam-flash {
+  0% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+@keyframes pass-shimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.cam-marker {
+  animation: cam-walk var(--dur, 1600ms) ease-in-out forwards;
+}
+
+.cam-flash {
+  animation: cam-flash 900ms ease-out forwards;
+}
+
+.pass-live {
+  background-image: linear-gradient(
+    110deg,
+    var(--color-navy-800) 0%,
+    var(--color-brand-600) 35%,
+    var(--color-navy-800) 70%,
+    var(--color-brand-600) 100%
+  );
+  background-size: 200% 100%;
+  animation: pass-shimmer 6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cam-marker,
+  .cam-flash {
+    animation: none;
+    opacity: 0;
+  }
+  .pass-live {
+    animation: none;
+  }
+  .animate-pulse-ring {
+    animation: none;
+  }
+}
+
+/* Thin, unobtrusive scrollbars inside panels */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}

@@ -95,7 +95,7 @@ export function DigitalPass({ pass }: { pass: Pass }) {
           <div className="flex items-center gap-2.5">
             <BrandMark className="size-8" />
             <div>
-              <div className="text-xs font-medium text-white/70">PassSmart digital pass</div>
+              <div className="text-xs font-medium text-white/70">RealPass digital pass</div>
               <div className="text-sm font-semibold">{student.firstName} {student.lastName} · Grade {student.grade}</div>
             </div>
           </div>

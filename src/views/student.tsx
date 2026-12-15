@@ -25,8 +25,8 @@ import { formatClock, formatMinutes, formatRelative, isSameDay } from "@/lib/for
 import { currentPassFor, displayStatus, elapsedMs, latestPassFor, type PassDisplayStatus } from "@/lib/passes";
 import { EXCEPTION_META, activeExceptions, exceptionSummary, isClosureBlock, resolvePolicy } from "@/lib/policy";
 import { PERIOD_CATEGORY_LABEL, activeSchedule, blockAt, formatMinuteOfDay } from "@/lib/schedule";
-import { DESTINATIONS, FACILITIES, PERSONA, REASONS, getDestination, getFacility, getStudent, getTeacher } from "@/lib/school";
-import type { PeriodCategory, View } from "@/lib/types";
+import { DESTINATIONS, FACILITIES, GENDER_LABEL, PERSONA, REASONS, getDestination, getFacility, getStudent, getTeacher } from "@/lib/school";
+import type { Destination, PeriodCategory, View } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { clearPrefillDestination, peekPrefillDestination, setPrefillDestination } from "@/state/prefill";
@@ -57,6 +57,10 @@ export function StudentDashboard({ onNavigate }: Nav) {
   const coverage = state.coverage.find((c) => c.teacherId === teacher.id);
   const today = state.passes.filter((p) => p.studentId === student.id && isSameDay(p.requestedAt, now)).sort((a, b) => b.requestedAt - a.requestedAt);
   const offered = DESTINATIONS.filter((d) => state.settings.policies[d.id]?.enabled);
+  const pick = (id: string) => {
+    setPrefillDestination(id);
+    onNavigate("request-pass");
+  };
 
   return (
     <>
@@ -82,34 +86,30 @@ export function StudentDashboard({ onNavigate }: Nav) {
         <section aria-label="Request a pass">
           {latest && latest.requestedAt >= state.sessionStart && <OutcomeNotice passId={latest.id} onNavigate={onNavigate} />}
           <SectionTitle>Where do you need to go?</SectionTitle>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-            {offered.map((d) => {
-              const policy = state.settings.policies[d.id];
-              const closed = policy.status !== "available";
-              const color = closed ? "#6b768c" : KIND_COLOR[d.kind].bg;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => {
-                    setPrefillDestination(d.id);
-                    onNavigate("request-pass");
-                  }}
-                  aria-label={`${d.name}${closed ? ", closed" : ""}. Request a pass`}
-                  className="group flex min-w-0 flex-col items-center rounded-2xl p-4 text-center text-white shadow-[0_2px_6px_rgba(16,37,79,0.12)] transition-transform hover:-translate-y-0.5"
-                  style={{ background: color }}
-                >
-                  <span className="grid size-14 place-items-center rounded-full bg-white shadow-sm" style={{ color }}>
-                    <DestinationIcon id={d.id} className="size-7" />
-                  </span>
-                  <span className="mt-3 w-full truncate text-[15px] font-bold">{d.shortName}</span>
-                  <span className="text-[13px] text-white/90">{resolvePolicy(state, student.id, d.id, now).timeLimitMin} min</span>
-                  <span className="mt-2 max-w-full rounded-full bg-white px-2.5 py-1">
-                    <DestinationAvailability id={d.id} />
-                  </span>
-                </button>
-              );
-            })}
+          <div className="space-y-5">
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">Bathrooms</h3>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+                {offered
+                  .filter((d) => d.kind === "bathroom")
+                  .sort((x, y) => x.floor - y.floor)
+                  .map((d) => (
+                    <DestinationTile key={d.id} d={d} onPick={() => pick(d.id)} />
+                  ))}
+              </div>
+            </div>
+            {offered.some((d) => d.kind !== "bathroom") && (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">Other places</h3>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+                  {offered
+                    .filter((d) => d.kind !== "bathroom")
+                    .map((d) => (
+                      <DestinationTile key={d.id} d={d} onPick={() => pick(d.id)} />
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
           <button type="button" onClick={() => onNavigate("request-pass")} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-crit-ink hover:underline">
             <Siren className="size-4" aria-hidden /> Feeling unwell or an emergency? Get urgent access
@@ -172,6 +172,35 @@ export function StudentDashboard({ onNavigate }: Nav) {
         </div>
       </div>
     </>
+  );
+}
+
+/** One big destination tile on the student home. First click of the three-click request. */
+function DestinationTile({ d, onPick }: { d: Destination; onPick: () => void }) {
+  const { state, now, student } = useStudentContext();
+  const policy = state.settings.policies[d.id];
+  const closed = policy.status !== "available";
+  const color = closed ? "#6b768c" : KIND_COLOR[d.kind].bg;
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-label={`${d.name}${closed ? ", closed" : ""}. Request a pass`}
+      className="group flex min-w-0 flex-col items-center rounded-2xl p-4 text-center text-white shadow-[0_2px_6px_rgba(16,37,79,0.12)] transition-transform hover:-translate-y-0.5"
+      style={{ background: color }}
+    >
+      <span className="grid size-14 place-items-center rounded-full bg-white shadow-sm" style={{ color }}>
+        <DestinationIcon id={d.id} className="size-7" />
+      </span>
+      <span className="mt-3 w-full truncate text-[15px] font-bold">{d.kind === "bathroom" ? (d.gender === "neutral" ? "All-gender" : GENDER_LABEL[d.gender ?? "neutral"]) : d.shortName}</span>
+      <span className="text-[13px] text-white/90">
+        {d.kind === "bathroom" && `Floor ${d.floor} · `}
+        {resolvePolicy(state, student.id, d.id, now).timeLimitMin} min
+      </span>
+      <span className="mt-2 max-w-full rounded-full bg-white px-2.5 py-1">
+        <DestinationAvailability id={d.id} />
+      </span>
+    </button>
   );
 }
 
@@ -290,6 +319,10 @@ export function RequestPassView({ onNavigate }: Nav) {
   const facility = dest?.facilityId ? facilities[dest.facilityId] : undefined;
   const quietest = FACILITIES.map((m) => facilities[m.id])
     .filter((f) => state.settings.policies[f.id]?.status === "available" && state.settings.policies[f.id]?.enabled)
+    .filter((f) => {
+      const g = getDestination(f.id).gender;
+      return !dest?.gender || g === dest.gender || g === "neutral";
+    })
     .sort((a, b) => a.utilization - b.utilization)[0];
   const suggestAlt = caps.seeOccupancy && facility && quietest && facility.level !== "normal" && quietest.id !== facility.id && quietest.level === "normal";
   const reasons = dest ? (urgent ? URGENT_REASONS : REASONS[dest.kind]) : [];
@@ -385,7 +418,7 @@ export function RequestPassView({ onNavigate }: Nav) {
                   The {dest.name.toLowerCase()} is {facility!.level} right now. The {getFacility(quietest.id).name.toLowerCase()} is quieter.
                 </p>
                 <Button size="sm" variant="secondary" onClick={() => setDestId(quietest.id)}>
-                  Switch to {getFacility(quietest.id).name.split(" ")[0].toLowerCase()} floor
+                  Switch to {getDestination(quietest.id).shortName}
                 </Button>
               </div>
             )}
@@ -579,7 +612,7 @@ export function GuidelinesView({ onNavigate }: Nav) {
   const s = state.settings;
   const offered = DESTINATIONS.filter((d) => s.policies[d.id]?.enabled);
   const exceptions = activeExceptions(state, student.id, now).filter((e) => EXCEPTION_META[e.kind].supportive);
-  const sample = resolvePolicy(state, student.id, offered[0]?.id ?? "bath-1", now);
+  const sample = resolvePolicy(state, student.id, offered[0]?.id ?? "b1-boys", now);
   const schedule = activeSchedule();
   const cats: PeriodCategory[] = ["first", "morning", "lunch", "afternoon", "passing", "dismissal"];
 

@@ -264,7 +264,7 @@ export function AttentionView() {
       <div className="mb-6 rounded-2xl border border-line bg-white p-4 text-[13px] text-ink-2">
         <p>
           <span className="font-semibold text-ink">Neutral by design.</span> Elapsed pass time does not establish a student&apos;s physical location or prove misconduct.
-          PassSmart never creates disciplinary actions or accusations. Statuses here are prompts to check in.
+          RealPass never creates disciplinary actions or accusations. Statuses here are prompts to check in.
         </p>
         <p className="mt-2 text-ink-3">
           Current thresholds for a 15-minute pass: reminder at {sample.reminder} min, overdue after {sample.overdue} min, unresolved at {sample.unresolved} min. Returns

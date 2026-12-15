@@ -8,8 +8,8 @@
  */
 import { BLOCKS, KIND_LIMIT, type DayRecord } from "./analytics";
 import { resolvePolicy } from "./policy";
-import { FACILITIES } from "./school";
-import type { DemoState, DestinationPolicy, Settings } from "./types";
+import { BATHROOM_IDS, FACILITIES } from "./school";
+import type { DemoState, DestinationPolicy, FacilityId, Settings } from "./types";
 
 export interface Proposal {
   bathMax: number;
@@ -49,7 +49,7 @@ export function erlangC(c: number, a: number): number {
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
 export function currentProposal(settings: Settings): Proposal {
-  const b = settings.policies["bath-1"];
+  const b = settings.policies["b1-boys"];
   return { bathMax: b.maxConcurrent, bathLimit: b.timeLimitMin, bathApproval: b.approval, classLimit: settings.classPassLimit };
 }
 
@@ -104,7 +104,7 @@ export function simulate(state: DemoState, history: DayRecord[], p: Proposal, no
       ...state.settings,
       classPassLimit: p.classLimit,
       policies: Object.fromEntries(
-        Object.entries(state.settings.policies).map(([id, pol]) => [id, id.startsWith("bath") ? { ...pol, maxConcurrent: p.bathMax, timeLimitMin: p.bathLimit, approval: p.bathApproval } : pol]),
+        Object.entries(state.settings.policies).map(([id, pol]) => [id, BATHROOM_IDS.includes(id as FacilityId) ? { ...pol, maxConcurrent: p.bathMax, timeLimitMin: p.bathLimit, approval: p.bathApproval } : pol]),
       ),
     },
   };

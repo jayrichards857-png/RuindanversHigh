@@ -1,10 +1,8 @@
-# PassSmart
+# RealPass
 
-**Intelligent School Movement Management**: a working prototype of a digital hall-pass and building-movement platform for schools.
+**Simple school movement management.** RealPass is a working prototype of a digital hall-pass app for schools: students request a pass in three taps, teachers approve in one, and administrators can see what's happening in the building at a glance.
 
-PassSmart covers digital passes (request, approve, track, and return), a policy engine, staff check-ins, an audit log, and simulated, privacy-first bathroom analytics. The everyday screens are kept simple: a greeting, big colored tiles, and a few tabs. Deeper admin tools sit one tap away under **More**.
-
-> **Everything in this prototype is fictional and simulated in the browser.** Ridgeline High School, its students, staff, passes, history, closures, and every sensor reading are generated data. There is no backend, no login, no real camera, and no network connection to any device.
+> **Everything here is fictional and simulated in your browser.** Ridgeline High School, its students and staff, the passes, the Teacher Chat conversation, the AI alerts, and every camera and sensor reading are generated data. There is no backend, no login, no real camera, and no connection to any school system.
 
 ---
 
@@ -18,180 +16,147 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. Use the role switcher in the top bar (the role menu on phones) to move between **Student**, **Teacher**, and **Administrator**. All three roles share the same live state.
+Open http://localhost:3000. Use the role switcher in the top bar (the role menu on phones) to move between **Student**, **Teacher** and **Administrator**. All three roles share the same live state.
 
 | Script | What it does |
 | --- | --- |
 | `npm run dev` | Development server |
 | `npm run build` then `npm run start` | Production build and server |
-| `npm run build:static` | Portable static site in `out/` that works from any folder or sub-path (see [Static hosting](#static-hosting)) |
+| `npm run build:static` | Portable static site in `out/` that works from any folder or sub-path |
 | `npm run lint` | ESLint |
 
 Requires Node 20.9 or newer.
 
 ---
 
-## The layout
+## The demo scenario
 
-- **Top bar:** PassSmart logo, a *Search students* pill, icon-over-label tabs, the notification bell, and the role switcher.
-- **Home** in every role opens with *Good morning, …!*, today's date, and the current period, followed by a board of colored tiles.
-  - **Pass tiles** show initials, name, destination, and a live countdown (*4:12 left*). A tile turns red with *over time* when a pass runs past its limit. Tap a tile to open the pass with its staff actions.
-  - **Request tiles** show who is waiting and for how long, with **Approve**, **Ask**, and **Deny** right on the tile.
-  - Tile colors follow the destination type: blue for bathrooms, pink for the nurse, green for the library, orange for the main office, purple for counseling. All of them keep white text at a contrast of 5:1 or better.
-- **More** (the grid icon) lists every other page for the role, the school clock and bell schedule, the 9-step demo guide, and *Reset demo data*.
-- **Phones** get a bottom tab bar and a role menu in place of the top tabs.
+Ridgeline High School, Tuesday, **10:02 AM, Period 3**. You are:
 
-| Role | Main tabs | Under More |
-| --- | --- | --- |
-| Student | Home, Request, History, Rules | Settings |
-| Teacher | Home, Passes, Check-ins, My Class | Settings |
-| Administrator | Home, Passes, Alerts, Bathrooms | Announcements, Building, Facility Intelligence, Analytics, Policies, Audit Log, Settings |
+- **Jordan Rivera** (student, Biology with Mr. Okafor, Room 214)
+- **Mr. Okafor** (teacher)
+- **Dr. Marsh** (assistant principal, administrator)
+
+Other classes send, approve and return passes in the background, staff post in Teacher Chat now and then, and simulated AI alerts appear at a believable pace.
 
 ---
 
-## The demo in 9 steps
-
-Open **More → Demo guide**. Its checklist ticks itself off as you go, and each step has a **Go** button.
-
-1. As the **student** (Jordan Rivera), tap a destination tile, pick a reason, and send the request.
-2. Switch to **Teacher** (Mr. Okafor). Jordan's request is waiting at the top of Home. Tap **Approve**.
-3. Switch back to **Student**. The pass is live, with a running timer.
-4. Switch to **Administrator**. Jordan's tile is on the building board. Filter it by destination type, or tap it to open the pass.
-5. Open **Bathrooms** to see the three simulated entrance-camera panels, confidence levels, and the correction tools.
-6. Open **More → Analytics** for 12 charts, each with a table view and CSV export.
-7. Open **More → Policies** and try the simulator.
-8. Open **More → Audit Log** to see every action you just took.
-9. As the student, tap **I'm back**. The teacher can then confirm the return.
-
-**Reset demo data** (in More, or Settings → Demo controls) restores the starting state. Progress is saved in `localStorage`, so a reload keeps your place.
-
-By default a simulated teacher answers a student's request after 30 seconds if no one switches roles. Change it or turn it off in **Settings → Demo controls**.
-
----
-
-## Features
+## What each role sees
 
 ### Student
-- Colored destination tiles with live availability. Closed destinations turn gray and say so.
-- Request a pass with a reason and note. Pending, approved, denied, expired, and cancelled states.
-- A live digital pass with a countdown, and **I'm back** to end it.
-- **Urgent** access starts a pass immediately and notifies the teacher. Ordinary limits never block it.
-- Pass history, the school's rules (limits, building hours), and accommodations shown to the student.
+
+- **Home:** big tiles for the 7 bathrooms (boys', girls' and gender-neutral, by floor) and for the nurse, main office, library and counseling. Each tile shows the time limit and how busy that place is.
+- **Three clicks to request:** tap a tile, pick a reason, tap **Send request**.
+- While waiting: approval status and **Cancel request**. Once approved: a live pass with a countdown and **I'm back in class**.
+- If a pass runs long, the pass says so plainly. There is no accusation or penalty.
+- **Urgent access** for health or safety skips approval and ordinary limits.
+- Today's passes, full history, and the school's pass rules.
 
 ### Teacher
-- Home shows requests waiting, students out of class (*2 of 3 allowed out*), returns to confirm, and the class roster.
-- Approve, deny with a reason, or ask a question, from the tile.
-- **Check-ins** (attention queue) for passes past their limit, with neutral wording only.
-- **My Class:** class settings, a per-class limit, and **coverage mode** for a substitute (a reason is required).
+
+- **Home:** *Waiting for you* (approve, ask or deny right on the tile), *Out of class* with live timers, *Back from a pass* (confirm the student returned), and the class list.
+- **Passes:** the whole school's active passes, with filters.
+- **Chat:** the shared Teacher Chat (see below).
+- **My Class:** roster, accommodations and class announcements.
 
 ### Administrator
-- Home shows building counts, a filterable board of everyone out of class, and requests awaiting approval. **Show building details** expands alerts, floors, and trends.
-- **Alerts** with escalation levels and acknowledgement.
-- **Announcements** to students and/or staff, shown on their Home pages.
-- **Building:** floors, destinations, and classrooms. Close a destination or mark it unavailable, with a reason and an optional automatic reopen time. Students see the closure at once.
-- **Bathroom Intelligence:** simulated entrance analytics with confidence levels, staff count corrections, and reconciliation.
-- **Facility Intelligence:** most- and least-used destinations, average bathroom occupancy, floor congestion, availability, trends against the previous period, and a side-by-side comparison of two destinations.
-- **Analytics:** 12 charts, each with a chart or table view and CSV export.
-- **Policies:** school → period → grade → individual inheritance, plus a simulator that estimates the effect of a change before publishing it.
-- **Audit Log:** append-only record of approvals, denials, overrides, policy and settings changes, closures, corrections, and permission changes, each with who, when, and why.
-- **Settings:** General (school info, building hours, bell schedules and weekday assignment), Pass rules, Facilities, Permissions, Privacy, and Demo controls. Saving a significant change asks for a reason and writes it to the audit log.
 
-### Shared
-- A simulated school clock and bell schedule (the demo opens in Period 3 at 10:02 AM).
-- A notification center, global search (students, staff, destinations, passes), toasts, and a detail panel for any student or pass.
-- One shared state for all roles, saved across reloads, with a working reset.
+- **Home:** *Good morning, Dr. Marsh.*, then four numbers: **Students out of class**, **Overdue passes**, **Active bathroom passes** and **Busy bathrooms**. Each one opens the page behind it.
+- **Needs attention:** at most four items (overdue passes, unconfirmed returns, bathroom congestion, AI alerts). Each has a one-line explanation, where it came from, a main action (*Check on pass*, *Confirm return*, *Ask staff to check*, *View bathrooms*), **Acknowledge**, **Resolve** (a note is required), and **Why am I seeing this?**
+- Bottom and top navigation: **Home · Passes · Alerts · Bathrooms · More**. **More** holds Teacher Chat, Analytics, Building settings, Policies, Audit log, Announcements and Settings.
 
 ---
 
-## Escalation without accusation
+## Teacher Chat
 
-Passes move through neutral statuses: *active*, *approaching limit*, *past limit*, *unresolved*, *awaiting confirmation*, and *on hold*. The interface states it plainly:
+One school-wide conversation for teachers and administrators. Students cannot see it.
 
-> Elapsed pass time does not establish a student's physical location or prove misconduct.
+- Names, initials, roles and timestamps, with history that persists in the browser.
+- An unread badge on the Chat tab and chat notifications in the bell, plus a **New** divider where unread messages start.
+- **Enter** sends and **Shift+Enter** adds a new line.
+- Administrators can tick **Post as staff announcement**. Announcements appear as distinct cards in the chat and in the Announcements page.
+- Other staff members are simulated: they post from a fixed script every couple of minutes and sometimes reply to you. **Ask staff to check** on an alert posts a request in the chat, and a nearby teacher replies.
 
-PassSmart never takes disciplinary action on its own and never labels a student. Staff decide what to do, and their decisions are logged.
-
----
-
-## Privacy design for camera analytics
-
-The bathroom analytics are designed around strict limits. All of them are enforced in the simulation and stated in the interface:
-
-- **Entrance zones only.** Each simulated camera represents a public hallway view of a bathroom *entrance*. No camera is depicted or simulated inside a bathroom. The schematic labels the doorway *Interior not monitored*.
-- **No facial recognition and no biometric identification.** Nothing detects, stores, or compares faces, gait, body, or voice.
-- **Anonymous aggregate events only.** The only outputs are entry and exit events, plus occupancy estimated as entries minus exits within a capacity cap.
-- **Never linked to students.** Camera counts are never matched to passes, schedules, or student records. Pass records and occupancy estimates stay separate, and the Bathrooms page explains why.
-- **Confidence, not certainty.** Each estimate carries a confidence level (high, medium, low, insufficient data). Staff can correct a count after a hallway walkthrough, and the correction is logged.
-- **Clearly labeled.** Every camera view carries the banner **"SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION."**
-
-Vaping detection is intentionally not part of this prototype.
+**Limitation:** there is no login. "Teachers and administrators only" is enforced by the role switcher, not by authentication, and messages never leave your browser.
 
 ---
 
-## How the simulation works
+## Alerts and the simulated AI
 
-- **School clock.** Opening the demo starts a simulated school day at 10:02 AM in Period 3: today on a weekday, or the previous Friday on a weekend. The active bell schedule drives demand.
-- **Passes.** A pure reducer (`src/lib/reducer.ts`) handles every action plus a one-second tick (simulated teacher decisions, request expiry, and escalation). Background classes create and end their own passes so the building feels alive.
-- **Policy.** `src/lib/policy.ts` resolves the effective rules for a student, period, and destination, and returns what blocks a request and what needs approval.
-- **Facility counts.** Arrivals follow a Poisson process scaled by time of day. Visit lengths are log-normal, and occupancy is capped at each facility's capacity. The second floor runs above its normal rate, so the insight about it shows up in most sessions.
-- **History.** Analytics and Facility Intelligence use a deterministic generator for the previous 12 weeks. Pass records, facility counts, and closures are generated separately.
+| Alert | Source | Example |
+| --- | --- | --- |
+| Overdue pass | Pass records | *Jordan Rivera's bathroom pass is 8 minutes overdue.* |
+| Return not confirmed | Pass records | *Jordan Rivera's return to class has not been confirmed.* |
+| Bathroom congestion | Anonymous entrance counts | *Second-floor girls' bathroom is experiencing higher-than-normal activity.* |
+| Unusual pass activity | Pass requests | *Bathroom requests are significantly higher than the usual rate for Period 3.* |
+| Possible unauthorized movement | Anonymous hallway counts | *Unusual hallway traffic detected near the east stairwell during Period 3.* |
+| Possible skipping pattern | Anonymous hallway counts | *Repeated unexplained hallway activity detected near the second-floor stairwell.* |
 
----
+How the simulated AI behaves:
 
-## Architecture
+- It runs only during class periods, avoids the first and last minutes of a period, keeps at most two anonymous-activity alerts open, and waits several minutes between them, so alerts don't flood the screen.
+- Anonymous alerts resolve on their own after 20 minutes if nobody acts.
+- Every action (acknowledge, assign, resolve, reopen, note) is written to the audit log.
 
-- **Next.js 16** (App Router, Turbopack), **React 19**, **TypeScript**, **Tailwind CSS 4**, **lucide-react**, plus self-hosted Inter and Plus Jakarta Sans fonts.
-- A single page with hash routing (`#dashboard`, `#request-pass`, `#building`, `#audit-log`, …). This keeps the app hostable as plain static files.
-- The app renders client-side only, since all state lives in the browser. The demo needs no server or database.
+Privacy rules the alerts follow:
 
-```
-src/
-  app/          layout, page, global styles and design tokens
-  components/   app shell, tile board, overlays, inspector, search, notifications, charts
-  views/        student, teacher, admin, alerts, announcements, building, bathrooms,
-                facilities, analytics, policies, audit, settings
-  state/        demo provider (shared state, clock, simulators), capabilities, hash router
-  lib/          types, school data, seed, reducer, policy engine, simulator, facility model,
-                analytics, notifications, CSV, formatting
-scripts/
-  relativize-export.mjs   makes the static export work from any sub-path
-```
-
-Charts are hand-built SVG and HTML. Each has a hover tooltip, a **Chart / Table** toggle, and a legend with direct labels.
-
-## Static hosting
-
-`npm run build:static` writes a self-contained site to `out/`. A post-build step rewrites asset URLs to relative paths, so you can open `out/` from any folder or sub-path (a GitHub Pages project site, a file share, an internal web server) as well as from a domain root.
+- **Alerts about a named student come only from pass records, return confirmations or staff.** Anonymous camera or hallway counts never name, identify or locate a student.
+- Anonymous activity only suggests that an **area** may need staff attention. It never establishes misconduct.
+- No facial recognition, gait recognition, voice identification or biometric tracking. No vaping detection.
+- Elapsed pass time does not establish where a student is, and RealPass never takes disciplinary action automatically.
 
 ---
 
-## What was tested
+## Bathrooms
 
-These checks were run in headless Chromium against a production build:
+| Floor | Bathrooms | Simulated camera |
+| --- | --- | --- |
+| 1 | Boys', girls' | CAM-1E, east hall |
+| 2 | Boys', girls' | CAM-2E, center hall |
+| 3 | Boys', girls', gender-neutral | CAM-3E, west hall |
 
-- An end-to-end script with 58 checks at desktop width. It covers:
-  - request → approve → live pass → return, plus deny with a reason and urgent access;
-  - the admin board, filter, and pass panel;
-  - camera confidence, correction, and pausing the feed;
-  - closing and reopening a destination (and the student seeing it);
-  - the policy simulator and inheritance;
-  - audit entries, announcements, coverage, check-ins, notifications, and search;
-  - settings changes applying everywhere, permissions, and bell schedules;
-  - Facility Intelligence, the 12 analytics charts and CSV buttons;
-  - persistence across reload and reset.
+The **Bathrooms** page shows:
 
-  All 58 passed with no console errors.
-- A phone-width (iPhone 13) script with 12 checks: bottom tabs, the More menu, the role menu, request and approve, and no horizontal scroll. All 12 passed.
-- Every role and page at widths of 320, 390, 768, 1280, and 1440 px, with no horizontal overflow and no console errors.
-- `tsc --noEmit`, ESLint, and `next build` all pass.
+- A banner: **SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.** *All camera visuals and readings are simulated. No real cameras, images or student data are being used.*
+- **Right now:** for each bathroom, its availability, active passes against the limit, estimated people inside against capacity (with a confidence level), Normal / Busy / Congested status, passes this period, and **Correct count** (a staff walkthrough count, logged in the audit log).
+- **Hallway camera views:** three drawn, fixed-perspective hallway scenes. Each shows lockers, ceiling lights, the bathroom doorways with their signs, and a glowing count line at each entrance. Anonymous dots cross the line (blue going in, yellow coming out). Doorways are hatched and labeled **NOT MONITORED**. No people, faces or images are drawn.
+- **Bathroom passes by period today**, counted from pass requests, with unusually busy periods highlighted.
+- What is monitored (the three cameras and three hallway counters) and what is not (everything else, including all bathroom interiors).
 
-## Known limitations
+Passes and occupancy are measured separately and are never assumed to match. A pass is not proof that someone is in a bathroom.
 
-- **No real backend.** Data lives in one browser's `localStorage`. Two people on two devices don't see each other's actions.
-- **No authentication.** The role switcher stands in for sign-in. Permissions in Settings are recorded and audited but don't lock anyone out, since there is no sign-in.
-- **No real cameras or sensors.** Counts, occupancy, and trends are statistical simulations designed to look plausible, not measurements. The *Simulate walkthrough count* button reads the simulator's own true count.
-- **Retention settings are not enforced.** The Privacy tab records retention periods but deletes nothing.
-- **Time zone is a label.** The simulated clock uses the browser's local time.
-- **One school.** The district model and school IDs are in place, but only Ridgeline High School is configured, and there is no district-level view.
-- **History is fictional.** Past passes, closures, and facility counts before today are generated, not recorded.
-- A real deployment would need a server and database for shared state, SIS and roster integration, single sign-on, server-side enforcement of permissions and retention, and a formal privacy review before any connection to physical sensors.
+In **Building settings**, administrators can rename, enable, disable, close and reopen bathrooms, and set each one's time limit and maximum simultaneous passes. Each bathroom's occupancy capacity and the busy and congested thresholds are in **Settings → Facilities**. **Limitation:** the set of 7 bathrooms and 3 cameras is fixed in code. You cannot add a new bathroom or floor from the UI.
+
+---
+
+## Demo controls
+
+- **Pause simulation** (header button on large screens, the **More** menu, or Settings → Demo controls) stops new simulated activity: background passes, AI alerts, chat messages and camera counts. **The school clock and pass timers keep running**, and anything the simulation already scheduled (such as a simulated teacher's decision on a pending request) still happens.
+- **Pause camera feed** on the Bathrooms page stops only the camera counts. Confidence then drops to *Insufficient data*.
+- **Simulated AI alerts** can be turned off in Settings → Demo controls. Pass-record alerts (overdue, return not confirmed) stay on.
+- **Reset demo data** (More menu or Settings) restores the starting scenario at 10:02 AM.
+- State is saved in `localStorage`, so it survives a reload in the same browser. Another browser or device starts its own separate copy.
+
+---
+
+## Analytics
+
+Six charts over the last 5 days, 4 weeks or 12 weeks of fictional history: daily passes, passes by period, bathroom passes by bathroom and period, the destination mix, passes past their time limit, and bathroom busyness by period. Every chart has a table view and CSV export.
+
+---
+
+## What is real and what is not
+
+| Works in this prototype | Not included |
+| --- | --- |
+| Every button, tab, filter, timer, approval, alert action, chat message, count correction, pause and reset described above, tested in a browser | A server, a database, or sync between devices |
+| Shared state across the three roles in one browser | Login, accounts or real permissions |
+| Persistence across reloads (`localStorage`) | Real cameras, sensors or any device connection |
+| A rules-based "AI" that generates alerts from simulated data | A machine-learning model |
+| | Push, email or SMS notifications |
+
+---
+
+## Tech
+
+Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4 and lucide-react. All state lives in one reducer (`src/state/demo.tsx`, `src/lib/reducer.ts`). The simulated AI is in `src/lib/ai.ts`, the chat script in `src/lib/chat-sim.ts`, and the camera drawing in `src/components/camera-view.tsx`.

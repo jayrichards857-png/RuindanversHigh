@@ -26,7 +26,9 @@ import { resolvePolicy } from "@/lib/policy";
 import { mulberry32, pick, skewed } from "@/lib/random";
 import { reducer, type Action, type Actor } from "@/lib/reducer";
 import { demandFactor, lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
-import { FACILITIES, PERSONA, REASONS, SCHOOL, STUDENTS, getDestination, getFacility, getTeacher, studentName, syncDirectory } from "@/lib/school";
+import { aiStep } from "@/lib/ai";
+import { CHAT_SCRIPT, QUICK_REPLIES, staffRole } from "@/lib/chat-sim";
+import { FACILITIES, HALLWAY_SENSORS, PERSONA, REASONS, SCHOOL, STUDENTS, bathroomsFor, getDestination, getFacility, getTeacher, studentName, syncDirectory } from "@/lib/school";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
 import type {
   Announcement,
@@ -42,7 +44,7 @@ import type {
 } from "@/lib/types";
 
 /** Storage is scoped by school id so multiple schools' demo data stay isolated. */
-const STORAGE_KEY = `passsmart-demo:${SCHOOL.id}`;
+const STORAGE_KEY = `realpass-demo:${SCHOOL.id}`;
 const MIN = 60_000;
 
 /* ------------------------------------------------------------------ */
@@ -114,6 +116,12 @@ export interface DemoActions {
   setCoverage: (teacherId: string, substitute: string, reason: string) => void;
   endCoverage: (teacherId: string) => void;
   markRead: (ids: string[]) => void;
+  /** Post to Teacher Chat as the current staff persona. */
+  sendChat: (text: string) => void;
+  readChat: () => void;
+  /** Post a "can someone check?" message to Teacher Chat and acknowledge the alert. */
+  askStaffToCheck: (alertId: string) => void;
+  setPaused: (paused: boolean) => void;
   reset: () => void;
   visit: (key: string) => void;
   schoolNow: () => number;
@@ -180,6 +188,16 @@ export function actorFor(state: DemoState, role: Role): Actor {
   return { name: studentName(PERSONA.studentId), role: "Student" };
 }
 
+/** Who is speaking in Teacher Chat for the current role (students have no access). */
+export function chatIdentity(state: DemoState): { name: string; role: string; key: "teacher" | "admin" } | null {
+  if (state.role === "admin") return { name: "Dr. Marsh", role: "Assistant Principal", key: "admin" };
+  if (state.role === "teacher") {
+    const c = state.coverage.find((x) => x.teacherId === PERSONA.teacherId);
+    return c ? { name: c.substitute, role: "Substitute · Room 214", key: "teacher" } : { name: "Mr. Okafor", role: "Biology", key: "teacher" };
+  }
+  return null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Provider                                                            */
 /* ------------------------------------------------------------------ */
@@ -213,10 +231,54 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const id = window.setInterval(() => {
       const s = stateRef.current;
-      if (!s.settings.backgroundActivity) return;
+      if (!s.settings.backgroundActivity || s.settings.simulationPaused) return;
       const t = Date.now() + s.clockOffset;
       for (const a of backgroundStep(s, t)) dispatch(a);
     }, 5000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Simulated RealPass AI: anonymous hallway activity and unusual pass demand.
+  useEffect(() => {
+    const run = () => {
+      const s = stateRef.current;
+      if (s.settings.simulationPaused || !s.settings.aiAlerts) return;
+      for (const a of aiStep(s, Date.now() + s.clockOffset, Math.random)) dispatch(a);
+    };
+    const first = window.setTimeout(run, 4000);
+    const id = window.setInterval(run, 10_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, []);
+
+  // Teacher Chat: scripted staff messages at a believable pace, plus replies.
+  const chatQueue = useRef<{ at: number; author: string; text: string }[]>([]);
+  const chatCursor = useRef(-1);
+  const nextChatAt = useRef(0);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const s = stateRef.current;
+      if (s.settings.simulationPaused) return;
+      const real = Date.now();
+      const t = real + s.clockOffset;
+      const due = chatQueue.current.filter((m) => m.at <= real);
+      chatQueue.current = chatQueue.current.filter((m) => m.at > real);
+      for (const m of due) dispatch({ type: "CHAT_SEND", now: t, author: m.author, authorRole: staffRole(m.author), text: m.text, simulated: true });
+      if (chatCursor.current < 0) {
+        // First run: start somewhere random in the script, first message in ~45s.
+        chatCursor.current = Math.floor(Math.random() * CHAT_SCRIPT.length);
+        nextChatAt.current = real + 45_000;
+      }
+      if (real >= nextChatAt.current && minuteOfDay(t) < lastBell()) {
+        const msg = CHAT_SCRIPT[chatCursor.current % CHAT_SCRIPT.length];
+        chatCursor.current += 1;
+        dispatch({ type: "CHAT_SEND", now: t, author: msg.author, authorRole: staffRole(msg.author), text: msg.text, simulated: true });
+        if (msg.reply) chatQueue.current.push({ at: real + 12_000 + Math.random() * 15_000, ...msg.reply });
+        nextChatAt.current = real + 100_000 + Math.random() * 110_000;
+      }
+    }, 3000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -267,6 +329,45 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setCoverage: (teacherId, substitute, reason) => dispatch({ type: "SET_COVERAGE", now: schoolNow(), teacherId, substitute, reason, actor: actor() }),
       endCoverage: (teacherId) => dispatch({ type: "END_COVERAGE", now: schoolNow(), teacherId, actor: actor() }),
       markRead: (ids) => dispatch({ type: "MARK_READ", role: stateRef.current.role, ids }),
+      sendChat: (text) => {
+        const me = chatIdentity(stateRef.current);
+        if (!me || !text.trim()) return;
+        dispatch({ type: "CHAT_SEND", now: schoolNow(), author: me.name, authorRole: me.role, text });
+        dispatch({ type: "CHAT_READ", role: me.key, at: schoolNow() });
+        // Someone usually answers within half a minute.
+        if (Math.random() < 0.7) {
+          const others = ["Ms. Davis", "Mr. Brooks", "Ms. Raman", "Mrs. Molina", "Mr. Tran", "Dr. Marsh", "Mr. Okafor"].filter((n) => n !== me.name);
+          chatQueue.current.push({ at: Date.now() + 8000 + Math.random() * 14_000, author: pick(Math.random, others), text: pick(Math.random, QUICK_REPLIES) });
+        }
+      },
+      readChat: () => {
+        const me = chatIdentity(stateRef.current);
+        if (me) dispatch({ type: "CHAT_READ", role: me.key, at: schoolNow() });
+      },
+      askStaffToCheck: (alertId) => {
+        const s = stateRef.current;
+        const me = chatIdentity(s);
+        const a = s.alerts.find((x) => x.id === alertId);
+        if (!me || !a) return;
+        const zone = HALLWAY_SENSORS.find((z) => z.id === a.sensorId);
+        const place = zone ? `the ${zone.area}` : a.facilityId ? `the hallway outside the ${getFacility(a.facilityId).name.toLowerCase()}` : a.destinationId ? `the ${getDestination(a.destinationId).name.toLowerCase()}` : "the hallway";
+        const floor = zone?.floor ?? (a.facilityId ? getFacility(a.facilityId).floor : 2);
+        const text = zone
+          ? `Can someone near ${place} take a quick walk by? RealPass flagged unusual hallway activity there (anonymous counts, no students identified).`
+          : `Can someone check ${place}? RealPass shows it's busier than usual.`;
+        dispatch({ type: "CHAT_SEND", now: schoolNow(), author: me.name, authorRole: me.role, text });
+        dispatch({ type: "ALERT_ACTION", now: schoolNow(), alertId, op: "acknowledge", actor: actor(), note: "Asked staff to check in Teacher Chat" });
+        const nearby = { 1: ["Ms. Raman", "Ms. Davis", "Ms. Bello"], 2: ["Mrs. Molina", "Mr. Okafor"], 3: ["Mr. Brooks", "Mr. Tran", "Mr. Kowalski"] }[floor].filter((n) => n !== me.name);
+        chatQueue.current.push({ at: Date.now() + 9000 + Math.random() * 9000, author: pick(Math.random, nearby), text: "On my way. I'll report back." });
+      },
+      setPaused: (paused) =>
+        dispatch({
+          type: "UPDATE_SETTINGS",
+          patch: { simulationPaused: paused },
+          actor: actor(),
+          audit: { action: "settings.changed", target: "Demo simulation", prev: paused ? "Running" : "Paused", next: paused ? "Paused" : "Running" },
+          now: schoolNow(),
+        }),
       visit: (key) => dispatch({ type: "VISIT", key }),
       reset: () => {
         const fresh = prepare(createInitialState());
@@ -319,7 +420,7 @@ function backgroundStep(s: DemoState, now: number): Action[] {
     const candidates = STUDENTS.filter((st) => st.teacherId !== PERSONA.teacherId && !busy.has(st.id));
     if (candidates.length) {
       const student = pick(rnd, candidates);
-      const destId = pick(rnd, ["bath-1", "bath-1", "bath-2", "bath-2", "bath-3", "bath-3", "nurse", "office", "library", "counseling"]);
+      const destId = rnd() < 0.6 ? pick(rnd, bathroomsFor(student.id)) : pick(rnd, ["nurse", "office", "library", "counseling"]);
       const dest = getDestination(destId);
       if (allowed(student.id, destId)) {
         const limit = resolvePolicy(s, student.id, destId, now).timeLimitMin;
@@ -347,7 +448,7 @@ function backgroundStep(s: DemoState, now: number): Action[] {
     const candidates = STUDENTS.filter((st) => st.teacherId === PERSONA.teacherId && st.id !== PERSONA.studentId && !busy.has(st.id));
     if (candidates.length) {
       const student = pick(rnd, candidates);
-      const destId = pick(rnd, ["bath-2", "bath-2", "bath-1", "bath-3", "library", "nurse", "office"]);
+      const destId = rnd() < 0.65 ? pick(rnd, bathroomsFor(student.id)) : pick(rnd, ["library", "nurse", "office"]);
       const dest = getDestination(destId);
       if (allowed(student.id, destId)) {
         out.push({
@@ -417,6 +518,7 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
       const settings = settingsRef.current;
       const t = Date.now() + offsetRef.current;
       setSim((prev) => {
+        if (settings.simulationPaused) return { ...prev, lastTick: t };
         if (!settings.cameraFeedRunning) {
           const facilities = { ...prev.facilities };
           for (const meta of FACILITIES) if (!facilities[meta.id].pausedSince) facilities[meta.id] = { ...facilities[meta.id], pausedSince: t };
@@ -454,7 +556,7 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
         entriesLast30,
         expectedLast30,
         volumeRatio: expectedLast30 > 0 ? entriesLast30 / expectedLast30 : 1,
-        confidence: estimateConfidence(f, now, state.settings.cameraFeedRunning),
+        confidence: estimateConfidence(f, now, state.settings.cameraFeedRunning && !state.settings.simulationPaused),
       };
     }
     return out;
@@ -500,34 +602,39 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
         : dispatch({
             type: "UPSERT_ALERT",
             now,
-            spec: { key: "feed-paused", type: "feed-paused", severity: "warning", scope: "admin", title: "Simulated camera feed paused", detail: "Occupancy estimates are frozen and marked insufficient until the simulated feed resumes." },
+            spec: { key: "feed-paused", type: "feed-paused", severity: "warning", scope: "admin", source: "system", title: "Simulated camera feed paused", detail: "Occupancy estimates are frozen until the simulated feed resumes.", why: "Someone paused the simulated camera feed in Bathrooms or Settings." },
           }),
     );
     for (const meta of FACILITIES) {
       const v = views[meta.id];
-      signal(`level:${meta.id}`, v.level, () => {
-        if (v.level === "congested") {
+      // Busy bathroom: congested now, or far more entries than usual for this time of day.
+      const hot = v.level === "congested" || (v.volumeRatio >= 1.6 && v.entriesLast30 >= 8);
+      const calm = v.level === "normal" && v.volumeRatio < 1.3;
+      signal(`activity:${meta.id}`, hot ? "hot" : calm ? "calm" : "mid", () => {
+        if (hot) {
           dispatch({
             type: "UPSERT_ALERT",
             now,
             spec: {
               key: `congestion:${meta.id}`,
-              type: "capacity",
+              type: "bathroom-activity",
               severity: "warning",
               scope: "admin",
+              source: "anonymous-sensors",
               facilityId: meta.id,
               destinationId: meta.id,
-              title: `${meta.name} approaching capacity`,
-              detail: `Estimated ${v.occupancy} of ${v.capacity} (${Math.round(v.utilization)}%) from anonymous entrance counts.`,
+              title: "Bathroom congestion",
+              detail: `${meta.name} is experiencing higher-than-normal activity.`,
+              why: `Simulated entrance counts show about ${v.occupancy} of ${v.capacity} people inside and ${v.entriesLast30} entries in the last 30 minutes (usually about ${Math.max(1, Math.round(v.expectedLast30))}). This comes from anonymous counts at the entrance, not from student passes.`,
             },
           });
           const since = now - (lastLogged.current[meta.id] ?? 0);
           if (since > 4 * MIN) {
             lastLogged.current[meta.id] = now;
-            dispatch({ type: "LOG", event: { at: now, kind: "facility", facilityId: meta.id, text: `${meta.name} reached congested status (${v.occupancy} of ${v.capacity} estimated)` } });
+            dispatch({ type: "LOG", event: { at: now, kind: "facility", facilityId: meta.id, text: `${meta.name} busier than normal (${v.occupancy} of ${v.capacity} estimated)` } });
           }
-        } else if (v.level === "normal") {
-          dispatch({ type: "RESOLVE_ALERT", now, key: `congestion:${meta.id}`, note: "Occupancy back to normal" });
+        } else if (calm) {
+          dispatch({ type: "RESOLVE_ALERT", now, key: `congestion:${meta.id}`, note: "Activity back to normal" });
         }
       });
       if (running) {
@@ -544,8 +651,10 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
                   scope: "admin",
                   facilityId: meta.id,
                   destinationId: meta.id,
-                  title: `${meta.name} estimate may be unreliable`,
-                  detail: `${v.confidence.reasons.join(". ")}. A staff walkthrough count can correct it.`,
+                  source: "anonymous-sensors",
+                  title: `${meta.name} count may be off`,
+                  detail: `${v.confidence.reasons.join(". ")}.`,
+                  why: "Entry and exit counts stopped adding up, so the estimate was adjusted. A quick staff walkthrough count can correct it.",
                 },
               })
             : dispatch({ type: "RESOLVE_ALERT", now, key: `occupancy:${meta.id}`, note: "Estimate reconciles again" }),

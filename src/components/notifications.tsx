@@ -16,7 +16,7 @@ export function useNotifications() {
   // Recompute every 5 seconds of school time; cheap enough and keeps the list stable.
   const bucket = Math.floor(now / 5000);
   const list = useMemo(
-    () => buildNotifications(state, state.role, bucket * 5000, facilities),
+    () => buildNotifications(state, state.role, bucket * 5000),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state.passes, state.alerts, state.audit, state.announcements, state.settings, state.role, bucket, facilities],
   );

@@ -26,10 +26,10 @@ export interface Actor {
   role: string;
 }
 
-export const SYSTEM: Actor = { name: "PassSmart system", role: "System" };
+export const SYSTEM: Actor = { name: "RealPass system", role: "System" };
 
 export type AlertSpec = Pick<OpsAlert, "key" | "type" | "severity" | "title" | "detail" | "scope"> &
-  Partial<Pick<OpsAlert, "facilityId" | "destinationId" | "passId" | "teacherId">>;
+  Partial<Pick<OpsAlert, "facilityId" | "destinationId" | "passId" | "teacherId" | "why" | "source" | "sensorId">>;
 
 export type Action =
   | { type: "SET_ROLE"; role: Role }
@@ -67,6 +67,8 @@ export type Action =
   | { type: "SET_COVERAGE"; now: number; teacherId: string; substitute: string; reason: string; actor: Actor }
   | { type: "END_COVERAGE"; now: number; teacherId: string; actor: Actor }
   | { type: "MARK_READ"; role: Role; ids: string[] }
+  | { type: "CHAT_SEND"; now: number; author: string; authorRole: string; text: string; simulated?: boolean }
+  | { type: "CHAT_READ"; role: "teacher" | "admin"; at: number }
   | { type: "AUDIT"; now: number; actor: Actor; entry: Omit<AuditEntry, "id" | "at" | "actor" | "actorRole"> }
   | { type: "LOG"; event: Omit<ActivityEvent, "id"> }
   | { type: "VISIT"; key: string }
@@ -134,6 +136,10 @@ function updatePass(state: DemoState, id: string, fn: (p: Pass) => Pass): DemoSt
 
 const who = (p: Pass) => studentName(p.studentId);
 const where = (p: Pass) => getDestination(p.destinationId).name;
+const kindWord = (p: Pass) => {
+  const k = getDestination(p.destinationId).kind;
+  return k === "office" ? "main office" : k;
+};
 const passTarget = (p: Pass) => `Pass ${p.id} · ${who(p)} · ${where(p)}`;
 
 function blockToDenial(b: PolicyBlock): string {
@@ -491,7 +497,16 @@ export function reducer(state: DemoState, action: Action): DemoState {
     }
 
     case "UPSERT_ALERT":
-      return upsertAlert(state, action.spec, action.now, "Raised by monitoring");
+      return upsertAlert(
+        state,
+        action.spec,
+        action.now,
+        action.spec.source === "anonymous-sensors"
+          ? "Detected by RealPass AI (simulated) from anonymous hallway counts"
+          : action.spec.source === "pass-requests"
+            ? "Detected by RealPass AI (simulated) from pass requests"
+            : "Raised by monitoring",
+      );
 
     case "RESOLVE_ALERT":
       return resolveAlertKey(state, action.key, action.now, action.note);
@@ -600,6 +615,16 @@ export function reducer(state: DemoState, action: Action): DemoState {
       return { ...state, notifRead: { ...state.notifRead, [action.role]: [...current].slice(-600) } };
     }
 
+    case "CHAT_SEND": {
+      const text = action.text.trim().slice(0, 500);
+      if (!text) return state;
+      const msg = { id: `CH-${state.seq}`, at: action.now, author: action.author, authorRole: action.authorRole, text, simulated: action.simulated };
+      return { ...state, seq: state.seq + 1, chat: [...state.chat, msg].slice(-300) };
+    }
+
+    case "CHAT_READ":
+      return action.at <= state.chatReadAt[action.role] ? state : { ...state, chatReadAt: { ...state.chatReadAt, [action.role]: action.at } };
+
     case "AUDIT":
       return audit(state, action.now, action.actor, action.entry);
 
@@ -671,8 +696,10 @@ function tick(state: DemoState, now: number): DemoState {
             passId: pass.id,
             teacherId: pass.teacherId,
             destinationId: pass.destinationId,
-            title: `Return awaiting confirmation: ${who(pass)}`,
-            detail: `${who(pass)} reported returning from ${where(pass)}. Confirm when the student is in the room. This is a record-keeping step, not an indication of misconduct.`,
+            source: "pass-records",
+            title: "Return not confirmed",
+            detail: `${who(pass)}'s return to class has not been confirmed.`,
+            why: `${who(pass)} tapped "I'm back" from ${where(pass).replace(/^./, (c) => c.toLowerCase())}, but the teacher hasn't confirmed it after ${s.escalation.returnConfirmMin} minutes. This is a record-keeping step, not a sign of misconduct.`,
           },
           now,
           `Self-reported return not confirmed after ${s.escalation.returnConfirmMin} min`,
@@ -701,8 +728,10 @@ function tick(state: DemoState, now: number): DemoState {
           severity: "warning",
           scope: "admin",
           destinationId: id,
+          source: "pass-records",
           title: `${getDestination(id).name} at its pass limit`,
-          detail: `${count} of ${p.maxConcurrent} simultaneous passes in use. New requests wait until a pass ends or staff approve with an override.`,
+          detail: `${count} of ${p.maxConcurrent} passes in use. New requests wait until one ends.`,
+          why: `This destination allows ${p.maxConcurrent} students out at once. Staff can approve with an override if it's urgent.`,
         },
         now,
         "Pass limit reached",
@@ -757,8 +786,10 @@ function escalate(state: DemoState, pass: Pass, now: number): DemoState {
       passId: pass.id,
       teacherId: pass.teacherId,
       destinationId: pass.destinationId,
-      title: `${stage === "unresolved" ? "Unresolved pass" : "Overdue pass"}: ${who(pass)}`,
-      detail: `${where(pass)} · ${elapsed} min elapsed of a ${passLimitMin(pass, settings)}-minute limit. Elapsed time alone does not establish where a student is or indicate misconduct.`,
+      source: "pass-records",
+      title: stage === "unresolved" ? "Overdue pass — still open" : "Overdue pass",
+      detail: `${who(pass)}'s ${kindWord(pass)} pass is ${Math.max(1, elapsed - passLimitMin(pass, settings))} minutes overdue.`,
+      why: `The pass started at ${new Date(pass.startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} with a ${passLimitMin(pass, settings)}-minute limit and hasn't ended. Elapsed time alone does not show where a student is or indicate misconduct.`,
     },
     now,
     stage === "unresolved" ? "Unresolved — escalated to authorized administrators" : "Overdue — teacher notified",

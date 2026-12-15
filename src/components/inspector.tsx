@@ -116,7 +116,7 @@ function StudentPanel({ id }: { id: string }) {
   const toast = useToast();
   const inspector = useInspector();
   const s = getStudent(id);
-  const floorBath = DESTINATIONS.find((d) => d.kind === "bathroom" && d.floor === getTeacher(s.teacherId).floor)?.id ?? "bath-1";
+  const floorBath = DESTINATIONS.find((d) => d.kind === "bathroom" && d.floor === getTeacher(s.teacherId).floor)?.id ?? "b1-boys";
   const [destId, setDestId] = useState(floorBath);
   const [adding, setAdding] = useState(false);
   const policy = resolvePolicy(state, id, destId, now);

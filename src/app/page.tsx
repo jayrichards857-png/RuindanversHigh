@@ -1,5 +1,5 @@
-import { PassSmartApp } from "@/components/app";
+import { RealPassApp } from "@/components/app";
 
 export default function Page() {
-  return <PassSmartApp />;
+  return <RealPassApp />;
 }

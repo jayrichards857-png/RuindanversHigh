@@ -3,18 +3,20 @@
  * sees the same facts. Read state is stored per role in DemoState.notifRead.
  */
 import { STAGE_RANK, passLimitMin, stageFor } from "./policy";
-import { PERSONA, getDestination, studentName } from "./school";
-import type { AuditEntry, CongestionLevel, DemoState, FacilityId, OpsAlert, Role, View } from "./types";
+import { HALLWAY_SENSORS, PERSONA, getDestination, getTeacher, studentName } from "./school";
+import type { AuditEntry, DemoState, OpsAlert, Role, View } from "./types";
 
 const MIN = 60_000;
 
-export type NotifCategory = "approvals" | "time" | "returns" | "availability" | "policy" | "system" | "announcements" | "passes";
+export type NotifCategory = "approvals" | "time" | "returns" | "availability" | "activity" | "chat" | "policy" | "system" | "announcements" | "passes";
 
 export const NOTIF_CATEGORY_LABEL: Record<NotifCategory, string> = {
   approvals: "Approvals",
   time: "Time limits",
   returns: "Returns",
   availability: "Closures & congestion",
+  activity: "AI activity alerts",
+  chat: "Teacher Chat",
   policy: "Policy changes",
   system: "System",
   announcements: "Announcements",
@@ -35,8 +37,8 @@ export interface Notification {
 
 export const ROLE_CATEGORIES: Record<Role, NotifCategory[]> = {
   student: ["passes", "availability", "announcements", "policy"],
-  teacher: ["approvals", "time", "returns", "availability", "policy", "announcements", "system"],
-  admin: ["approvals", "time", "returns", "availability", "policy", "system", "announcements"],
+  teacher: ["approvals", "time", "returns", "availability", "activity", "chat", "policy", "announcements", "system"],
+  admin: ["approvals", "time", "returns", "availability", "activity", "chat", "policy", "system", "announcements"],
 };
 
 const POLICY_ACTIONS: AuditEntry["action"][] = ["policy.changed", "destination.updated", "schedule.changed", "permissions.changed", "coverage.changed"];
@@ -44,7 +46,8 @@ const POLICY_ACTIONS: AuditEntry["action"][] = ["policy.changed", "destination.u
 function alertCategory(a: OpsAlert): NotifCategory {
   if (a.type === "pass-overdue" || a.type === "pass-unresolved") return "time";
   if (a.type === "return-unconfirmed") return "returns";
-  if (a.type === "closure" || a.type === "capacity") return "availability";
+  if (a.type === "closure" || a.type === "capacity" || a.type === "bathroom-activity") return "availability";
+  if (a.type === "hallway-activity" || a.type === "movement-pattern" || a.type === "pass-demand") return "activity";
   return "system";
 }
 
@@ -52,7 +55,6 @@ export function buildNotifications(
   state: DemoState,
   role: Role,
   now: number,
-  facilities: Record<FacilityId, { level: CongestionLevel; occupancy: number; capacity: number }>,
 ): Notification[] {
   const out: Notification[] = [];
   const dayAgo = now - 24 * 60 * MIN;
@@ -183,7 +185,12 @@ export function buildNotifications(
     if (a.status === "resolved") continue;
     if (classOnly) {
       if (a.scope !== "class" || a.teacherId !== PERSONA.teacherId) {
-        if (!(a.type === "capacity" && a.facilityId)) continue;
+        // Teachers also hear about busy bathrooms and anonymous activity on their own floor.
+        const myFloor = getTeacher(PERSONA.teacherId).floor;
+        const floorAlert =
+          (a.type === "bathroom-activity" && a.facilityId && getDestination(a.facilityId).floor === myFloor) ||
+          ((a.type === "hallway-activity" || a.type === "movement-pattern") && HALLWAY_SENSORS.find((z) => z.id === a.sensorId)?.floor === myFloor);
+        if (!floorAlert) continue;
       }
       if (a.type === "return-unconfirmed") continue; // covered by the immediate return notification
     } else if (a.scope === "class" && a.type !== "pass-unresolved") {
@@ -202,19 +209,11 @@ export function buildNotifications(
     });
   }
 
-  if (classOnly) {
-    for (const [id, f] of Object.entries(facilities) as [FacilityId, (typeof facilities)[FacilityId]][]) {
-      if (f.level === "normal" || state.alerts.some((a) => a.key === `congestion:${id}` && a.status !== "resolved")) continue;
-      out.push({
-        id: `busy:${id}:${Math.floor(now / (10 * MIN))}`,
-        category: "availability",
-        severity: "info",
-        title: `${getDestination(id).name} is ${f.level}`,
-        detail: `About ${f.occupancy} of ${f.capacity} (anonymous estimate)`,
-        at: now - (now % (10 * MIN)),
-        view: "dashboard",
-      });
-    }
+  /* Teacher Chat: the latest messages from other staff */
+  const me = role === "admin" ? "Dr. Marsh" : "Mr. Okafor";
+  const others = state.chat.filter((m) => m.author !== me && now - m.at < 3 * 60 * MIN && m.at <= now);
+  for (const m of others.slice(-6)) {
+    out.push({ id: `chat:${m.id}`, category: "chat", severity: "info", title: `${m.author} in Teacher Chat`, detail: m.text, at: m.at, view: "chat" });
   }
   return sortNotifs(out);
 }

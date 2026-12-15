@@ -8,7 +8,7 @@
 // Keep it the literal relative string "./_next/": an absolute URL makes the
 // runtime's chunk registration take a different path and the page never hydrates.
 // CSS already uses relative url(../media/...) paths and needs no change.
-// Verified by serving out/ from both "/" and a nested "/demo/passsmart/" folder.
+// Verified by serving out/ from both "/" and a nested "/demo/realpass/" folder.
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 

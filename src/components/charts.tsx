@@ -6,7 +6,7 @@ import { copyText, downloadCsv, slug, toCsv } from "@/lib/csv";
 import { cx } from "./ui";
 
 /** Pages for administrators turn this on so every ChartCard offers CSV export. */
-export const CsvExportContext = createContext<{ enabled: boolean; prefix: string; notify?: (msg: string) => void }>({ enabled: false, prefix: "passsmart" });
+export const CsvExportContext = createContext<{ enabled: boolean; prefix: string; notify?: (msg: string) => void }>({ enabled: false, prefix: "realpass" });
 
 function plain(node: ReactNode): string {
   if (node == null || typeof node === "boolean") return "";

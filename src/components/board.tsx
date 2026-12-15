@@ -34,7 +34,7 @@ export function greetingFor(now: number) {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
-export function Greeting({ name, line, actions }: { name?: string; line?: ReactNode; actions?: ReactNode }) {
+export function Greeting({ name, line, actions, punctuation = "." }: { name?: string; line?: ReactNode; actions?: ReactNode; punctuation?: string }) {
   const now = useNow();
   const block = blockAt(now);
   return (
@@ -45,7 +45,8 @@ export function Greeting({ name, line, actions }: { name?: string; line?: ReactN
         </p>
         <h1 className="mt-1 font-display text-[28px] font-bold leading-tight tracking-tight text-navy-900 sm:text-[32px]">
           {greetingFor(now)}
-          {name ? `, ${name}` : ""}!
+          {name ? `, ${name}` : ""}
+          {punctuation}
         </h1>
         {line && <p className="mt-1 text-[15px] text-ink-2">{line}</p>}
       </div>

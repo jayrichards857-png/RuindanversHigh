@@ -15,7 +15,7 @@ export type View =
   | "announcements"
   | "building"
   | "bathroom-intelligence"
-  | "facilities"
+  | "chat"
   | "analytics"
   | "policies"
   | "audit-log"
@@ -34,7 +34,9 @@ export interface Destination {
   floor: FloorId;
   /** Room or location label shown on the pass. */
   location: string;
-  /** Facility id when this destination is camera-monitored (bathrooms only). */
+  /** Bathrooms only. */
+  gender?: "boys" | "girls" | "neutral";
+  /** Facility id when this destination has a simulated entrance counter (bathrooms only). */
   facilityId?: FacilityId;
 }
 
@@ -76,6 +78,8 @@ export interface Student {
   lastName: string;
   grade: 9 | 10 | 11 | 12;
   teacherId: string;
+  /** Simulation only: restrooms this fictional student uses. */
+  restroom?: "boys" | "girls" | "neutral";
 }
 
 export type PassStatus = "pending" | "active" | "returned" | "denied" | "expired" | "cancelled";
@@ -169,7 +173,7 @@ export interface ActivityEvent {
   text: string;
 }
 
-export type FacilityId = "bath-1" | "bath-2" | "bath-3";
+export type FacilityId = "b1-boys" | "b1-girls" | "b2-boys" | "b2-girls" | "b3-boys" | "b3-girls" | "b3-neutral";
 
 export type CongestionLevel = "normal" | "busy" | "congested";
 
@@ -228,7 +232,14 @@ export type AlertType =
   | "pass-unresolved"
   | "return-unconfirmed"
   | "occupancy-unreliable"
-  | "feed-paused";
+  | "feed-paused"
+  | "bathroom-activity"
+  | "hallway-activity"
+  | "movement-pattern"
+  | "pass-demand";
+
+/** Where an alert's information comes from. Anonymous sources never name a student. */
+export type AlertSource = "pass-records" | "anonymous-sensors" | "pass-requests" | "staff" | "system";
 
 export type AlertStatus = "open" | "acknowledged" | "resolved";
 export type AlertSeverity = "info" | "warning" | "critical";
@@ -259,7 +270,25 @@ export interface OpsAlert {
   facilityId?: FacilityId;
   assignee?: string;
   resolutionNote?: string;
+  /** Why this alert appeared, in plain language. */
+  why?: string;
+  source?: AlertSource;
+  /** Simulated sensor zone for anonymous hallway alerts. */
+  sensorId?: string;
   history: AlertEvent[];
+}
+
+/* ------------------------------ Teacher Chat ----------------------------- */
+
+export interface ChatMessage {
+  id: string;
+  at: number;
+  author: string;
+  /** Short role line, e.g. "Biology" or "Assistant Principal". */
+  authorRole: string;
+  text: string;
+  /** True when sent by the simulation rather than the person testing the demo. */
+  simulated?: boolean;
 }
 
 export type AuditAction =
@@ -436,6 +465,10 @@ export interface Settings {
   backgroundActivity: boolean;
   /** Run the simulated camera analytics feed. */
   cameraFeedRunning: boolean;
+  /** Pauses all simulated activity: background passes, AI alerts, chat and camera feeds. */
+  simulationPaused: boolean;
+  /** Generate simulated AI movement alerts. */
+  aiAlerts: boolean;
   /** School default: max students from one class out at once. */
   classPassLimit: number;
   /** Per-class overrides set by teachers where permitted. */
@@ -490,5 +523,9 @@ export interface DemoState {
   coverage: Coverage[];
   /** Notification ids each role has marked read. */
   notifRead: Record<Role, string[]>;
+  /** Shared staff chat (teachers and administrators). */
+  chat: ChatMessage[];
+  /** School ms each staff role last read the chat. */
+  chatReadAt: Record<"teacher" | "admin", number>;
   seq: number;
 }

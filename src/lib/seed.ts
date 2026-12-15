@@ -8,14 +8,15 @@ import {
   REASONS,
   SCHOOL,
   STUDENTS,
+  bathroomsFor,
   getDestination,
   getStudent,
   getTeacher,
   studentName,
 } from "./school";
-import type { ActivityEvent, Announcement, AuditEntry, DemoState, Pass, Settings, StudentException } from "./types";
+import type { ActivityEvent, Announcement, AuditEntry, ChatMessage, DemoState, OpsAlert, Pass, Settings, StudentException } from "./types";
 
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
 
 const MIN = 60_000;
 
@@ -24,6 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pendingExpiryMinutes: 5,
   backgroundActivity: true,
   cameraFeedRunning: true,
+  simulationPaused: false,
+  aiAlerts: true,
   classPassLimit: 3,
   classLimits: {},
   maxSchoolwidePasses: 30,
@@ -153,24 +156,24 @@ export function createInitialState(realNow = Date.now()): DemoState {
 
   // --- Jordan's history on earlier days (so "My passes" has depth) ---------
   const [yesterday, twoDays, threeDays] = previousSchoolDays(midnight, 3).map((d) => d.getTime());
-  add({ student: PERSONA.studentId, dest: "bath-3", status: "returned", ago: 0, dur: 4.5 }, yesterday + (13 * 60 + 22) * MIN);
+  add({ student: PERSONA.studentId, dest: "b3-neutral", status: "returned", ago: 0, dur: 4.5 }, yesterday + (13 * 60 + 22) * MIN);
   add({ student: PERSONA.studentId, dest: "office", reason: "Attendance question", status: "denied", ago: 0, denial: "Please wait until after the lesson" }, twoDays + (9 * 60 + 58) * MIN);
-  add({ student: PERSONA.studentId, dest: "bath-2", status: "expired", ago: 0 }, threeDays + (12 * 60 + 41) * MIN);
+  add({ student: PERSONA.studentId, dest: "b3-neutral", status: "expired", ago: 0 }, threeDays + (12 * 60 + 41) * MIN);
   add({ student: PERSONA.studentId, dest: "library", reason: "Print materials", status: "returned", ago: 0, dur: 11 }, threeDays + (8 * 60 + 15) * MIN);
 
   // --- Earlier today: a spread of completed passes across the building ------
   const rng = mulberry32(Math.floor(midnight.getTime() / 86_400_000));
   add({ student: PERSONA.studentId, dest: "library", reason: "Check out or return a book", status: "returned", ago: (schoolNow - (midnight.getTime() + (8 * 60 + 6) * MIN)) / MIN, dur: 9 }, schoolNow);
   const others = STUDENTS.filter((s) => s.id !== PERSONA.studentId);
-  const weights = ["bath-1", "bath-1", "bath-2", "bath-2", "bath-3", "bath-3", "nurse", "office", "library"];
   const minutesSoFar = DEMO_START_MINUTE - FIRST_BELL - 25;
   for (let i = 0; i < 34; i++) {
-    const dest = pick(rng, weights);
+    const student = pick(rng, others);
+    const dest = rng() < 0.62 ? pick(rng, bathroomsFor(student.id)) : pick(rng, ["nurse", "office", "library", "library"]);
     const kind = getDestination(dest).kind;
     const typical = kind === "bathroom" ? 5 : kind === "nurse" ? 14 : kind === "office" ? 7 : 16;
     add(
       {
-        student: pick(rng, others).id,
+        student: student.id,
         dest,
         reason: pick(rng, REASONS[kind]),
         status: "returned",
@@ -180,27 +183,32 @@ export function createInitialState(realNow = Date.now()): DemoState {
       schoolNow,
     );
   }
-  add({ student: "s-noah", dest: "bath-2", status: "returned", ago: 17, dur: 5 }, schoolNow);
+  add({ student: "s-noah", dest: "b2-boys", status: "returned", ago: 17, dur: 5 }, schoolNow);
+  // Period 3 has seen extra demand for the second-floor girls' bathroom.
+  add({ student: "s-emma", dest: "b2-girls", status: "returned", ago: 16, dur: 5 }, schoolNow);
+  add({ student: "s-ruby", dest: "b2-girls", status: "returned", ago: 12, dur: 4.5 }, schoolNow);
+  add({ student: "s-chloe", dest: "b2-girls", status: "returned", ago: 9.5, dur: 4 }, schoolNow);
+  add({ student: "s-grace", dest: "b2-girls", status: "returned", ago: 15, dur: 5 }, schoolNow);
 
   // --- Right now: Mr. Okafor's class (the teacher persona) -------------------
-  add({ student: "s-maya", dest: "bath-2", status: "active", ago: 3.2, planned: 6.5 }, schoolNow);
-  add({ student: "s-sofia", dest: "bath-2", status: "returned", ago: 13, dur: 5.5, verified: false }, schoolNow);
+  add({ student: "s-maya", dest: "b2-girls", status: "active", ago: 3.2, planned: 6.5 }, schoolNow);
+  add({ student: "s-sofia", dest: "b2-girls", status: "returned", ago: 13, dur: 5.5, verified: false }, schoolNow);
   add({ student: "s-elijah", dest: "library", reason: "Print materials", status: "pending", ago: 1.1 }, schoolNow);
   add({ student: "s-grace", dest: "nurse", reason: "Not feeling well", status: "pending", ago: 0.5 }, schoolNow);
 
   // --- Right now: other classes -----------------------------------------
-  add({ student: "s-ava", dest: "bath-1", status: "active", ago: 2.4, planned: 5 }, schoolNow);
+  add({ student: "s-ava", dest: "b1-girls", status: "active", ago: 2.4, planned: 5 }, schoolNow);
   add({ student: "s-lucas", dest: "nurse", reason: "Not feeling well", status: "active", ago: 9.5, planned: 18 }, schoolNow);
-  add({ student: "s-owen", dest: "bath-3", status: "active", ago: 12.6, planned: 15.5 }, schoolNow);
+  add({ student: "s-owen", dest: "b3-boys", status: "active", ago: 12.6, planned: 15.5 }, schoolNow);
   add({ student: "s-nora", dest: "office", reason: "Called to the office", status: "active", ago: 4.3, planned: 8 }, schoolNow);
-  add({ student: "s-benjamin", dest: "bath-2", status: "active", ago: 5.1, planned: 7 }, schoolNow);
+  add({ student: "s-benjamin", dest: "b2-boys", status: "active", ago: 5.1, planned: 7 }, schoolNow);
   add({ student: "s-hazel", dest: "library", reason: "Research for classwork", status: "active", ago: 11.2, planned: 22 }, schoolNow);
-  add({ student: "s-miles", dest: "bath-1", status: "active", ago: 1.3, planned: 5.5 }, schoolNow);
-  add({ student: "s-felix", dest: "bath-3", status: "active", ago: 6.4, planned: 9.5 }, schoolNow);
-  add({ student: "s-aaliyah", dest: "bath-2", status: "active", ago: 2.1, planned: 6 }, schoolNow);
-  add({ student: "s-isaac", dest: "bath-2", status: "pending", ago: 0.7, autoIn: 25 }, schoolNow);
+  add({ student: "s-miles", dest: "b1-boys", status: "active", ago: 1.3, planned: 5.5 }, schoolNow);
+  add({ student: "s-felix", dest: "b3-boys", status: "active", ago: 6.4, planned: 9.5 }, schoolNow);
+  add({ student: "s-aaliyah", dest: "b2-girls", status: "active", ago: 2.1, planned: 6 }, schoolNow);
+  add({ student: "s-isaac", dest: "b2-boys", status: "pending", ago: 0.7, autoIn: 25 }, schoolNow);
   add({ student: "s-leo", dest: "office", reason: "Drop off or pick up an item", status: "pending", ago: 1.4, autoIn: 40 }, schoolNow);
-  add({ student: "s-zoe", dest: "bath-1", status: "returned", ago: 9, dur: 6, verified: false }, schoolNow);
+  add({ student: "s-zoe", dest: "b1-girls", status: "returned", ago: 9, dur: 6, verified: false }, schoolNow);
 
   // Background-simulated students should behave consistently.
   for (const p of passes) {
@@ -289,11 +297,11 @@ export function createInitialState(realNow = Date.now()): DemoState {
   const announcements: Announcement[] = [
     {
       id: "AN-seed-1",
-      title: "Second-floor restrooms are busy this period",
-      body: "First- and third-floor restrooms have shorter waits right now. Please use them when you can.",
+      title: "Second-floor girls' bathroom is busy this period",
+      body: "The first- and third-floor girls' bathrooms have shorter waits right now. Please use them when you can.",
       audience: "everyone",
       severity: "info",
-      destinationId: "bath-2",
+      destinationId: "b2-girls",
       createdAt: schoolNow - 12 * MIN,
       expiresAt: schoolNow + 50 * MIN,
       createdBy: marsh,
@@ -311,11 +319,11 @@ export function createInitialState(realNow = Date.now()): DemoState {
     },
     {
       id: "AN-seed-3",
-      title: "Third-floor bathroom closed for plumbing repair",
-      body: "Please use the first- or second-floor restrooms until the repair is complete.",
+      title: "Third-floor boys' bathroom closed for plumbing repair",
+      body: "Please use the first- or second-floor boys' bathrooms until the repair is complete.",
       audience: "everyone",
       severity: "warning",
-      destinationId: "bath-3",
+      destinationId: "b3-boys",
       createdAt: at(d1, 9, 8),
       expiresAt: at(d1, 13, 0),
       createdBy: marsh,
@@ -340,14 +348,14 @@ export function createInitialState(realNow = Date.now()): DemoState {
     { at: at(d3, 15, 24), actor: marsh, actorRole: "Administrator", action: "policy.changed", target: "Grade 10 policy", prev: "No daily limit", next: "6 routine passes per day", reason: "Pilot for the spring semester" },
     { at: at(d2, 12, 55), actor: "Ms. Carmen Ruiz", actorRole: "Administrator", action: "announcement.published", target: "Fire drill at 1:30 PM — urgent passes only", next: "Visible to everyone until expiry" },
     { at: at(d2, 13, 50), actor: "Ms. Carmen Ruiz", actorRole: "Administrator", action: "announcement.withdrawn", target: "Fire drill at 1:30 PM — urgent passes only", prev: "Published", next: "Withdrawn" },
-    { at: at(d1, 9, 8), actor: marsh, actorRole: "Administrator", action: "destination.status", target: "Third-floor bathroom", destinationId: "bath-3", prev: "Available", next: "Closed", reason: "Plumbing repair" },
+    { at: at(d1, 9, 8), actor: marsh, actorRole: "Administrator", action: "destination.status", target: "Third-floor boys' bathroom", destinationId: "b3-boys", prev: "Available", next: "Closed", reason: "Plumbing repair" },
     { at: at(d1, 10, 30), actor: marsh, actorRole: "Administrator", action: "coverage.changed", target: "Room 302 · Mr. Brooks's class", prev: "Mr. Brooks", next: "Mr. Whitaker (substitute)", reason: "Professional development" },
-    { at: at(d1, 11, 15), actor: marsh, actorRole: "Administrator", action: "occupancy.corrected", target: "Second-floor bathroom", destinationId: "bath-2", prev: "6 estimated", next: "4 observed", reason: "Hall monitor walkthrough" },
-    { at: at(d1, 12, 55), actor: marsh, actorRole: "Administrator", action: "destination.status", target: "Third-floor bathroom", destinationId: "bath-3", prev: "Closed", next: "Available", reason: "Repair completed" },
+    { at: at(d1, 11, 15), actor: marsh, actorRole: "Administrator", action: "occupancy.corrected", target: "Second-floor girls' bathroom", destinationId: "b2-girls", prev: "6 estimated", next: "4 observed", reason: "Hall monitor walkthrough" },
+    { at: at(d1, 12, 55), actor: marsh, actorRole: "Administrator", action: "destination.status", target: "Third-floor boys' bathroom", destinationId: "b3-boys", prev: "Closed", next: "Available", reason: "Repair completed" },
     { at: at(d1, 14, 59), actor: marsh, actorRole: "Administrator", action: "coverage.changed", target: "Room 302 · Mr. Brooks's class", prev: "Mr. Whitaker (substitute)", next: "Mr. Brooks", reason: "Coverage ended" },
     { at: at(today, 7, 42), actor: "Ms. Carmen Ruiz", actorRole: "Administrator", action: "announcement.published", target: "Library closes at 2:15 PM today", destinationId: "library", next: "Visible to everyone until expiry" },
     { at: at(today, 8, 30), actor: marsh, actorRole: "Administrator", action: "destination.updated", target: "Library", destinationId: "library", prev: "max 8", next: "max 10", reason: "Testing-week demand" },
-    { at: schoolNow - 12 * MIN, actor: marsh, actorRole: "Administrator", action: "announcement.published", target: "Second-floor restrooms are busy this period", destinationId: "bath-2", next: "Visible to everyone until expiry" },
+    { at: schoolNow - 12 * MIN, actor: marsh, actorRole: "Administrator", action: "announcement.published", target: "Second-floor girls' bathroom is busy this period", destinationId: "b2-girls", next: "Visible to everyone until expiry" },
     { at: today - 30 * DAY, actor: marsh, actorRole: "Administrator", action: "exception.created", target: "Amara Nwosu · accommodation", studentId: "s-amara", next: "accommodation", reason: "Health plan on file" },
     { at: today - 5 * DAY, actor: marsh, actorRole: "Administrator", action: "exception.revoked", target: "Theo Laurent · limit-exempt", studentId: "s-theo", prev: "Active", next: "Revoked", reason: "Tutoring moved to lunch" },
   ];
@@ -362,6 +370,40 @@ export function createInitialState(realNow = Date.now()): DemoState {
   }
   const audit: AuditEntry[] = auditRows.sort((a, b) => b.at - a.at).map((r, i) => ({ ...r, id: `AU-seed-${i}` }));
 
+  /* --- Teacher Chat history (fictional) ------------------------------------- */
+  const chatRows: Omit<ChatMessage, "id">[] = [
+    { at: at(today, 7, 48), author: "Dr. Marsh", authorRole: "Assistant Principal", text: "Good morning, everyone. Quick reminder that the library closes at 2:15 today for testing setup." },
+    { at: at(today, 8, 31), author: "Mrs. Molina", authorRole: "Spanish II", text: "Does anyone on the second floor have a spare HDMI cable?" },
+    { at: at(today, 8, 33), author: "Mr. Tran", authorRole: "Physics", text: "I have one in 318. Sending a student over with it now." },
+    { at: at(today, 8, 34), author: "Mrs. Molina", authorRole: "Spanish II", text: "Thank you!" },
+    { at: at(today, 9, 39), author: "Dr. Marsh", authorRole: "Assistant Principal", text: "Reminder: Period 3 starts in five minutes. Please be at your doors during passing time." },
+    { at: schoolNow - 9 * MIN, author: "Mr. Okafor", authorRole: "Biology", text: "Second-floor bathroom is getting crowded. Can someone check the hallway?" },
+    { at: schoolNow - 8 * MIN, author: "Ms. Davis", authorRole: "World History", text: "I'll take a look." },
+    { at: schoolNow - 5 * MIN, author: "Ms. Davis", authorRole: "World History", text: "Checked the 2F hallway. It's busy but moving. I'll walk by again after the bell." },
+  ];
+  const chat: ChatMessage[] = chatRows.map((m, i) => ({ ...m, id: `CH-seed-${i}`, simulated: true }));
+
+  /* --- One simulated AI alert already waiting (anonymous hallway counts) --- */
+  const aiAt = schoolNow - 4 * MIN;
+  const alerts: OpsAlert[] = [
+    {
+      id: "AL-seed-1",
+      key: "hallway:SEN-E1",
+      type: "hallway-activity",
+      severity: "warning",
+      scope: "admin",
+      source: "anonymous-sensors",
+      sensorId: "SEN-E1",
+      title: "Possible unauthorized movement",
+      detail: "Unusual hallway traffic detected near the east stairwell during Period 3.",
+      why: "Anonymous counts at the east stairwell are about 3× what is typical for mid-period. Sensors count people passing; they do not identify anyone or link to passes.",
+      createdAt: aiAt,
+      updatedAt: aiAt,
+      status: "open",
+      history: [{ at: aiAt, by: "RealPass AI (simulated)", action: "Detected from anonymous hallway counts" }],
+    },
+  ];
+
   return {
     version: STATE_VERSION,
     schoolId: SCHOOL.id,
@@ -374,12 +416,14 @@ export function createInitialState(realNow = Date.now()): DemoState {
     passes,
     activity,
     settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
-    alerts: [],
+    alerts,
     audit,
     announcements,
     exceptions,
     coverage: [],
     notifRead: { student: [], teacher: [], admin: [] },
+    chat,
+    chatReadAt: { teacher: schoolNow - 6 * MIN, admin: schoolNow - 6 * MIN },
     seq,
   };
 }

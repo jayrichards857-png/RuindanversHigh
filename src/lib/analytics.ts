@@ -16,7 +16,7 @@ import type { DestinationKind, FacilityId } from "./types";
 export const BLOCKS = CLASS_PERIODS; // P1–P4, Lunch, P5–P7
 
 export const KIND_LIMIT: Record<DestinationKind, number> = {
-  bathroom: DEFAULT_POLICIES["bath-1"].timeLimitMin,
+  bathroom: DEFAULT_POLICIES["b1-boys"].timeLimitMin,
   nurse: DEFAULT_POLICIES.nurse.timeLimitMin,
   office: DEFAULT_POLICIES.office.timeLimitMin,
   library: DEFAULT_POLICIES.library.timeLimitMin,
@@ -77,11 +77,11 @@ const LUNCH_SHARE: [DestinationKind, number][] = [
   ["counseling", 0.04],
 ];
 /** Daily chance of an unplanned closure for each destination (fictional). */
-const CLOSURE_ODDS: Record<string, number> = { "bath-1": 0.06, "bath-2": 0.08, "bath-3": 0.14, nurse: 0.05, office: 0.02, library: 0.1, counseling: 0.06 };
+const CLOSURE_ODDS: Record<string, number> = { "b1-boys": 0.05, "b1-girls": 0.05, "b2-boys": 0.06, "b2-girls": 0.07, "b3-boys": 0.12, "b3-girls": 0.08, "b3-neutral": 0.04, nurse: 0.05, office: 0.02, library: 0.1, counseling: 0.06 };
 
-/** Second-floor demand has trended upward over the last three weeks. */
+/** Second-floor girls' bathroom demand has trended upward over the last three weeks. */
 function floorLift(id: FacilityId, index: number) {
-  return id === "bath-2" ? 1 + Math.max(0, 0.55 * (1 - index / 15)) : 1;
+  return id === "b2-girls" ? 1 + Math.max(0, 0.7 * (1 - index / 15)) : 1;
 }
 
 /** Minutes of the school day covered by the class periods. */

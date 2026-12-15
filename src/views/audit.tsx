@@ -95,7 +95,7 @@ export function AuditLogView() {
             <Button variant="secondary" icon={Copy} onClick={async () => toast((await copyText(csv())) ? `Copied ${rows.length} entries as CSV` : "Clipboard unavailable", "info")}>
               Copy CSV
             </Button>
-            <Button variant="secondary" icon={Download} onClick={() => toast(downloadCsv("passsmart-audit-log.csv", csv()) ? "Downloaded passsmart-audit-log.csv" : "Download blocked here. Use Copy CSV.", "info")}>
+            <Button variant="secondary" icon={Download} onClick={() => toast(downloadCsv("realpass-audit-log.csv", csv()) ? "Downloaded realpass-audit-log.csv" : "Download blocked here. Use Copy CSV.", "info")}>
               Download CSV
             </Button>
           </>

@@ -12,7 +12,7 @@ import { AnnouncementsView } from "@/views/announcements";
 import { AuditLogView } from "@/views/audit";
 import { BathroomIntelligenceView } from "@/views/bathrooms";
 import { BuildingView } from "@/views/building";
-import { FacilityIntelligenceView } from "@/views/facilities";
+import { ChatView } from "@/views/chat";
 import { PoliciesView } from "@/views/policies";
 import { SettingsView } from "@/views/settings";
 import { GuidelinesView, RequestPassView, StudentDashboard, StudentHistoryView } from "@/views/student";
@@ -27,7 +27,7 @@ const noopSubscribe = () => () => {};
  * The prototype runs entirely in the browser (simulated clock, storage and
  * sensors), so it renders after hydration to avoid server/client mismatches.
  */
-export function PassSmartApp() {
+export function RealPassApp() {
   const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
   if (!isClient) return <Splash />;
   return (
@@ -47,7 +47,7 @@ function Splash() {
       <div className="flex items-center gap-3 text-white">
         <BrandMark className="size-10" />
         <div>
-          <div className="font-display text-xl font-bold">PassSmart</div>
+          <div className="font-display text-xl font-bold">RealPass</div>
           <div className="text-xs text-navy-300">Loading the demo school…</div>
         </div>
       </div>
@@ -89,6 +89,8 @@ function Routed() {
         <AttentionView />
       ) : view === "my-class" ? (
         <MyClassView />
+      ) : view === "chat" ? (
+        <ChatView />
       ) : view === "preferences" ? (
         <SettingsView />
       ) : (
@@ -101,7 +103,7 @@ function Routed() {
       announcements: <AnnouncementsView />,
       building: <BuildingView />,
       "bathroom-intelligence": <BathroomIntelligenceView />,
-      facilities: <FacilityIntelligenceView />,
+      chat: <ChatView />,
       analytics: <AnalyticsView />,
       policies: <PoliciesView />,
       "audit-log": <AuditLogView />,

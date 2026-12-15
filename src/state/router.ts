@@ -9,20 +9,8 @@ import type { Role, View } from "@/lib/types";
  */
 export const ROLE_VIEWS: Record<Role, View[]> = {
   student: ["dashboard", "request-pass", "pass-history", "guidelines", "preferences"],
-  teacher: ["dashboard", "active-passes", "attention", "my-class", "preferences"],
-  admin: [
-    "dashboard",
-    "active-passes",
-    "alerts",
-    "announcements",
-    "building",
-    "bathroom-intelligence",
-    "facilities",
-    "analytics",
-    "policies",
-    "audit-log",
-    "preferences",
-  ],
+  teacher: ["dashboard", "active-passes", "chat", "my-class", "attention", "preferences"],
+  admin: ["dashboard", "active-passes", "alerts", "bathroom-intelligence", "chat", "analytics", "building", "policies", "audit-log", "announcements", "preferences"],
 };
 
 export const VIEWS: View[] = [...new Set(Object.values(ROLE_VIEWS).flat())];

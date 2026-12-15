@@ -443,7 +443,7 @@ function FacilitiesCategory() {
             <Row key={f.id} label={f.name} description={`Estimated safe occupancy · default ${DEFAULT_CAPACITY[f.id]}`}>
               <span className="flex items-center gap-3">
                 <FloorDot floor={f.floor} />
-                <NumberStepper label={`${f.name} capacity`} value={d.cap[f.id]} min={2} max={16} suffix="people" onChange={(v) => setD({ ...d, cap: { ...d.cap, [f.id]: v } })} />
+                <NumberStepper label={`${f.name} capacity`} value={d.cap[f.id]} min={1} max={16} suffix="people" onChange={(v) => setD({ ...d, cap: { ...d.cap, [f.id]: v } })} />
               </span>
             </Row>
           ))}
@@ -759,10 +759,24 @@ function DemoControls() {
             options={[1, 2, 5, 10, 15].map((m) => ({ value: String(m), label: `${m} min` }))}
           />
         </Row>
+        <Toggle
+          label="Pause simulation"
+          description="Stops new simulated activity: other classes' passes, AI alerts, chat messages and camera counts. Clocks and pass timers keep running."
+          checked={s.simulationPaused}
+          onChange={(v) => actions.setPaused(v)}
+        />
+        <Toggle
+          label="Simulated AI alerts"
+          description="Lets RealPass raise simulated pattern alerts from pass requests and anonymous hallway counts. Overdue and return alerts from pass records always stay on."
+          checked={s.aiAlerts}
+          onChange={(v) =>
+            actions.updateSettings({ aiAlerts: v }, { action: "settings.changed", target: "Simulated AI alerts", prev: v ? "Off" : "On", next: v ? "On" : "Off", reason: "Changed from demo controls" })
+          }
+        />
         <Toggle label="Background school activity" description="Other classes request, receive and return passes on their own." checked={s.backgroundActivity} onChange={(v) => actions.updateSettings({ backgroundActivity: v })} />
         <Toggle
           label="Simulated camera analytics feed"
-          description="Generates anonymous entry and exit counts at the three bathroom entrances."
+          description="Generates anonymous entry and exit counts for the three simulated hallway cameras (CAM-1E, CAM-2E, CAM-3E)."
           checked={s.cameraFeedRunning}
           onChange={(v) =>
             actions.updateSettings({ cameraFeedRunning: v }, { action: "settings.changed", target: "Simulated camera feed", prev: v ? "Paused" : "Running", next: v ? "Running" : "Paused", reason: "Changed from demo controls" })
@@ -844,7 +858,7 @@ function ProfileCard() {
 
 function StudentPrivacy() {
   return (
-    <Card title="Your data in PassSmart" icon={ShieldCheck}>
+    <Card title="Your data in RealPass" icon={ShieldCheck}>
       <ul className="space-y-3 text-[13px] text-ink-2">
         <li>
           <span className="font-semibold text-ink">Pass records</span>: destination, reason, request time, approval and return time. Your teacher and school administrators

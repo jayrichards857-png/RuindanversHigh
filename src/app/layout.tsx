@@ -4,9 +4,9 @@ import "@fontsource-variable/plus-jakarta-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PassSmart — Intelligent School Movement Management",
+  title: "RealPass — Simple School Movement Management",
   description:
-    "Interactive prototype of PassSmart: digital hall passes, teacher approvals, and privacy-preserving facility analytics. All data is simulated.",
+    "Interactive prototype of RealPass: digital hall passes, one-tap teacher approvals, teacher chat and simulated, privacy-first bathroom analytics. All data is simulated.",
 };
 
 export const viewport: Viewport = {

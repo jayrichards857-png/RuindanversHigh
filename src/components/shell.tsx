@@ -15,6 +15,9 @@ import {
   LayoutGrid,
   ListChecks,
   Megaphone,
+  MessagesSquare,
+  Pause,
+  Play,
   Presentation,
   RotateCcw,
   ScanEye,
@@ -25,21 +28,21 @@ import {
   TicketPlus,
   TriangleAlert,
   Users,
-  Warehouse,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { currentPassFor } from "@/lib/passes";
 import { operationalStatus } from "@/lib/policy";
 import { activeSchedule, blockAt, nextBlock, periodFor } from "@/lib/schedule";
-import { PERSONA, SCHOOL, getStudent, getTeacher } from "@/lib/school";
+import { BATHROOM_IDS, PERSONA, SCHOOL, getStudent, getTeacher } from "@/lib/school";
 import { formatClock } from "@/lib/format";
-import type { Role, View } from "@/lib/types";
+import type { FacilityId, Role, View } from "@/lib/types";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { ROLE_VIEWS } from "@/state/router";
 import { NotificationBell } from "./notifications";
 import { SearchPalette } from "./search";
 import { Avatar, Button, cx } from "./ui";
+import { useChatUnread } from "@/views/chat";
 
 export const VIEW_META: Record<View, { label: string; icon: LucideIcon }> = {
   dashboard: { label: "Home", icon: Home },
@@ -47,13 +50,13 @@ export const VIEW_META: Record<View, { label: string; icon: LucideIcon }> = {
   "pass-history": { label: "Pass History", icon: History },
   guidelines: { label: "Guidelines", icon: BookOpenCheck },
   "active-passes": { label: "Active Passes", icon: ClipboardList },
-  attention: { label: "Attention Queue", icon: BellRing },
+  attention: { label: "Check-ins", icon: BellRing },
   "my-class": { label: "My Class", icon: Users },
   alerts: { label: "Alerts", icon: TriangleAlert },
   announcements: { label: "Announcements", icon: Megaphone },
-  building: { label: "Building", icon: Building2 },
-  "bathroom-intelligence": { label: "Bathroom Intelligence", icon: ScanEye },
-  facilities: { label: "Facility Intelligence", icon: Warehouse },
+  building: { label: "Building settings", icon: Building2 },
+  "bathroom-intelligence": { label: "Bathrooms", icon: ScanEye },
+  chat: { label: "Teacher Chat", icon: MessagesSquare },
   analytics: { label: "Analytics", icon: ChartColumn },
   policies: { label: "Policies", icon: Scale },
   "audit-log": { label: "Audit Log", icon: FileClock },
@@ -69,13 +72,12 @@ export const ROLE_META: Record<Role, { label: string; short: string; icon: Lucid
 };
 
 export function BrandMark({ className }: { className?: string }) {
+  // RealPass mark: a rounded pass ticket with a check.
   return (
     <svg viewBox="0 0 36 36" className={className} aria-hidden>
       <rect width="36" height="36" rx="10" fill="#1f63e0" />
-      <path d="M11 27V16.5a7 7 0 0 1 14 0V27" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M7 27h22" stroke="#9fc0ff" strokeWidth="2.6" strokeLinecap="round" />
-      <circle cx="18" cy="17" r="2.9" fill="#fff" />
-      <path d="M18 20v4" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M9 12.5a2.5 2.5 0 0 1 2.5-2.5h13a2.5 2.5 0 0 1 2.5 2.5v2.2a3.3 3.3 0 0 0 0 6.6v2.2a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 9 23.5v-2.2a3.3 3.3 0 0 0 0-6.6Z" fill="#fff" />
+      <path d="m14 18.2 2.6 2.6 5.4-5.6" fill="none" stroke="#1f63e0" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -101,6 +103,7 @@ function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "w
   const { state } = useDemo();
   const now = useNow();
   const facilities = useFacilities();
+  const chatUnread = useChatUnread();
   if (role === "teacher") {
     const mine = state.passes.filter((p) => p.teacherId === PERSONA.teacherId);
     const pending = mine.filter((p) => p.status === "pending").length;
@@ -109,11 +112,12 @@ function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "w
     return {
       ...(pending ? { dashboard: { text: String(pending), tone: "warn" as const } } : {}),
       ...(ops.length ? { attention: { text: String(ops.length), tone: serious ? ("crit" as const) : ("warn" as const) } } : {}),
+      ...(chatUnread ? { chat: { text: String(chatUnread), tone: "brand" as const } } : {}),
     };
   }
   if (role === "admin") {
     const open = state.alerts.filter((a) => a.status === "open" && (a.scope === "admin" || a.type === "pass-unresolved"));
-    const facility = Object.values(facilities).filter((f) => f.level !== "normal" || f.confidence.level === "low" || f.confidence.level === "insufficient").length;
+    const facility = Object.values(facilities).filter((f) => f.level !== "normal").length;
     const overdue = state.passes.filter((p) => {
       const s = operationalStatus(p, now, state.settings);
       return s === "overdue" || s === "unresolved";
@@ -122,6 +126,7 @@ function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "w
       ...(open.length ? { alerts: { text: String(open.length), tone: open.some((a) => a.severity === "critical") ? ("crit" as const) : ("warn" as const) } } : {}),
       ...(facility ? { "bathroom-intelligence": { text: String(facility), tone: "warn" as const } } : {}),
       ...(overdue ? { "active-passes": { text: String(overdue), tone: "warn" as const } } : {}),
+      ...(chatUnread ? { chat: { text: String(chatUnread), tone: "brand" as const } } : {}),
     };
   }
   const cur = currentPassFor(state, PERSONA.studentId);
@@ -132,7 +137,7 @@ function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "w
 /** Main tabs per role (icon above label); everything else lives under More. */
 const PRIMARY: Record<Role, View[]> = {
   student: ["dashboard", "request-pass", "pass-history", "guidelines"],
-  teacher: ["dashboard", "active-passes", "attention", "my-class"],
+  teacher: ["dashboard", "active-passes", "chat", "my-class"],
   admin: ["dashboard", "active-passes", "alerts", "bathroom-intelligence"],
 };
 
@@ -144,6 +149,7 @@ const TAB_LABEL: Partial<Record<View, string>> = {
   "active-passes": "Passes",
   attention: "Check-ins",
   "bathroom-intelligence": "Bathrooms",
+  chat: "Chat",
 };
 const tabLabel = (v: View) => TAB_LABEL[v] ?? VIEW_META[v].label;
 
@@ -207,7 +213,8 @@ function MoreMenu({
   const ref = useRef<HTMLDivElement>(null);
   const badges = useNavBadges(role);
   const now = useNow();
-  const { state } = useDemo();
+  const { state, actions } = useDemo();
+  const paused = state.settings.simulationPaused;
   const substitute = state.coverage.find((c) => c.teacherId === PERSONA.teacherId)?.substitute;
   const persona = personaFor(role, substitute);
   const more = ROLE_VIEWS[role].filter((v) => !PRIMARY[role].includes(v));
@@ -329,6 +336,15 @@ function MoreMenu({
             <button
               type="button"
               role="menuitem"
+              onClick={() => actions.setPaused(!paused)}
+              className="flex h-10 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium text-ink hover:bg-canvas"
+            >
+              {paused ? <Play className="size-[18px] shrink-0 text-ink-3" aria-hidden /> : <Pause className="size-[18px] shrink-0 text-ink-3" aria-hidden />}
+              {paused ? "Resume simulation" : "Pause simulation"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
               onClick={() => {
                 setOpen(false);
                 onReset();
@@ -443,83 +459,21 @@ interface GuideStep {
 function useGuideSteps(): GuideStep[] {
   const { state } = useDemo();
   const mine = state.passes.filter((p) => p.studentId === PERSONA.studentId && p.requestedAt >= state.sessionStart);
-  const bathroom = mine.filter((p) => p.destinationId.startsWith("bath"));
+  const bathroom = mine.filter((p) => BATHROOM_IDS.includes(p.destinationId as FacilityId));
   const approvedByTeacher = mine.some((p) => p.decidedBy === "teacher" && p.startedAt);
   const v = (k: string) => state.visited.includes(k);
+  const chatted = state.chat.some((m) => !m.simulated && m.at >= state.sessionStart);
+  const handled = state.audit.some((e) => e.at >= state.sessionStart && e.action.startsWith("alert."));
   return [
     { id: "request", label: "As the student, request a bathroom pass", done: bathroom.length > 0, role: "student", view: "request-pass" },
     { id: "approve", label: "Switch to teacher and approve the request", done: approvedByTeacher, role: "teacher", view: "dashboard" },
+    { id: "chat", label: "Send a message in Teacher Chat", done: chatted, role: "teacher", view: "chat" },
     { id: "see-pass", label: "Switch back to student and view the approved pass", done: v("student:pass-active"), role: "student", view: "dashboard" },
-    { id: "admin", label: "As administrator, find the pass in the command center", done: v("admin:pass-active"), role: "admin", view: "dashboard" },
-    { id: "camera", label: "Open Bathroom Intelligence (simulated camera analytics)", done: v("admin:bathroom-intelligence"), role: "admin", view: "bathroom-intelligence" },
-    { id: "analytics", label: "Explore Analytics", done: v("admin:analytics"), role: "admin", view: "analytics" },
-    { id: "policies", label: "Try the policy simulator", done: v("admin:policies"), role: "admin", view: "policies" },
+    { id: "admin", label: "As administrator, act on something in “Needs attention”", done: handled, role: "admin", view: "dashboard" },
+    { id: "camera", label: "Open Bathrooms to see the simulated hallway cameras", done: v("admin:bathroom-intelligence"), role: "admin", view: "bathroom-intelligence" },
     { id: "audit", label: "Review the audit log", done: v("admin:audit-log"), role: "admin", view: "audit-log" },
     { id: "return", label: "As the student, tap “I’m back” to end the pass", done: mine.some((p) => p.status === "returned"), role: "student", view: "dashboard" },
   ];
-}
-
-function DemoGuide({ onGo }: { onGo: (role: Role, view: View) => void }) {
-  const [open, setOpen] = useState(false);
-  const steps = useGuideSteps();
-  const done = steps.filter((s) => s.done).length;
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="relative" ref={panelRef}>
-      <Button variant="secondary" icon={ListChecks} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog">
-        <span className="hidden 2xl:inline">Demo guide</span>
-        <span className="tabular rounded-full bg-brand-50 px-1.5 text-xs text-brand-700">
-          {done}/{steps.length}
-        </span>
-      </Button>
-      {open && (
-        <div role="dialog" aria-label="Demo guide" className="absolute right-0 top-12 z-40 w-[min(92vw,380px)] animate-fade-in rounded-2xl border border-line bg-white p-4 shadow-xl">
-          <div className="mb-1 font-display text-[15px] font-semibold text-ink">Try the full workflow</div>
-          <p className="mb-3 text-[13px] text-ink-3">Steps check off automatically as you go. Each role sees the same live data.</p>
-          <ol className="space-y-1.5">
-            {steps.map((s, i) => (
-              <li key={s.id} className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-canvas">
-                <span
-                  className={cx(
-                    "grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold",
-                    s.done ? "bg-good-ink text-white" : "bg-canvas text-ink-2 ring-1 ring-line",
-                  )}
-                >
-                  {s.done ? <Check className="size-3.5" aria-label="Done" /> : i + 1}
-                </span>
-                <span className={cx("min-w-0 flex-1 text-[13px]", s.done ? "text-ink-3 line-through decoration-ink-3/40" : "text-ink")}>{s.label}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onGo(s.role, s.view);
-                    setOpen(false);
-                  }}
-                  className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50"
-                >
-                  Go
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-    </div>
-  );
 }
 
 function ResetDialog({ open, onClose, onConfirm }: { open: boolean; onClose: () => void; onConfirm: () => void }) {
@@ -612,7 +566,7 @@ export function AppShell({
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-3 px-3 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center gap-2.5">
             <BrandMark className="size-9 shrink-0" />
-            <span className="hidden font-display text-lg font-bold tracking-tight text-navy-900 min-[420px]:inline">PassSmart</span>
+            <span className="hidden font-display text-lg font-bold tracking-tight text-navy-900 min-[420px]:inline">RealPass</span>
           </div>
           <button
             type="button"
@@ -638,17 +592,14 @@ export function AppShell({
             <div className="sm:hidden">
               <RoleMenu role={role} onChange={(r) => switchRole(r)} />
             </div>
-            <div className="hidden 2xl:block">
-              <DemoGuide onGo={(r, v) => switchRole(r, v)} />
-            </div>
-            <Button variant="ghost" icon={RotateCcw} onClick={() => setResetOpen(true)} title="Reset demo data" aria-label="Reset demo data" className="hidden 2xl:inline-flex" />
+            <SimulationToggle />
           </div>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-24 pt-6 sm:px-6 md:pb-8 lg:px-8 lg:pt-8">{children}</main>
       <footer className="hidden border-t border-line bg-white px-6 py-3 text-center text-[11px] text-ink-3 md:block">
-        Demo environment · {state.settings.general.schoolName} ({SCHOOL.code}) and every person, pass and sensor reading here are fictional and simulated in your browser.
+        RealPass demo · {state.settings.general.schoolName} ({SCHOOL.code}), its people, passes, chat, AI alerts and camera readings are fictional and simulated in your browser. No real school system is connected.
       </footer>
 
       <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
@@ -669,6 +620,28 @@ export function AppShell({
         }}
       />
     </div>
+  );
+}
+
+/** Shows whether the demo simulation is running, and pauses or resumes it. */
+function SimulationToggle() {
+  const { state, actions } = useDemo();
+  const paused = state.settings.simulationPaused;
+  return (
+    <button
+      type="button"
+      onClick={() => actions.setPaused(!paused)}
+      aria-pressed={paused}
+      aria-label={paused ? "Simulation paused. Resume simulation" : "Simulation running. Pause simulation"}
+      title={paused ? "Resume simulated activity" : "Pause simulated activity"}
+      className={cx(
+        "hidden h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ring-1 transition-colors lg:inline-flex",
+        paused ? "bg-warn-bg text-ink ring-warn/50" : "bg-white text-ink-2 ring-line hover:text-ink",
+      )}
+    >
+      {paused ? <Play className="size-3.5" aria-hidden /> : <span className="size-2 rounded-full bg-good-ink motion-safe:animate-pulse" aria-hidden />}
+      {paused ? "Paused" : "Live demo"}
+    </button>
   );
 }
 

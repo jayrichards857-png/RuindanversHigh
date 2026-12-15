@@ -10,7 +10,7 @@ import { historyBefore } from "@/lib/analytics";
 import { formatShortDay } from "@/lib/format";
 import { EXCEPTION_META, exceptionState, exceptionSummary, resolvePolicy, thresholds } from "@/lib/policy";
 import { PERIOD_CATEGORY_LABEL, activeSchedule, formatMinuteOfDay } from "@/lib/schedule";
-import { DESTINATIONS, STUDENTS, getStudent, studentName } from "@/lib/school";
+import { DESTINATIONS, STUDENTS, getDestination, getStudent, studentName } from "@/lib/school";
 import { currentProposal, simulate, type Proposal, type SimResult } from "@/lib/simulator";
 import type { GradeKey, GradeRule, PeriodCategory, PeriodRule, Settings } from "@/lib/types";
 import { useDemo, useNow } from "@/state/demo";
@@ -475,7 +475,7 @@ function Inheritance() {
   const { state } = useDemo();
   const now = useNow();
   const [studentId, setStudentId] = useState("s-amara");
-  const [destId, setDestId] = useState("bath-2");
+  const [destId, setDestId] = useState("b2-girls");
   const policy = resolvePolicy(state, studentId, destId, now);
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -550,7 +550,7 @@ function Simulator() {
   const cur = useMemo(() => simulate(state, history, current, minute * 60_000), [state.passes, state.settings, history, minute]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = useMemo(() => simulate(state, history, p, minute * 60_000), [state.passes, state.settings, history, p, minute]); // eslint-disable-line react-hooks/exhaustive-deps
   const changed = JSON.stringify(p) !== JSON.stringify(current);
-  const bathPolicies = Object.entries(state.settings.policies).filter(([id]) => id.startsWith("bath"));
+  const bathPolicies = Object.entries(state.settings.policies).filter(([id]) => getDestination(id).kind === "bathroom");
   const uniform = bathPolicies.every(([, x]) => x.maxConcurrent === current.bathMax && x.timeLimitMin === current.bathLimit && x.approval === current.bathApproval);
 
   const publish = async () => {

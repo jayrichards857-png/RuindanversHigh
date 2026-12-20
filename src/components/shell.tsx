@@ -380,7 +380,7 @@ export const ADMIN_GROUPS: { id: string; label: string; short: string; icon: Luc
   { id: "advanced", label: "Advanced", short: "Advanced", icon: SlidersHorizontal, views: ["advanced", "analytics", "policies", "audit-log"] },
 ];
 
-const SUB_LABEL: Partial<Record<View, string>> = { dashboard: "Needs attention", "bathroom-intelligence": "Bathrooms", building: "Building and locations", advanced: "All tools" };
+const SUB_LABEL: Partial<Record<View, string>> = { dashboard: "Needs attention", "bathroom-intelligence": "Bathrooms", hallways: "Hallway cameras", building: "Building and locations", advanced: "All tools" };
 
 export const groupFor = (v: View) => ADMIN_GROUPS.find((g) => g.views.includes(v)) ?? ADMIN_GROUPS[0];
 

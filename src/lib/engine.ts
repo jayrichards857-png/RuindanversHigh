@@ -203,8 +203,10 @@ function advanceWatchAreas(state: DemoState, sim: SimState, t: number, rnd: () =
     for (const [id, z] of Object.entries(zones)) shifted[id] = { ...z, asOf: z.asOf + gap, people: z.people.map((p) => ({ ...p, since: p.since + gap, leaveAt: p.leaveAt + gap })) };
     zones = shifted;
   }
-  if (has && t - (from + gap) < 1500) return gap ? { ...sim, zones } : sim;
-  return { ...sim, zones: advanceZones(zones, has ? from + gap : t, t, rnd) };
+  // Saved before watch areas existed: start from the usual opening picture.
+  if (!has) return { ...sim, zones: createZones(t, rnd) };
+  if (t - (from + gap) < 1500) return gap ? { ...sim, zones } : sim;
+  return { ...sim, zones: advanceZones(zones, from + gap, t, rnd) };
 }
 
 function advanceFacilities(state: DemoState, sim: SimState, t: number, rnd: () => number): SimState {

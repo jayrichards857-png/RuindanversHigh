@@ -126,3 +126,12 @@ test("real schools have no watch areas and no lingering alerts", () => {
   assert.deepEqual(w.sim.zones, {});
   assert.equal(lingerAlerts(w).length, 0);
 });
+
+test("a demo saved before watch areas existed opens with the usual starting picture", () => {
+  const w0 = world();
+  const { zones: _dropped, ...old } = w0.sim;
+  const w = step({ state: w0.state, sim: old }, REAL_NOW + 2000, mulberry32(3));
+  assert.equal(Object.keys(w.sim.zones).length, 6);
+  assert.equal(lingering(w.sim.zones["CAM-1U"], 5).length, 2);
+  assert.equal(openLinger(w).length, 1);
+});

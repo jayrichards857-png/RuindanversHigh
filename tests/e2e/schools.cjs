@@ -133,7 +133,11 @@ const SCHOOLS = [
   });
 
   await step('Hallway Intelligence', async () => {
-    await go(a, 'hallways');
+    await go(a, 'bathroom-intelligence');
+    check('Bathrooms page labels its 3 cameras as bathroom entrance cameras', (await a.getByRole('heading', { name: 'Bathroom entrance cameras' }).count()) === 1);
+    await a.getByRole('button', { name: 'Open hallway cameras' }).click();
+    await a.waitForTimeout(600);
+    check('Bathrooms page links to the hallway and stairwell cameras', (await a.locator('section[aria-labelledby="watch-h"] article').count()) === 6);
     const text = await body(a);
     check('Page opens under Bathrooms and Locations', (await a.getByRole('heading', { name: 'Hallway Intelligence' }).count()) === 1);
     check('Simulated banner', text.includes('SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.'));

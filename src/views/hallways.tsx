@@ -129,6 +129,8 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         <StatTile label="Needs staff review" value={review.length} sub={review.length ? "See the list below" : "Nothing waiting"} icon={BellRing} tone={review.length ? "warn" : "good"} emphasis={review.some((a) => a.severity === "critical")} />
       </div>
 
+      {zones.length > 0 && <WatchAreas zones={zones} states={watch ?? {}} running={running} limit={limit} inClass={inClass} />}
+
       <section className="mt-8" aria-labelledby="review-h">
         <h2 id="review-h" className="font-display text-lg font-semibold text-ink">
           Alerts needing staff review
@@ -144,8 +146,6 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
           <EmptyState icon={CircleCheck} title="Nothing needs review" body={monitored.length ? "Traffic matches what we'd expect right now." : "Alerts appear here once a doorway sensor is connected and reporting."} />
         )}
       </section>
-
-      {zones.length > 0 && <WatchAreas zones={zones} states={watch ?? {}} running={running} limit={limit} inClass={inClass} />}
 
       <section className="mt-8" aria-labelledby="traffic-h">
         <h2 id="traffic-h" className="font-display text-lg font-semibold text-ink">

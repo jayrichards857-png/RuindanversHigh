@@ -9,9 +9,10 @@ import { Field, Modal, Tip, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, LevelBadge, PageHeader, cx, type Tone } from "@/components/ui";
 import { entriesInWindow, exitsInWindow } from "@/lib/facility";
 import { activeSchedule, blockAt } from "@/lib/schedule";
-import { BATHROOM_IDS, CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, getDestination, getFacility } from "@/lib/school";
+import { BATHROOM_IDS, CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, getDestination, getFacility } from "@/lib/school";
 import type { ConfidenceLevel, FacilityId } from "@/lib/types";
 import { useDemo, useFacilities, useFacilityControls, useNow, useSession, type FacilityView } from "@/state/demo";
+import { navigateTo } from "@/state/router";
 
 const MIN = 60_000;
 
@@ -70,10 +71,10 @@ export function BathroomIntelligenceView() {
       {simulated && CAMERAS.length > 0 && (
       <section className="mt-8" aria-labelledby="cameras-h">
         <h2 id="cameras-h" className="font-display text-lg font-semibold text-ink">
-          Hallway camera views
+          Bathroom entrance cameras
         </h2>
         <p className="mb-3 text-[13px] text-ink-3">
-          Simulated fixed cameras look down each hallway at the bathroom entrances. A dot appears when someone crosses the blue count line: blue going in, yellow coming out. No one is
+          One simulated camera per floor looks down the hall at that floor&apos;s bathroom entrances. A dot appears when someone crosses the blue count line: blue going in, yellow coming out. No one is
           identified and bathroom interiors are never shown.
         </p>
         <div className="grid gap-4 xl:grid-cols-3">
@@ -81,6 +82,22 @@ export function BathroomIntelligenceView() {
             <CameraPanel key={c.id} cameraId={c.id} floor={c.floor} location={c.location} running={running} />
           ))}
         </div>
+        {HALLWAY_ZONES.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-600/30 bg-brand-50 px-4 py-3">
+            <div className="flex items-start gap-3">
+              <Cctv className="mt-0.5 size-5 shrink-0 text-brand-600" aria-hidden />
+              <div>
+                <div className="text-sm font-semibold text-ink">Looking for the hallway and stairwell cameras?</div>
+                <p className="text-[13px] text-ink-2">
+                  {HALLWAY_ZONES.length} more cameras watch the main hallways and the spaces under the stairwells on every floor, and flag anyone staying during class.
+                </p>
+              </div>
+            </div>
+            <Button icon={Cctv} onClick={() => navigateTo("hallways")}>
+              Open hallway cameras
+            </Button>
+          </div>
+        )}
       </section>
       )}
 
@@ -304,7 +321,7 @@ export function CameraPanel({ cameraId, floor, location, running }: { cameraId: 
       </div>
       <div className="px-4 py-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-ink">{FLOOR_LABEL[floor]}</h3>
+          <h3 className="text-sm font-semibold text-ink">{FLOOR_LABEL[floor]} bathroom entrances</h3>
           <span className="text-xs text-ink-3">Last 30 min</span>
         </div>
         <table className="w-full text-[13px]">

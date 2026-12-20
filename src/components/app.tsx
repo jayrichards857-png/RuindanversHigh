@@ -8,6 +8,7 @@ import { useView } from "@/state/router";
 import { AdminDashboard, AdminPassesView } from "@/views/admin";
 import { AlertsView } from "@/views/alerts";
 import { AnalyticsView } from "@/views/analytics";
+import { AdvancedView } from "@/views/advanced";
 import { AnnouncementsView } from "@/views/announcements";
 import { AuditLogView } from "@/views/audit";
 import { BathroomIntelligenceView } from "@/views/bathrooms";
@@ -105,6 +106,7 @@ function Routed() {
       "bathroom-intelligence": <BathroomIntelligenceView />,
       chat: <ChatView />,
       analytics: <AnalyticsView />,
+      advanced: <AdvancedView />,
       policies: <PoliciesView />,
       "audit-log": <AuditLogView />,
       preferences: <SettingsView />,

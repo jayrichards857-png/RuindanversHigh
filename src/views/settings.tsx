@@ -1,19 +1,30 @@
 "use client";
 
-import { Building, CalendarClock, Cctv, ClipboardList, FlaskConical, GraduationCap, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { Building, CalendarClock, Cctv, CircleCheck, ClipboardList, FlaskConical, GraduationCap, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PrivacySafeguards } from "@/components/facility";
-import { Field, Select, Tabs, TextInput, useConfirm, useToast } from "@/components/overlay";
+import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
-import { Badge, Button, Card, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
+import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
 import { ADMIN_STAFF, DEFAULT_CAPACITY, DESTINATIONS, DISTRICT, FACILITIES, PERSONA, SCHOOL, SUBSTITUTES, getStudent, getTeacher } from "@/lib/school";
 import { WEEKDAY_LABEL, formatMinuteOfDay, fromTimeInput, scheduleForDate, toTimeInput, validatePeriods } from "@/lib/schedule";
-import type { AuditAction, BellPeriod, BellSchedule, Permissions, Settings, Weekday } from "@/lib/types";
+import type { AuditAction, AutoApprovalSettings, BellPeriod, BellSchedule, Permissions, Settings, Weekday } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useNow } from "@/state/demo";
+import { takeSection } from "@/state/prefill";
 import { navigateTo } from "@/state/router";
 
-type Category = "general" | "rules" | "facilities" | "permissions" | "privacy" | "demo";
+type Category = "school" | "rules" | "bathrooms" | "demo" | "schedules" | "permissions" | "privacy";
+
+const SECTIONS: { value: Category; label: string; description: string; icon: typeof Users; group: "everyday" | "advanced" }[] = [
+  { value: "school", label: "School info", description: "Name, address, time zone", icon: Building, group: "everyday" },
+  { value: "rules", label: "Pass rules", description: "Time limits, how many out at once", icon: SlidersHorizontal, group: "everyday" },
+  { value: "bathrooms", label: "Bathrooms", description: "Automatic approval, capacity, busy levels", icon: Cctv, group: "everyday" },
+  { value: "demo", label: "Demo and pause", description: "Pause the simulation, reset the demo", icon: FlaskConical, group: "everyday" },
+  { value: "schedules", label: "Bell schedules", description: "Periods and which days use them", icon: CalendarClock, group: "advanced" },
+  { value: "permissions", label: "Permissions", description: "What teachers and staff can do", icon: Users, group: "advanced" },
+  { value: "privacy", label: "Privacy", description: "Data kept, cameras, safeguards", icon: Lock, group: "advanced" },
+];
 
 const TIMEZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 
@@ -45,7 +56,7 @@ function useAuditedSave() {
           <p className="mt-1">
             <span className="font-semibold text-ink">After:</span> {opts.next}
           </p>
-          <p className="mt-2">Applies immediately to every role and is recorded in the audit log.</p>
+          <p className="mt-2">Applies immediately to every role and is saved in the change history.</p>
         </>
       ),
       confirmLabel: "Save change",
@@ -184,7 +195,7 @@ function BellSchedules() {
   const remove = async () => {
     const r = await confirm({
       title: `Delete “${current.name}”?`,
-      body: "The schedule is removed for every role. This is recorded in the audit log.",
+      body: "The schedule is removed for every role. This is recorded in the change history.",
       confirmLabel: "Delete schedule",
       tone: "danger",
       reason: { label: "Reason", required: true },
@@ -370,11 +381,11 @@ function RulesCategory() {
     <div className="space-y-6">
       <Card
         title="Pass rules"
-        subtitle="The policy engine holds every pass rule: school-wide defaults, period rules, grade rules and individual overrides."
+        subtitle="Every pass rule lives in Policies: school-wide defaults, period rules, grade rules and student exceptions."
         icon={SlidersHorizontal}
         action={
           <Button size="sm" onClick={() => navigateTo("policies")}>
-            Open policy engine
+            Open Policies
           </Button>
         }
       >
@@ -419,9 +430,108 @@ function RulesCategory() {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-ink-3">Edit these in the policy engine (School-wide tab) or in Building → Destinations.</p>
+        <p className="mt-3 text-xs text-ink-3">Edit these in Policies (School-wide tab), from a bathroom card on the Bathrooms page, or in Building → Destinations.</p>
       </Card>
     </div>
+  );
+}
+
+/* --------------------------- Automatic approval --------------------------- */
+
+const describeAuto = (a: AutoApprovalSettings) =>
+  !a.enabled
+    ? "Off: every bathroom request goes to a teacher"
+    : `On; when full: ${a.whenFull === "wait" ? "student waits" : "teacher decides"}; sensor unsure: ${a.whenSensorUnreliable === "teacher" ? "teacher decides" : "pass limits only"}; needs ${a.minAccuracy} accuracy; staff ${a.staffCanApproveFull ? "can" : "cannot"} approve when full`;
+
+/** Occupancy-based automatic bathroom approval: the central rule of the request flow. */
+export function AutoApprovalCard() {
+  const { state } = useDemo();
+  const save = useAuditedSave();
+  const base = state.settings.autoApproval;
+  const [d, setD] = useState<AutoApprovalSettings>(base);
+  const dirty = JSON.stringify(d) !== JSON.stringify(base);
+  return (
+    <Card
+      title="Automatic bathroom approval"
+      subtitle="RealPass checks school rules and how many people are inside, then approves bathroom requests on its own when there is room."
+      icon={CircleCheck}
+    >
+      <ol className="mb-2 grid gap-2 text-[13px] text-ink-2 sm:grid-cols-3">
+        <li className="rounded-lg bg-canvas p-3"><span className="font-semibold text-ink">1. Rules.</span> Pass limits, periods, grades and closures are checked first.</li>
+        <li className="rounded-lg bg-canvas p-3"><span className="font-semibold text-ink">2. Room inside.</span> The anonymous occupancy count is compared with the bathroom&apos;s limit.</li>
+        <li className="rounded-lg bg-canvas p-3"><span className="font-semibold text-ink">3. Decision.</span> Room: approved instantly. Full or unsure: handled the way you choose below.</li>
+      </ol>
+      <div className="divide-y divide-line">
+        <Toggle
+          checked={d.enabled}
+          onChange={(v) => setD({ ...d, enabled: v })}
+          label="Approve bathroom requests automatically"
+          description="When off, every bathroom request waits for a teacher."
+        />
+        <Row label="When the bathroom is full" description="Full means the count has reached the limit set under Bathroom capacity.">
+          <Segmented
+            label="When the bathroom is full"
+            size="sm"
+            value={d.whenFull}
+            onChange={(v) => setD({ ...d, whenFull: v })}
+            options={[
+              { value: "teacher", label: "Teacher decides" },
+              { value: "wait", label: "Student waits" },
+            ]}
+          />
+        </Row>
+        <Row
+          label="When the sensor count is unsure"
+          description="Safe fallback: RealPass never assumes a bathroom is empty. “Pass limits only” approves if active passes are under the limit."
+        >
+          <Segmented
+            label="When the sensor count is unsure"
+            size="sm"
+            value={d.whenSensorUnreliable}
+            onChange={(v) => setD({ ...d, whenSensorUnreliable: v })}
+            options={[
+              { value: "teacher", label: "Teacher decides" },
+              { value: "passes-only", label: "Pass limits only" },
+            ]}
+          />
+        </Row>
+        <Row label="Sensor accuracy needed" description="Counts below this accuracy are treated as unsure.">
+          <Segmented
+            label="Sensor accuracy needed"
+            size="sm"
+            value={d.minAccuracy}
+            onChange={(v) => setD({ ...d, minAccuracy: v })}
+            options={[
+              { value: "medium", label: "Medium or high" },
+              { value: "high", label: "High only" },
+            ]}
+          />
+        </Row>
+        <Toggle
+          checked={d.staffCanApproveFull}
+          onChange={(v) => setD({ ...d, staffCanApproveFull: v })}
+          label="Staff can approve when a bathroom is full"
+          description="A manual approval over the limit asks for a reason and is saved in the change history."
+        />
+      </div>
+      <p className="mt-2 text-xs text-ink-3">
+        Occupancy counts in this demo are simulated. With real doorway sensors, accuracy depends on the hardware and how it is installed.
+      </p>
+      <SaveBar
+        dirty={dirty}
+        onDiscard={() => setD(base)}
+        onSave={() =>
+          save({
+            title: "Save automatic approval settings?",
+            patch: { autoApproval: d },
+            action: "settings.changed",
+            target: "Automatic bathroom approval",
+            prev: describeAuto(base),
+            next: describeAuto(d),
+          })
+        }
+      />
+    </Card>
   );
 }
 
@@ -443,7 +553,7 @@ function FacilitiesCategory() {
             <Row key={f.id} label={f.name} description={`Estimated safe occupancy · default ${DEFAULT_CAPACITY[f.id]}`}>
               <span className="flex items-center gap-3">
                 <FloorDot floor={f.floor} />
-                <NumberStepper label={`${f.name} capacity`} value={d.cap[f.id]} min={1} max={16} suffix="people" onChange={(v) => setD({ ...d, cap: { ...d.cap, [f.id]: v } })} />
+                <NumberStepper label={`${f.name} capacity`} value={d.cap[f.id]} min={1} max={16} suffix={d.cap[f.id] === 1 ? "person" : "people"} onChange={(v) => setD({ ...d, cap: { ...d.cap, [f.id]: v } })} />
               </span>
             </Row>
           ))}
@@ -539,7 +649,7 @@ function PermissionsCategory() {
   const toggle = async (key: keyof Permissions, label: string, group: string, value: boolean) => {
     const r = await confirm({
       title: `${value ? "Allow" : "Remove"} for ${group.toLowerCase()}: ${label.toLowerCase()}?`,
-      body: "Takes effect immediately for everyone in that role and is recorded in the audit log.",
+      body: "Takes effect immediately for everyone in that role and is recorded in the change history.",
       confirmLabel: value ? "Allow" : "Remove permission",
       tone: value ? "primary" : "danger",
       reason: { label: "Reason", required: true, suggestions: ["Admin team decision", "Pilot program", "Requested by staff"] },
@@ -612,7 +722,7 @@ function PrivacyCategory() {
   const base = { pass: p.passRecordRetentionDays, events: p.anonymousEventRetentionHours, audit: p.auditRetentionYears };
   const [d, setD] = useState(base);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
-  const describe = (x: typeof base) => `pass records ${x.pass} days; anonymous events ${x.events} hours; audit log ${x.audit} years`;
+  const describe = (x: typeof base) => `pass records ${x.pass} days; anonymous events ${x.events} hours; change history ${x.audit} years`;
   const setDetail = async (v: "level" | "percent") => {
     if (v === p.studentOccupancyDetail) return;
     const r = await confirm({
@@ -635,9 +745,9 @@ function PrivacyCategory() {
       "Anonymous occupancy",
       !perms.studentSeeOccupancy ? "Hidden" : p.studentOccupancyDetail === "level" ? "Busy level only" : "Percent of capacity",
       perms.teacherSeeOccupancy ? "Numbers and levels" : "Levels only",
-      "Numbers, events and confidence",
+      "Numbers, events and sensor accuracy",
     ],
-    ["Audit log", "No access", "No access", "Read only (append-only)"],
+    ["Change history", "No access", "No access", "Read only (append-only)"],
     ["Camera images", "None exist", "None exist", "None exist"],
   ];
   return (
@@ -650,7 +760,7 @@ function PrivacyCategory() {
           <Row label="Anonymous entrance events" description="Individual entry and exit counts. Hourly totals are kept for analytics.">
             <NumberStepper label="Anonymous event retention" value={d.events} min={1} max={168} suffix="hours" onChange={(v) => setD({ ...d, events: v })} />
           </Row>
-          <Row label="Audit log" description="Staff actions on passes, policies and settings.">
+          <Row label="Change history" description="Staff actions on passes, policies and settings.">
             <NumberStepper label="Audit retention" value={d.audit} min={1} max={10} suffix="years" onChange={(v) => setD({ ...d, audit: v })} />
           </Row>
         </div>
@@ -696,7 +806,7 @@ function PrivacyCategory() {
             </tbody>
           </table>
         </div>
-        <p className="px-5 pt-3 text-xs text-ink-3">Teacher and substitute access follows Permissions. Every staff change is written to the audit log, which cannot be edited or deleted.</p>
+        <p className="px-5 pt-3 text-xs text-ink-3">Teacher and substitute access follows Permissions. Every staff change is written to the change history, which cannot be edited or deleted.</p>
       </Card>
 
       <Card title="Anonymous occupancy" subtitle="How bathroom occupancy is measured and shown" icon={Cctv}>
@@ -746,7 +856,7 @@ function DemoControls() {
             ]}
           />
         </Row>
-        <Row label="Request expiration" description="Pending requests expire when nobody responds in time. Recorded in the audit log.">
+        <Row label="Request expiration" description="Pending requests expire when nobody responds in time. Recorded in the change history.">
           <Segmented<string>
             label="Request expiration"
             value={String(s.pendingExpiryMinutes)}
@@ -914,7 +1024,8 @@ function TeacherPermissions() {
 
 export function SettingsView() {
   const { state } = useDemo();
-  const [cat, setCat] = useState<Category>("general");
+  const [cat, setCat] = useState<Category>(() => takeSection<Category>("preferences", "school"));
+  const current = SECTIONS.find((x) => x.value === cat) ?? SECTIONS[0];
   if (state.role !== "admin") {
     return (
       <>
@@ -934,37 +1045,65 @@ export function SettingsView() {
   }
   return (
     <>
-      <PageHeader title="Settings" description="School configuration. Every change applies to all roles at once and is recorded in the audit log." />
-      <Tabs<Category>
-        label="Settings categories"
-        value={cat}
-        onChange={setCat}
-        tabs={[
-          { value: "general", label: "General", icon: Building },
-          { value: "rules", label: "Pass rules", icon: SlidersHorizontal },
-          { value: "facilities", label: "Facilities", icon: Cctv },
-          { value: "permissions", label: "Permissions", icon: Users },
-          { value: "privacy", label: "Privacy", icon: Lock },
-          { value: "demo", label: "Demo controls", icon: FlaskConical },
-        ]}
-      />
-      {cat === "general" && (
-        <div className="space-y-6">
-          <SchoolInfo />
-          <BellSchedules />
-          <WeekdayAssignment />
-        </div>
-      )}
-      {cat === "rules" && <RulesCategory />}
-      {cat === "facilities" && <FacilitiesCategory />}
-      {cat === "permissions" && <PermissionsCategory />}
-      {cat === "privacy" && <PrivacyCategory />}
-      {cat === "demo" && (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <DemoControls />
-          <ProfileCard />
-        </div>
-      )}
+      <PageHeader title="School settings" description="Everything about how your school runs RealPass. Changes apply to every role at once and are saved in the change history." />
+      <div className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-20 lg:self-start">
+          {(["everyday", "advanced"] as const).map((group) => (
+            <div key={group} className="mb-3">
+              <div className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{group === "everyday" ? "Everyday" : "Advanced"}</div>
+              <ul className="flex gap-2 overflow-x-auto pb-1 scroll-thin lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+                {SECTIONS.filter((x) => x.group === group).map((x) => {
+                  const active = cat === x.value;
+                  return (
+                    <li key={x.value} className="shrink-0">
+                      <button
+                        type="button"
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => setCat(x.value)}
+                        className={cx(
+                          "flex min-h-11 w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
+                          active ? "border-brand-600 bg-brand-50 text-ink" : "border-line bg-surface text-ink-2 hover:border-line-strong hover:text-ink",
+                        )}
+                      >
+                        <x.icon className={cx("mt-0.5 size-4 shrink-0", active ? "text-brand-700" : "text-ink-3")} aria-hidden />
+                        <span>
+                          <span className="block whitespace-nowrap text-sm font-semibold">{x.label}</span>
+                          <span className="hidden text-xs text-ink-3 lg:block">{x.description}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+        <section aria-label={current.label} className="min-w-0">
+          <h2 className="sr-only">{current.label}</h2>
+          {cat === "school" && <SchoolInfo />}
+          {cat === "schedules" && (
+            <div className="space-y-6">
+              <BellSchedules />
+              <WeekdayAssignment />
+            </div>
+          )}
+          {cat === "rules" && <RulesCategory />}
+          {cat === "bathrooms" && (
+            <div className="space-y-6">
+              <AutoApprovalCard />
+              <FacilitiesCategory />
+            </div>
+          )}
+          {cat === "permissions" && <PermissionsCategory />}
+          {cat === "privacy" && <PrivacyCategory />}
+          {cat === "demo" && (
+            <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+              <DemoControls />
+              <ProfileCard />
+            </div>
+          )}
+        </section>
+      </div>
     </>
   );
 }

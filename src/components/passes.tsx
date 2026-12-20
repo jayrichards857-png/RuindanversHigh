@@ -17,10 +17,11 @@ import {
   UserCheck,
   X,
   type LucideIcon,
+  Info,
 } from "lucide-react";
 import { useState } from "react";
 import { formatClock, formatMinutes, formatRelative, formatTimer } from "@/lib/format";
-import { displayStatus, elapsedMs, isOverdue, limitMs } from "@/lib/passes";
+import { displayStatus, elapsedMs, isOverdue, limitMs, passCode } from "@/lib/passes";
 import { STAGE_RANK, passLimitMin, stageFor } from "@/lib/policy";
 import { getDestination, getStudent, getTeacher } from "@/lib/school";
 import type { DestinationKind, Pass } from "@/lib/types";
@@ -134,7 +135,8 @@ export function DigitalPass({ pass }: { pass: Pass }) {
           </div>
           <div className="tabular mt-2 flex justify-between text-xs text-white/75">
             <span>
-              {pass.urgent ? "Started immediately (urgent access)" : `Approved by ${pass.decidedByName ?? teacher.displayName}`} at {formatClock(pass.startedAt!)}
+              {pass.urgent ? "Started immediately (urgent access)" : pass.decidedBy === "policy" ? "Approved automatically" : `Approved by ${pass.decidedByName ?? teacher.displayName}`} at{" "}
+              {formatClock(pass.startedAt!)}
             </span>
             <span>
               {over ? `${formatTimer(-remaining)} over the ${lim / 60_000}-minute limit` : `${formatTimer(remaining)} left of ${lim / 60_000} min`}
@@ -152,7 +154,9 @@ export function DigitalPass({ pass }: { pass: Pass }) {
 
       <div className="flex flex-wrap items-center justify-between gap-4 bg-navy-900 px-6 py-4 sm:px-7">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-navy-200">
-          <span>Pass {pass.id}</span>
+          <span>
+            Pass code <span className="font-mono text-sm font-bold tracking-widest text-white">{passCode(pass)}</span>
+          </span>
           <span>Reason: {pass.reason}</span>
           <span className="tabular">Now {formatClock(now, true)}</span>
           {facility && (
@@ -207,6 +211,15 @@ export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; on
         </Button>
       </div>
 
+      {pass.autoNote && (
+        <p className="mt-4 flex items-start gap-2 rounded-xl bg-canvas px-3.5 py-2.5 text-sm text-ink-2">
+          <Info className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
+          <span>
+            <span className="font-semibold text-ink">Why it went to your teacher: </span>
+            {pass.autoNote}
+          </span>
+        </p>
+      )}
       {question && (
         <div className="mt-5 rounded-2xl border border-brand-200 bg-brand-50/60 p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-ink">

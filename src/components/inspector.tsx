@@ -145,7 +145,7 @@ function StudentPanel({ id }: { id: string }) {
         </Section>
       )}
 
-      <Section title="Which rule controls?">
+      <Section title="Which rule applies?">
         <div className="mb-3 flex items-center gap-2">
           <span className="text-[13px] text-ink-3">For a pass to</span>
           <Select value={destId} onChange={(e) => setDestId(e.target.value)} className="h-9 w-auto" aria-label="Destination for policy check">
@@ -176,7 +176,7 @@ function StudentPanel({ id }: { id: string }) {
       </Section>
 
       <Section
-        title="Individual exceptions"
+        title="Student exceptions"
         action={
           caps.manageExceptions && (
             <Button size="sm" variant="secondary" icon={Plus} onClick={() => setAdding(true)}>
@@ -309,7 +309,7 @@ function PassPanel({ id }: { id: string }) {
   if (p.escalation?.approachingAt) events.push({ at: p.escalation.approachingAt, label: "Approaching time limit", detail: "Reminder sent to the teacher" });
   if (p.escalation?.overdueAt) events.push({ at: p.escalation.overdueAt, label: "Overdue", detail: "Teacher notified" });
   if (p.escalation?.unresolvedAt) events.push({ at: p.escalation.unresolvedAt, label: "Unresolved", detail: "Escalated to administrators" });
-  if (p.escalation?.hold) events.push({ at: p.escalation.hold.at, label: `Escalation paused by ${p.escalation.hold.by}`, detail: p.escalation.hold.reason });
+  if (p.escalation?.hold) events.push({ at: p.escalation.hold.at, label: `Follow-up alerts paused by ${p.escalation.hold.by}`, detail: p.escalation.hold.reason });
   if (p.endedAt) events.push({ at: p.endedAt, label: p.endedBy === "student" ? "Student reported they are back" : `Ended by ${p.endedBy === "admin" ? "an administrator" : "staff"}` });
   if (p.confirmedAt && p.endedBy === "student") events.push({ at: p.confirmedAt, label: `Return confirmed${p.confirmedBy ? ` by ${p.confirmedBy}` : ""}` });
   events.sort((a, b) => a.at - b.at);
@@ -346,7 +346,7 @@ function PassPanel({ id }: { id: string }) {
           <Row label="Time limit">{p.startedAt ? `${limit} min` : "—"}</Row>
           <Row label="Pass duration">{p.startedAt ? formatMinutes(elapsedMs(p, now) / 60_000) : "—"}</Row>
           {p.startedAt && p.status === "active" && (
-            <Row label="Escalation thresholds">
+            <Row label="Follow-up alert timing">
               {t.reminder} / {t.overdue} / {t.unresolved} min
             </Row>
           )}

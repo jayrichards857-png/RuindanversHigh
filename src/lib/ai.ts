@@ -96,7 +96,7 @@ export function aiStep(s: DemoState, now: number, rnd: () => number): Action[] {
           scope: "admin",
           source: "anonymous-sensors",
           sensorId: zone.id,
-          title: "Possible skipping pattern",
+          title: "Repeated unusual hallway traffic",
           detail: `Repeated unexplained hallway activity detected near the ${zone.area}.`,
           why: `Anonymous counts at the ${zone.name.toLowerCase()} (${zone.id}) have run above normal in the middle of ${block.label} on ${3 + Math.floor(rnd() * 2)} of the last 5 school days. This suggests the area could use a staff presence. It does not identify anyone or show that any particular student is involved.`,
         }
@@ -107,7 +107,7 @@ export function aiStep(s: DemoState, now: number, rnd: () => number): Action[] {
           scope: "admin",
           source: "anonymous-sensors",
           sensorId: zone.id,
-          title: "Possible unauthorized movement",
+          title: "Unusual hallway traffic",
           detail: `Unusual hallway traffic detected near the ${zone.area} during ${block.label}.`,
           why: `Anonymous counts at the ${zone.name.toLowerCase()} (${zone.id}) are about ${ratio}× what is typical this far into the period. Sensors count people passing; they don't identify anyone or link to passes.`,
         },

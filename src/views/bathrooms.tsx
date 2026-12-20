@@ -2,6 +2,7 @@
 
 import { ClipboardList, Cctv, EyeOff, Pause, Play, ShieldCheck, Users } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
+import { BathroomControls } from "@/components/bathroom-controls";
 import { CameraView, doorLabel } from "@/components/camera-view";
 import { PrivacySafeguards, SimulationBanner } from "@/components/facility";
 import { Field, Modal, Tip, TextInput, useToast } from "@/components/overlay";
@@ -15,10 +16,10 @@ import { useDemo, useFacilities, useFacilityControls, useNow, type FacilityView 
 const MIN = 60_000;
 
 export const CONFIDENCE_META: Record<ConfidenceLevel, { label: string; tone: Tone; help: string }> = {
-  high: { label: "High confidence", tone: "good", help: "Entries and exits reconcile cleanly." },
-  medium: { label: "Medium confidence", tone: "brand", help: "The counter had to reconcile at least one impossible count." },
-  low: { label: "Low confidence", tone: "warn", help: "Several impossible counts were reconciled recently. A staff walkthrough count is recommended." },
-  insufficient: { label: "Insufficient data", tone: "muted", help: "No recent crossings were counted, or the simulated feed is paused." },
+  high: { label: "High accuracy", tone: "good", help: "Entries and exits add up cleanly." },
+  medium: { label: "Medium accuracy", tone: "brand", help: "The counter had to fix at least one impossible count (for example, more exits than entries)." },
+  low: { label: "Low accuracy", tone: "warn", help: "Several impossible counts were fixed recently. A staff walkthrough count is recommended." },
+  insufficient: { label: "Not enough data", tone: "muted", help: "No recent crossings were counted, or the simulated feed is paused." },
 };
 
 export function ConfidenceBadge({ facility }: { facility: FacilityView }) {
@@ -37,6 +38,7 @@ export function BathroomIntelligenceView() {
   const toast = useToast();
   const running = state.settings.cameraFeedRunning && !state.settings.simulationPaused;
   const [correcting, setCorrecting] = useState<FacilityId | null>(null);
+  const [managing, setManaging] = useState<FacilityId | null>(null);
   const toggleFeed = () => {
     const on = state.settings.cameraFeedRunning;
     actions.updateSettings({ cameraFeedRunning: !on }, { action: "settings.changed", target: "Simulated camera feed", prev: on ? "Running" : "Paused", next: on ? "Paused" : "Running" });
@@ -56,7 +58,7 @@ export function BathroomIntelligenceView() {
       />
       <SimulationBanner />
 
-      <BathroomTable onCorrect={setCorrecting} />
+      <BathroomTable onCorrect={setCorrecting} onManage={setManaging} />
 
       <section className="mt-8" aria-labelledby="cameras-h">
         <h2 id="cameras-h" className="font-display text-lg font-semibold text-ink">
@@ -99,6 +101,16 @@ export function BathroomIntelligenceView() {
         </Card>
       </div>
       {correcting && <CorrectionDialog id={correcting} onClose={() => setCorrecting(null)} />}
+      {managing && (
+        <BathroomControls
+          id={managing}
+          onClose={() => setManaging(null)}
+          onCorrect={() => {
+            setCorrecting(managing);
+            setManaging(null);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -107,7 +119,13 @@ export function BathroomIntelligenceView() {
 /* Every bathroom, right now                                           */
 /* ------------------------------------------------------------------ */
 
-function BathroomTable({ onCorrect }: { onCorrect: (id: FacilityId) => void }) {
+function AutoLabel({ id }: { id: FacilityId }) {
+  const { state } = useDemo();
+  const on = state.settings.autoApproval.enabled && state.settings.policies[id].approval === "auto";
+  return <div className={cx("text-xs", on ? "text-ink-2" : "text-ink-3")}>{on ? "Auto-approves if room" : "Teacher approves"}</div>;
+}
+
+function BathroomTable({ onCorrect, onManage }: { onCorrect: (id: FacilityId) => void; onManage: (id: FacilityId) => void }) {
   const { state } = useDemo();
   const facilities = useFacilities();
   const now = useNow();
@@ -145,6 +163,7 @@ function BathroomTable({ onCorrect }: { onCorrect: (id: FacilityId) => void }) {
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-ink">{getDestination(m.id).name}</div>
                   <div className={cx("text-xs font-semibold", avail === "Open" ? "text-good-ink" : avail === "Not offered" ? "text-ink-3" : "text-crit-ink")}>{avail}</div>
+                  <AutoLabel id={m.id} />
                 </div>
                 <LevelBadge level={f.level} />
               </div>
@@ -166,18 +185,23 @@ function BathroomTable({ onCorrect }: { onCorrect: (id: FacilityId) => void }) {
                   <dd className="font-semibold text-ink">{thisPeriod}</dd>
                 </div>
               </dl>
-              <div className="mt-2 flex items-center justify-between gap-2">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <ConfidenceBadge facility={f} />
-                <Button size="sm" variant="ghost" onClick={() => onCorrect(m.id)}>
-                  Correct count
-                </Button>
+                <span className="flex flex-wrap gap-1">
+                  <Button size="sm" variant="ghost" onClick={() => onCorrect(m.id)}>
+                    Correct occupancy
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => onManage(m.id)} aria-label={`Manage ${getDestination(m.id).name}`}>
+                    Manage
+                  </Button>
+                </span>
               </div>
             </li>
           );
         })}
       </ul>
       <div className="relative hidden overflow-x-auto rounded-2xl border border-line bg-white md:block">
-        <table className="w-full min-w-[860px] border-collapse text-sm">
+        <table className="w-full min-w-[980px] border-collapse text-sm">
           <thead className="bg-canvas text-left text-xs text-ink-2">
             <tr>
               <th scope="col" className="px-4 py-3 font-semibold">Bathroom</th>
@@ -212,6 +236,7 @@ function BathroomTable({ onCorrect }: { onCorrect: (id: FacilityId) => void }) {
                       <td className="px-4 py-3">
                         <span className={cx("text-[13px] font-semibold", avail === "Open" ? "text-good-ink" : avail === "Not offered" ? "text-ink-3" : "text-crit-ink")}>{avail}</span>
                         {pol.statusReason && pol.status !== "available" && <div className="text-xs text-ink-3">{pol.statusReason}</div>}
+                        <AutoLabel id={m.id} />
                       </td>
                       <td className="tabular px-4 py-3 text-right text-ink">
                         {active} <span className="text-ink-3">of {pol.maxConcurrent}</span>
@@ -227,9 +252,14 @@ function BathroomTable({ onCorrect }: { onCorrect: (id: FacilityId) => void }) {
                       </td>
                       <td className="tabular px-4 py-3 text-right font-semibold text-ink">{thisPeriod}</td>
                       <td className="px-4 py-3 text-right">
-                        <Button size="sm" variant="ghost" onClick={() => onCorrect(m.id)}>
-                          Correct count
-                        </Button>
+                        <span className="inline-flex gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => onCorrect(m.id)}>
+                            Correct occupancy
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => onManage(m.id)} aria-label={`Manage ${getDestination(m.id).name}`}>
+                            Manage
+                          </Button>
+                        </span>
                       </td>
                     </tr>
                   );
@@ -298,9 +328,9 @@ function CameraPanel({ cameraId, floor, location, running }: { cameraId: string;
           </tbody>
         </table>
         <p className="mt-2 text-xs text-ink-3">
-          Sensor confidence:{" "}
+          Sensor accuracy:{" "}
           {ids
-            .map((id) => `${doorLabel(id)} ${CONFIDENCE_META[facilities[id].confidence.level].label.replace(" confidence", "").toLowerCase()}`)
+            .map((id) => `${doorLabel(id)} ${CONFIDENCE_META[facilities[id].confidence.level].label.replace(" accuracy", "").toLowerCase()}`)
             .join(" · ")}
         </p>
       </div>
@@ -389,11 +419,11 @@ function CorrectionDialog({ id, onClose }: { id: FacilityId; onClose: () => void
   const submit = () => {
     if (!valid || !reason.trim()) return;
     controls.correct(id, value, reason.trim());
-    toast(`${m.name} estimate set to ${value}. Logged in the audit log.`, "good");
+    toast(`${m.name} estimate set to ${value}. Saved in the change history.`, "good");
     onClose();
   };
   return (
-    <Modal title={`Correct ${m.name} count`} description="Replace the current estimate with a number a staff member observed. This is a simulation: the walkthrough button reads the simulator's true count." onClose={onClose}>
+    <Modal title={`Correct occupancy: ${m.name}`} description="Replace the current estimate with a number a staff member observed. This is a simulation: the walkthrough button reads the simulator's true count." onClose={onClose}>
       <div className="grid grid-cols-2 gap-3 rounded-xl bg-canvas p-3 text-sm">
         <div>
           <div className="text-xs text-ink-3">Current estimate</div>
@@ -403,7 +433,7 @@ function CorrectionDialog({ id, onClose }: { id: FacilityId; onClose: () => void
           </div>
         </div>
         <div>
-          <div className="text-xs text-ink-3">Confidence</div>
+          <div className="text-xs text-ink-3">Sensor accuracy</div>
           <div className="mt-1">
             <ConfidenceBadge facility={f} />
           </div>

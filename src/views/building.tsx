@@ -37,7 +37,7 @@ export function BuildingView() {
   const [statusFor, setStatusFor] = useState<string | null>(null);
   return (
     <>
-      <PageHeader title="Building" description="Floors, destinations and classrooms. Edit limits, approval rules and availability; every change applies to all roles at once and is recorded in the audit log." />
+      <PageHeader title="Building" description="Floors, destinations and classrooms. Edit limits, approval rules and availability; every change applies to all roles at once and is recorded in the change history." />
       <Tabs<Tab>
         label="Building sections"
         value={tab}
@@ -282,7 +282,7 @@ export function EditDestination({ id, onClose }: { id: string; onClose: () => vo
             <option value="no">No — temporarily disabled</option>
           </Select>
         </Field>
-        <Field label="Reason for the change" className="sm:col-span-2" hint="Optional. Saved to the audit log.">
+        <Field label="Reason for the change" className="sm:col-span-2" hint="Optional. Saved to the change history.">
           <TextInput value={reason} onChange={(e) => setReason(e.target.value.slice(0, 120))} placeholder="e.g. Library staffing reduced this week" />
         </Field>
       </div>

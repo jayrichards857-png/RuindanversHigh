@@ -134,6 +134,15 @@ export function PassTile({ pass, showTeacher }: { pass: Pass; showTeacher?: bool
 }
 
 /** A request waiting for a decision, or a return waiting for confirmation. */
+/** Short teacher-facing label for why an automatic approval did not happen. */
+export function autoNoteShort(note: string) {
+  if (/full right now/.test(note)) return "Bathroom full: your decision";
+  if (/accuracy|sensor data|No occupancy reading/.test(note)) return "Sensor unsure: your decision";
+  if (/turned off/.test(note)) return "Auto-approval off";
+  if (/limit/.test(note)) return "Pass limit reached";
+  return "Needs your decision";
+}
+
 export function RequestTile({ pass, showTeacher }: { pass: Pass; showTeacher?: boolean }) {
   const now = useNow();
   const inspector = useInspector();
@@ -159,6 +168,11 @@ export function RequestTile({ pass, showTeacher }: { pass: Pass; showTeacher?: b
             {pass.urgent && <span className="ml-1 rounded-full bg-crit-bg px-1.5 text-[11px] font-bold text-crit-ink">Urgent</span>}
           </span>
           <span className="block truncate text-xs text-ink-3">{returned ? "Confirm when you see them in class" : pass.reason}</span>
+          {!returned && pass.autoNote && (
+            <span className="mt-0.5 block truncate text-xs font-semibold text-warn-ink" title={pass.autoNote}>
+              {autoNoteShort(pass.autoNote)}
+            </span>
+          )}
           <span className="tabular block truncate text-xs text-ink-3">
             {returned ? "Self-reported return" : `Waiting ${formatTimer(waiting * 1000)}`}
             {showTeacher && ` · ${getTeacher(pass.teacherId).room}`}

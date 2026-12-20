@@ -80,6 +80,8 @@ export interface ResolvedPolicy {
   dailyLimit: number | null;
   routinePassesToday: number;
   destinationMax: number;
+  /** Active passes at this destination right now (pass records, not occupancy). */
+  activeAtDestination: number;
   period: { category: PeriodCategory; label: string; rule: PeriodRule };
   layers: PolicyLayer[];
   /** Highest-precedence layer that changes something. */
@@ -161,7 +163,7 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
 
   const individualLayer: PolicyLayer = {
     level: "individual",
-    title: "Individual exception",
+    title: "Student exception",
     detail: exc.length ? exc.map(exceptionSummary) : ["None on file"],
     applied: exc.length > 0,
   };
@@ -204,8 +206,8 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
 
   /* Approval blocks (an audited override can still approve) */
   const approvalBlocks: PolicyBlock[] = [];
+  const atDest = state.passes.filter((p) => p.status === "active" && p.destinationId === destinationId && p.id !== opts.excludePassId).length;
   if (!limitExempt) {
-    const atDest = state.passes.filter((p) => p.status === "active" && p.destinationId === destinationId && p.id !== opts.excludePassId).length;
     if (atDest >= dp.maxConcurrent) approvalBlocks.push({ code: "capacity", message: `${dest.name} is at its ${dp.maxConcurrent}-pass limit.` });
     const outOfClass = state.passes.filter((p) => p.status === "active" && p.teacherId === student.teacherId && p.id !== opts.excludePassId).length;
     if (outOfClass >= classLimit) approvalBlocks.push({ code: "class-limit", message: `Class limit reached (${outOfClass} of ${classLimit} out).` });
@@ -220,6 +222,7 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
     dailyLimit,
     routinePassesToday: used,
     destinationMax: dp.maxConcurrent,
+    activeAtDestination: atDest,
     period: { category, label: PERIOD_CATEGORY_LABEL[category], rule: pr },
     layers,
     controlling,
@@ -275,7 +278,7 @@ export const OPERATIONAL_LABEL: Record<OperationalStatus, string> = {
   overdue: "Overdue",
   unresolved: "Unresolved",
   "awaiting-confirmation": "Return awaiting confirmation",
-  "on-hold": "Escalation paused",
+  "on-hold": "Follow-up alerts paused",
 };
 
 export function operationalStatus(pass: Pass, now: number, settings: Settings): OperationalStatus | null {

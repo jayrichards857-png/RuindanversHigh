@@ -241,7 +241,7 @@ const GROUP_HELP: Record<OperationalStatus, string> = {
   overdue: "Past the time limit. A quick check-in is usually enough.",
   approaching: "Close to the time limit. No action needed yet.",
   "awaiting-confirmation": "The student reported they are back. Confirm when you see them.",
-  "on-hold": "Escalation paused by staff with a known reason.",
+  "on-hold": "Follow-up alerts paused by staff with a known reason.",
   active: "",
 };
 
@@ -530,7 +530,7 @@ export function MyClassView() {
                 <ul className="mt-3 space-y-1 text-[13px] text-ink-2">
                   <li>• Pending approvals transfer to the substitute</li>
                   <li>• Active passes keep running unchanged</li>
-                  <li>• The change is recorded in the audit log</li>
+                  <li>• The change is recorded in the change history</li>
                 </ul>
                 <Button
                   className="mt-4"

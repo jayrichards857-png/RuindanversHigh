@@ -18,7 +18,7 @@ export const AUDIT_LABEL: Record<AuditAction, string> = {
   "pass.extended": "Time extended",
   "pass.info-requested": "More information requested",
   "pass.return-confirmed": "Return confirmed",
-  "escalation.hold": "Escalation paused",
+  "escalation.hold": "Follow-up alerts paused",
   "policy.changed": "Policy changed",
   "destination.status": "Closure / availability",
   "destination.updated": "Destination settings",
@@ -88,7 +88,7 @@ export function AuditLogView() {
   return (
     <>
       <PageHeader
-        title="Audit Log"
+        title="Change history"
         description="Every approval, denial, override, manual pass end, policy change, closure, occupancy correction, coverage change and configuration change."
         actions={
           <>
@@ -108,7 +108,7 @@ export function AuditLogView() {
       <Card bodyClassName="pt-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <label className="relative lg:col-span-1">
-            <span className="sr-only">Search the audit log</span>
+            <span className="sr-only">Search the change history</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
             <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search records" className="pl-9" />
           </label>

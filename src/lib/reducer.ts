@@ -1,3 +1,4 @@
+import { bathroomDecision, type OccupancyReading } from "./auto-approval";
 import { STAGE_RANK, controllingLabel, isClosureBlock, passLimitMin, resolvePolicy, stageFor, thresholds, type PolicyBlock } from "./policy";
 import { PERSONA, getDestination, getFacility, getStudent, getTeacher, studentName } from "./school";
 import type {
@@ -44,6 +45,8 @@ export type Action =
       autoDecideAt?: number;
       plannedMinutes?: number;
       simOutcome?: Pass["simOutcome"];
+      /** Anonymous occupancy reading for the destination at request time (bathrooms only). */
+      occupancy?: OccupancyReading;
     }
   | { type: "DECIDE"; now: number; passId: string; approve: boolean; by: DecisionSource; actor: Actor; reason?: string; override?: boolean }
   | { type: "CANCEL"; now: number; passId: string }
@@ -173,7 +176,7 @@ function decide(state: DemoState, pass: Pass, approve: boolean, by: DecisionSour
       studentId: pass.studentId,
       destinationId: pass.destinationId,
       next: `Active · ${policy.timeLimitMin}-minute limit`,
-      reason: override ? `Approved over limit: ${policy.approvalBlocks.map((b) => b.message).join(" ")}${reason ? ` — ${reason}` : ""}` : undefined,
+      reason: override ? (policy.approvalBlocks.length ? `Approved over limit: ${policy.approvalBlocks.map((b) => b.message).join(" ")}${reason ? ` — ${reason}` : ""}` : reason) : undefined,
     });
   } else {
     next = updatePass(next, pass.id, (p) => ({
@@ -271,10 +274,23 @@ export function reducer(state: DemoState, action: Action): DemoState {
         return next;
       }
       if (policy.accommodation) {
-        const acc = startNow("Accommodation policy", { accommodation: true, policySource: "Individual exception: Approved accommodation" });
+        const acc = startNow("Accommodation policy", { accommodation: true, policySource: "Student exception: Approved accommodation" });
         next = { ...state, seq: state.seq + 1, passes: [...state.passes, acc] };
         next = log(next, { at: now, kind: "approved", passId: pass.id, text: `${who(pass)}'s pass to ${where(pass)} started under an approved accommodation` });
         return next;
+      }
+      // Bathrooms: occupancy-based automatic approval with a safe fallback.
+      const bathroom = bathroomDecision(state.settings, policy, action.destinationId, action.occupancy);
+      if (bathroom) {
+        if (bathroom.kind === "wait") return state;
+        if (bathroom.kind === "approve") {
+          const auto = startNow("Automatic approval", { policySource: controllingLabel(policy), autoNote: bathroom.note });
+          next = { ...state, seq: state.seq + 1, passes: [...state.passes, auto] };
+          return log(next, { at: now, kind: "approved", passId: pass.id, text: `${who(pass)}'s pass to ${where(pass)} was approved automatically (${bathroom.note.replace(/^Approved automatically: /, "")})` });
+        }
+        const routed: Pass = { ...pass, autoNote: bathroom.note };
+        next = { ...state, seq: state.seq + 1, passes: [...state.passes, routed] };
+        return log(next, { at: now, kind: "requested", passId: pass.id, text: `${who(pass)} requested a pass to ${where(pass)} — sent to a teacher: ${bathroom.note}` });
       }
       if (policy.approval === "auto" && policy.approvalBlocks.length === 0) {
         const auto = startNow("Automatic approval (policy)", { policySource: controllingLabel(policy) });

@@ -47,7 +47,7 @@ function alertCategory(a: OpsAlert): NotifCategory {
   if (a.type === "pass-overdue" || a.type === "pass-unresolved") return "time";
   if (a.type === "return-unconfirmed") return "returns";
   if (a.type === "closure" || a.type === "capacity" || a.type === "bathroom-activity") return "availability";
-  if (a.type === "hallway-activity" || a.type === "movement-pattern" || a.type === "pass-demand") return "activity";
+  if (a.type === "hallway-activity" || a.type === "movement-pattern" || a.type === "pass-demand" || a.type === "pass-discrepancy") return "activity";
   return "system";
 }
 

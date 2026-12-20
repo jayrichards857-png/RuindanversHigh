@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowRight, CircleCheck, Hourglass, Search, Timer, Toilet, Users } from "lucide-react";
+import { ArrowRight, CircleCheck, Hourglass, KeyRound, Search, Timer, Toilet, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { AttentionCard, needsAttention } from "@/components/attention";
 import { EmptyBoard, Greeting, KindFilter, PassTile, RequestTile, TileGrid } from "@/components/board";
 import { useInspector } from "@/components/inspector";
 import { OpsStatusBadge, PassActions } from "@/components/pass-actions";
-import { Avatar, Card, EmptyState, FloorDot, PageHeader, PassStatusBadge, Segmented, cx } from "@/components/ui";
+import { PassCheckDialog } from "@/components/pass-check";
+import { Avatar, Button, Card, EmptyState, FloorDot, PageHeader, PassStatusBadge, Segmented, cx } from "@/components/ui";
 import { formatClock, formatMinutes, formatTimer, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs, isUnverified } from "@/lib/passes";
 import { operationalStatus, passLimitMin } from "@/lib/policy";
@@ -114,6 +115,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
 type Filter = "active" | "pending" | "overdue" | "unverified" | "completed";
 
 export function AdminPassesView() {
+  const [checking, setChecking] = useState(false);
   const { state } = useDemo();
   const now = useNow();
   const inspector = useInspector();
@@ -145,7 +147,16 @@ export function AdminPassesView() {
 
   return (
     <>
-      <PageHeader title="Passes" description="Everyone out of class right now. Tap a student to see who approved the pass, where they went, when it started and how long it should last." />
+      <PageHeader
+        title="Passes"
+        description="Everyone out of class right now. Tap a student to see who approved the pass, where they went, when it started and how long it should last."
+        actions={
+          <Button variant="secondary" icon={KeyRound} onClick={() => setChecking(true)}>
+            Check a pass code
+          </Button>
+        }
+      />
+      {checking && <PassCheckDialog onClose={() => setChecking(false)} />}
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <div className="overflow-x-auto">

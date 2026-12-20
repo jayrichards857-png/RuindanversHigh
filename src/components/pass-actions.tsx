@@ -19,7 +19,7 @@ import {
 import { formatClock, formatRelative, formatTimer, isSameDay } from "@/lib/format";
 import { OPERATIONAL_LABEL, isClosureBlock, operationalStatus, passLimitMin, resolvePolicy, type OperationalStatus } from "@/lib/policy";
 import { DENIAL_REASONS, getDestination, getStudent } from "@/lib/school";
-import type { Pass } from "@/lib/types";
+import type { FacilityId, Pass } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { useInspector } from "./inspector";
@@ -65,12 +65,18 @@ export function PassActions({ pass, size = "sm", showDetails }: { pass: Pass; si
   const student = getStudent(pass.studentId);
   const name = `${student.firstName} ${student.lastName}`;
   const dest = getDestination(pass.destinationId);
+  const facilities = useFacilities();
   const buttons: React.ReactNode[] = [];
 
   if (pass.status === "pending" && caps.role !== "student") {
     const policy = resolvePolicy(state, pass.studentId, pass.destinationId, now, { excludePassId: pass.id });
     const closed = policy.requestBlocks.find(isClosureBlock);
-    const blocks = policy.approvalBlocks;
+    // A full bathroom (trusted anonymous reading) counts as a limit a teacher can only pass with an override.
+    const reading = dest.kind === "bathroom" ? facilities[dest.id as FacilityId] : undefined;
+    const full = reading && reading.confidence.level !== "insufficient" && reading.confidence.level !== "low" && reading.occupancy >= reading.capacity;
+    const fullBlock = full ? { code: "full", message: `${dest.name} is full right now (about ${reading.occupancy} of ${reading.capacity} inside).` } : null;
+    const blocks = fullBlock ? [...policy.approvalBlocks, fullBlock] : policy.approvalBlocks;
+    const fullNotAllowed = !!fullBlock && !state.settings.autoApproval.staffCanApproveFull;
     const awaitingAnswer = !!pass.info && !pass.info.answer;
     buttons.push(
       <Button
@@ -121,9 +127,9 @@ export function PassActions({ pass, size = "sm", showDetails }: { pass: Pass; si
         </Button>,
       );
     }
-    if (closed) {
+    if (closed || fullNotAllowed) {
       buttons.push(
-        <Tip key="approve" label={closed.message}>
+        <Tip key="approve" label={closed ? closed.message : `${fullBlock!.message} Your school does not allow approving a full bathroom.`}>
           <Button size={size} variant="success" icon={Check} disabled>
             Approve
           </Button>
@@ -148,7 +154,7 @@ export function PassActions({ pass, size = "sm", showDetails }: { pass: Pass; si
                       <li key={b.code}>{b.message}</li>
                     ))}
                   </ul>
-                  <p className="mt-2">Approving records a staff override in the audit log.</p>
+                  <p className="mt-2">Approving records a staff override in the change history.</p>
                 </>
               ),
               confirmLabel: "Approve with override",
@@ -156,7 +162,7 @@ export function PassActions({ pass, size = "sm", showDetails }: { pass: Pass; si
               reason: { label: "Why is this needed?", suggestions: ["Student appears unwell", "Time-sensitive need", "Other students returning now"], required: true },
             });
             if (r.ok) {
-              actions.approve(pass.id, { override: true, reason: r.reason });
+              actions.approve(pass.id, { override: true, reason: fullBlock && !policy.approvalBlocks.length ? `${fullBlock.message} Approved anyway: ${r.reason}` : r.reason });
               toast(`Approved ${name} with an override`);
             }
           }}
@@ -218,18 +224,18 @@ export function PassActions({ pass, size = "sm", showDetails }: { pass: Pass; si
           icon={PauseCircle}
           onClick={async () => {
             const r = await confirm({
-              title: "Pause escalation for this pass?",
+              title: "Pause follow-up alerts for this pass?",
               body: "Use this when you already know where the student is (for example, staff confirmed they are with the nurse). Further reminders stop for this pass.",
-              confirmLabel: "Pause escalation",
+              confirmLabel: "Pause follow-up alerts",
               reason: { label: "What do you know?", suggestions: ["Confirmed with the nurse", "With a counselor", "Staff member is with the student"], required: true },
             });
             if (r.ok) {
               actions.holdEscalation(pass.id, r.reason);
-              toast("Escalation paused and recorded");
+              toast("Follow-up alerts paused and recorded");
             }
           }}
         >
-          Pause escalation
+          Pause follow-up alerts
         </Button>,
       );
     }

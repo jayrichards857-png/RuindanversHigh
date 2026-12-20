@@ -16,7 +16,7 @@ import {
 } from "./school";
 import type { ActivityEvent, Announcement, AuditEntry, ChatMessage, DemoState, OpsAlert, Pass, Settings, StudentException } from "./types";
 
-export const STATE_VERSION = 5;
+export const STATE_VERSION = 7;
 
 const MIN = 60_000;
 
@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cameraFeedRunning: true,
   simulationPaused: false,
   aiAlerts: true,
+  autoApproval: { enabled: true, whenFull: "teacher", whenSensorUnreliable: "teacher", minAccuracy: "medium", staffCanApproveFull: true },
   classPassLimit: 3,
   classLimits: {},
   maxSchoolwidePasses: 30,
@@ -394,7 +395,7 @@ export function createInitialState(realNow = Date.now()): DemoState {
       scope: "admin",
       source: "anonymous-sensors",
       sensorId: "SEN-E1",
-      title: "Possible unauthorized movement",
+      title: "Unusual hallway traffic",
       detail: "Unusual hallway traffic detected near the east stairwell during Period 3.",
       why: "Anonymous counts at the east stairwell are about 3× what is typical for mid-period. Sensors count people passing; they do not identify anyone or link to passes.",
       createdAt: aiAt,

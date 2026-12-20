@@ -27,6 +27,7 @@ import { EXCEPTION_META, activeExceptions, exceptionSummary, isClosureBlock, res
 import { PERIOD_CATEGORY_LABEL, activeSchedule, blockAt, formatMinuteOfDay } from "@/lib/schedule";
 import { DESTINATIONS, FACILITIES, GENDER_LABEL, PERSONA, REASONS, getDestination, getFacility, getStudent, getTeacher } from "@/lib/school";
 import type { Destination, PeriodCategory, View } from "@/lib/types";
+import { bathroomDecision, type AutoDecision } from "@/lib/auto-approval";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { clearPrefillDestination, peekPrefillDestination, setPrefillDestination } from "@/state/prefill";
@@ -172,6 +173,21 @@ export function StudentDashboard({ onNavigate }: Nav) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Explains, before sending, whether a bathroom request will be approved automatically. */
+function AutoApprovalNotice({ decision, approver }: { decision: AutoDecision; approver: string }) {
+  const tone = decision.kind === "approve" ? "border-good/40 bg-good-bg/60" : decision.kind === "wait" ? "border-crit/30 bg-crit-bg/50" : "border-warn/50 bg-warn-bg/60";
+  const title = decision.kind === "approve" ? "Approved automatically when you send it" : decision.kind === "wait" ? "This bathroom is full right now" : `Goes to ${approver} to decide`;
+  return (
+    <div role="status" className={cx("mt-4 flex items-start gap-3 rounded-xl border p-3.5 text-sm", tone)}>
+      {decision.kind === "approve" ? <CircleCheck className="mt-0.5 size-5 shrink-0 text-good-ink" aria-hidden /> : <Info className="mt-0.5 size-5 shrink-0 text-warn-ink" aria-hidden />}
+      <div>
+        <p className="font-semibold text-ink">{title}</p>
+        <p className="text-ink-2">{decision.kind === "approve" ? decision.note.replace(/^Approved automatically: a/, "A") : decision.note}</p>
+      </div>
+    </div>
   );
 }
 
@@ -327,9 +343,15 @@ export function RequestPassView({ onNavigate }: Nav) {
   const suggestAlt = caps.seeOccupancy && facility && quietest && facility.level !== "normal" && quietest.id !== facility.id && quietest.level === "normal";
   const reasons = dest ? (urgent ? URGENT_REASONS : REASONS[dest.kind]) : [];
   const blockedForRoutine = !urgent && routineBlocks.length > 0;
-  const canSend = !!dest && !!reason && !closure && !blockedForRoutine;
+  // Bathrooms: preview the occupancy-based automatic approval before sending.
+  const autoDecision =
+    dest && policy && !urgent && !policy.accommodation && !closure && !blockedForRoutine
+      ? bathroomDecision(state.settings, policy, dest.id, facility ? { inside: facility.occupancy, capacity: facility.capacity, accuracy: facility.confidence.level } : undefined)
+      : null;
+  const mustWait = autoDecision?.kind === "wait";
+  const canSend = !!dest && !!reason && !closure && !blockedForRoutine && !mustWait;
   const secs = state.settings.autoDecideSeconds;
-  const instant = urgent || policy?.accommodation || (policy?.approval === "auto" && policy.approvalBlocks.length === 0);
+  const instant = urgent || policy?.accommodation || (autoDecision ? autoDecision.kind === "approve" : policy?.approval === "auto" && policy.approvalBlocks.length === 0);
 
   const submit = () => {
     if (!dest || !reason || !canSend) return;
@@ -411,6 +433,7 @@ export function RequestPassView({ onNavigate }: Nav) {
                 <p className="mt-1 text-ink-2">{urgent ? "Urgent access is not affected by this rule." : "If you feel unwell or it's an emergency, turn on urgent access above."}</p>
               </div>
             )}
+            {autoDecision && <AutoApprovalNotice decision={autoDecision} approver={approver} />}
             {suggestAlt && dest && !closure && (
               <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-warn/50 bg-warn-bg/60 p-3.5 text-sm">
                 <Info className="size-5 shrink-0 text-warn-ink" aria-hidden />
@@ -500,7 +523,13 @@ export function RequestPassView({ onNavigate }: Nav) {
               </Button>
               {!canSend && (
                 <p className="mt-2 text-center text-xs text-ink-3">
-                  {closure ? "This destination is closed." : blockedForRoutine ? "Routine requests are paused right now." : "Choose a destination and a reason to continue."}
+                  {closure
+                    ? "This destination is closed."
+                    : blockedForRoutine
+                      ? `${routineBlocks[0].message} Turn on urgent access if you need to go now.`
+                      : mustWait
+                        ? "This bathroom is full right now. Pick another one or try again in a few minutes."
+                        : "Choose a destination and a reason to continue."}
                 </p>
               )}
             </Card>

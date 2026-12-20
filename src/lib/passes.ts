@@ -82,3 +82,15 @@ export function displayStatus(pass: Pass, now: number, settings: Settings): Pass
   if (isUnverified(pass)) return "unverified";
   return pass.status;
 }
+
+/**
+ * Short code shown on a live digital pass. Staff type it into "Check a pass" to
+ * confirm the pass is real and active, which catches screenshots of old passes.
+ * Derived from the pass id and start time, so it changes with every pass.
+ */
+export function passCode(pass: Pick<Pass, "id" | "startedAt" | "requestedAt">): string {
+  const seed = `${pass.id}:${pass.startedAt ?? pass.requestedAt}`;
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  return String((h >>> 0) % 9000 + 1000);
+}

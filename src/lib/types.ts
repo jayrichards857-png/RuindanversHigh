@@ -19,6 +19,7 @@ export type View =
   | "analytics"
   | "policies"
   | "audit-log"
+  | "advanced"
   // everyone
   | "preferences";
 
@@ -148,6 +149,8 @@ export interface Pass {
   autoAnswerAt?: number;
   /** Set once the overdue event has been logged to the activity feed. */
   overdueLogged?: boolean;
+  /** Why an automatic bathroom approval was made or why the request went to a teacher instead. */
+  autoNote?: string;
 }
 
 export type ActivityKind =
@@ -236,7 +239,8 @@ export type AlertType =
   | "bathroom-activity"
   | "hallway-activity"
   | "movement-pattern"
-  | "pass-demand";
+  | "pass-demand"
+  | "pass-discrepancy";
 
 /** Where an alert's information comes from. Anonymous sources never name a student. */
 export type AlertSource = "pass-records" | "anonymous-sensors" | "pass-requests" | "staff" | "system";
@@ -456,7 +460,22 @@ export interface PrivacySettings {
   studentOccupancyDetail: "level" | "percent";
 }
 
+/** Occupancy-based automatic approval for bathroom requests. */
+export interface AutoApprovalSettings {
+  /** Approve eligible bathroom requests automatically when the bathroom has room. */
+  enabled: boolean;
+  /** When the bathroom is at its occupancy limit: send the request to the teacher, or ask the student to wait. */
+  whenFull: "teacher" | "wait";
+  /** When occupancy data is missing or unreliable: send to the teacher, or decide from pass counts only. */
+  whenSensorUnreliable: "teacher" | "passes-only";
+  /** Lowest sensor accuracy trusted for an automatic approval. */
+  minAccuracy: "high" | "medium";
+  /** Staff may still approve a request to a full bathroom (recorded in the change history). */
+  staffCanApproveFull: boolean;
+}
+
 export interface Settings {
+  autoApproval: AutoApprovalSettings;
   /** Seconds before the simulated teacher answers a demo request. 0 = never. */
   autoDecideSeconds: number;
   /** Minutes a request may stay pending before it expires. */

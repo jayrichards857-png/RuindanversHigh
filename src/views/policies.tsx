@@ -13,6 +13,7 @@ import { PERIOD_CATEGORY_LABEL, activeSchedule, formatMinuteOfDay } from "@/lib/
 import { DESTINATIONS, STUDENTS, getDestination, getStudent, studentName } from "@/lib/school";
 import { currentProposal, simulate, type Proposal, type SimResult } from "@/lib/simulator";
 import type { GradeKey, GradeRule, PeriodCategory, PeriodRule, Settings } from "@/lib/types";
+import { takeSection } from "@/state/prefill";
 import { useDemo, useNow } from "@/state/demo";
 import { EditDestination } from "@/views/building";
 
@@ -21,13 +22,13 @@ type Tab = "school" | "periods" | "grades" | "individual" | "inheritance" | "sim
 export function PoliciesView() {
   const { state } = useDemo();
   const now = useNow();
-  const [tab, setTab] = useState<Tab>("school");
+  const [tab, setTab] = useState<Tab>(() => takeSection<Tab>("policies", "school"));
   const activeOverrides = state.exceptions.filter((e) => exceptionState(e, now) === "active").length;
   return (
     <>
       <PageHeader
         title="Policies"
-        description="School defaults, period and grade rules, and individual overrides. The most specific rule wins: school → period → grade → individual. Urgent access and approved accommodations are never blocked by ordinary limits."
+        description="The detailed rules behind every pass. Start with School-wide; most schools rarely need the rest. When rules overlap, the most specific one wins: school, then period, then grade, then a student exception. Urgent access and approved accommodations are never blocked by ordinary limits."
       />
       <Tabs<Tab>
         label="Policy sections"
@@ -37,9 +38,9 @@ export function PoliciesView() {
           { value: "school", label: "School-wide", icon: Scale },
           { value: "periods", label: "Periods" },
           { value: "grades", label: "Grades" },
-          { value: "individual", label: "Individual overrides", count: activeOverrides },
-          { value: "inheritance", label: "Inheritance", icon: GitBranch },
-          { value: "simulator", label: "Simulator", icon: FlaskConical },
+          { value: "individual", label: "Student exceptions", count: activeOverrides },
+          { value: "inheritance", label: "Which rule applies?", icon: GitBranch },
+          { value: "simulator", label: "Preview changes", icon: FlaskConical },
         ]}
       />
       {tab === "school" && <SchoolRules />}
@@ -82,7 +83,7 @@ function useAuditedSave() {
           <p className="mt-1">
             <span className="font-semibold text-ink">After:</span> {next}
           </p>
-          <p className="mt-2">Applies immediately to every role and is recorded in the audit log.</p>
+          <p className="mt-2">Applies immediately to every role and is recorded in the change history.</p>
         </>
       ),
       confirmLabel: "Publish change",
@@ -123,7 +124,7 @@ function SchoolRules() {
             <NumberStepper label="Default class limit" value={d.classLimit} min={1} max={6} suffix="at once" onChange={(v) => setD({ ...d, classLimit: v })} />
           </RuleRow>
         </div>
-        <h3 className="mb-1 mt-5 text-xs font-semibold uppercase tracking-wide text-ink-3">Escalation thresholds</h3>
+        <h3 className="mb-1 mt-5 text-xs font-semibold uppercase tracking-wide text-ink-3">Follow-up alert timing</h3>
         <div className="divide-y divide-line">
           <RuleRow label="Reminder" help="Minutes before the time limit.">
             <NumberStepper label="Reminder before limit" value={d.reminderBeforeMin} min={0} max={10} suffix="min" onChange={(v) => setD({ ...d, reminderBeforeMin: v })} />
@@ -131,7 +132,7 @@ function SchoolRules() {
           <RuleRow label="Overdue grace" help="Minutes after the limit before a pass counts as overdue.">
             <NumberStepper label="Overdue grace" value={d.overdueGraceMin} min={0} max={10} suffix="min" onChange={(v) => setD({ ...d, overdueGraceMin: v })} />
           </RuleRow>
-          <RuleRow label="Unresolved escalation" help="Minutes after the limit before administrators are alerted.">
+          <RuleRow label="Alert administrators after" help="Minutes after the limit before administrators are alerted.">
             <NumberStepper label="Unresolved after" value={d.unresolvedAfterMin} min={2} max={30} suffix="min" onChange={(v) => setD({ ...d, unresolvedAfterMin: v })} />
           </RuleRow>
           <RuleRow label="Return confirmation" help="Minutes a self-reported return may wait before it is flagged.">
@@ -364,7 +365,7 @@ function Overrides() {
 
   return (
     <Card
-      title="Individual overrides"
+      title="Student exceptions"
       subtitle={dueReview ? `${dueReview} due for review within 7 days` : "Effective, expiry and review dates with full history"}
       action={
         <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>
@@ -479,7 +480,7 @@ function Inheritance() {
   const policy = resolvePolicy(state, studentId, destId, now);
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <Card title="Which rule controls?" subtitle="School default → period → grade-level → individual. The most specific rule that changes something controls the pass.">
+      <Card title="Which rule applies?" subtitle="School default, then period, then grade, then a student exception. The most specific rule that changes something controls the pass.">
         <div className="mb-4 grid gap-3 sm:grid-cols-2">
           <Field label="Student">
             <Select value={studentId} onChange={(e) => setStudentId(e.target.value)}>
@@ -565,11 +566,11 @@ function Simulator() {
         </ul>
       ),
       confirmLabel: "Publish",
-      reason: { label: "Reason", required: true, suggestions: ["Reviewed in the policy simulator", "Pilot for two weeks"] },
+      reason: { label: "Reason", required: true, suggestions: ["Checked in Preview changes", "Pilot for two weeks"] },
     });
     if (!r.ok) return;
-    for (const [id] of bathPolicies) actions.updatePolicy(id, { maxConcurrent: p.bathMax, timeLimitMin: p.bathLimit, approval: p.bathApproval }, `${r.reason} (policy simulator)`);
-    if (p.classLimit !== current.classLimit) actions.updateSettings({ classPassLimit: p.classLimit }, { action: "policy.changed", target: "Default class limit", prev: `${current.classLimit} at once`, next: `${p.classLimit} at once`, reason: `${r.reason} (policy simulator)` });
+    for (const [id] of bathPolicies) actions.updatePolicy(id, { maxConcurrent: p.bathMax, timeLimitMin: p.bathLimit, approval: p.bathApproval }, `${r.reason} (Preview changes)`);
+    if (p.classLimit !== current.classLimit) actions.updateSettings({ classPassLimit: p.classLimit }, { action: "policy.changed", target: "Default class limit", prev: `${current.classLimit} at once`, next: `${p.classLimit} at once`, reason: `${r.reason} (Preview changes)` });
     toast("Policy published to every role");
   };
 

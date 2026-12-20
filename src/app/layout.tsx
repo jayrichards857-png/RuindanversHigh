@@ -4,9 +4,8 @@ import "@fontsource-variable/plus-jakarta-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "RealPass — Simple School Movement Management",
-  description:
-    "Interactive prototype of RealPass: digital hall passes, one-tap teacher approvals, teacher chat and simulated, privacy-first bathroom analytics. All data is simulated.",
+  title: "RealPass — School movement management",
+  description: "Digital hall passes with automatic bathroom approval, staff dashboards and privacy-conscious occupancy monitoring for schools.",
 };
 
 export const viewport: Viewport = {

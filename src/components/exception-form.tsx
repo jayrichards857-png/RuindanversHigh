@@ -64,7 +64,7 @@ export function ExceptionForm({ studentId, onClose }: { studentId?: string; onCl
   };
 
   return (
-    <Modal title={teacherMode ? "Temporary exception" : "New individual override"} description="Individual rules override grade and school defaults. Every change is recorded in the audit log." onClose={onClose}>
+    <Modal title={teacherMode ? "Temporary exception" : "New student exception"} description="Student exceptions change the rules for one student only. Every change is recorded in the change history." onClose={onClose}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Student">
           <Select value={sid} onChange={(e) => setSid(e.target.value)} disabled={!!studentId}>

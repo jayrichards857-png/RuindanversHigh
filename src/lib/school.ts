@@ -192,13 +192,13 @@ const policy = (timeLimitMin: number, maxConcurrent: number, approval: Destinati
 });
 
 export const DEFAULT_POLICIES: Record<string, DestinationPolicy> = {
-  "b1-boys": policy(8, 3),
-  "b1-girls": policy(8, 3),
-  "b2-boys": policy(8, 3),
-  "b2-girls": policy(8, 3),
-  "b3-boys": policy(8, 3),
-  "b3-girls": policy(8, 3),
-  "b3-neutral": policy(8, 1),
+  "b1-boys": policy(8, 3, "auto"),
+  "b1-girls": policy(8, 3, "auto"),
+  "b2-boys": policy(8, 3, "auto"),
+  "b2-girls": policy(8, 3, "auto"),
+  "b3-boys": policy(8, 3, "auto"),
+  "b3-girls": policy(8, 3, "auto"),
+  "b3-neutral": policy(8, 1, "auto"),
   nurse: policy(20, 6),
   office: policy(12, 5),
   library: policy(25, 10),
@@ -258,7 +258,7 @@ export const CAMERAS: { id: string; floor: FloorId; location: string }[] = [
 
 export const FACILITIES: FacilityMeta[] = [
   fac("b1-boys", 0.5, 1.0, 0.01),
-  fac("b1-girls", 0.55, 1.0, 0.012),
+  fac("b1-girls", 0.55, 1.8, 0.004),
   fac("b2-boys", 0.4, 1.1, 0.012),
   fac("b2-girls", 0.45, 2.1, 0.014),
   fac("b3-boys", 0.32, 0.95, 0.07),

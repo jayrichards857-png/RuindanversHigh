@@ -25,8 +25,9 @@ import { congestionLevel } from "@/lib/passes";
 import { resolvePolicy } from "@/lib/policy";
 import { mulberry32, pick, skewed } from "@/lib/random";
 import { reducer, type Action, type Actor } from "@/lib/reducer";
-import { demandFactor, lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
+import { demandFactor, firstBell, lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { aiStep } from "@/lib/ai";
+import type { OccupancyReading } from "@/lib/auto-approval";
 import { CHAT_SCRIPT, QUICK_REPLIES, staffRole } from "@/lib/chat-sim";
 import { FACILITIES, HALLWAY_SENSORS, PERSONA, REASONS, SCHOOL, STUDENTS, bathroomsFor, getDestination, getFacility, getTeacher, studentName, syncDirectory } from "@/lib/school";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
@@ -205,6 +206,8 @@ export function chatIdentity(state: DemoState): { name: string; role: string; ke
 export function DemoProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, loadOrCreate);
   const stateRef = useRef(state);
+  /** Latest anonymous occupancy readings, kept by the facility simulation for automatic approvals. */
+  const readingsRef = useRef<Partial<Record<FacilityId, OccupancyReading>>>({});
   const [now, setNow] = useState(() => Date.now() + state.clockOffset);
 
   // Keep the shared directory and bell schedule in step with settings (idempotent).
@@ -233,7 +236,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const s = stateRef.current;
       if (!s.settings.backgroundActivity || s.settings.simulationPaused) return;
       const t = Date.now() + s.clockOffset;
-      for (const a of backgroundStep(s, t)) dispatch(a);
+      for (const a of backgroundStep(s, t, readingsRef.current)) dispatch(a);
     }, 5000);
     return () => window.clearInterval(id);
   }, []);
@@ -301,6 +304,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           note,
           urgent,
           autoDecideAt: secs > 0 ? t + secs * 1000 : undefined,
+          occupancy: readingsRef.current[destinationId as FacilityId],
         });
       },
       approve: (passId, opts) =>
@@ -384,7 +388,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   return (
     <DemoContext.Provider value={value}>
       <ClockContext.Provider value={now}>
-        <FacilityProvider key={state.sessionId} dispatch={dispatch}>
+        <FacilityProvider key={state.sessionId} dispatch={dispatch} readingsRef={readingsRef}>
           {children}
         </FacilityProvider>
       </ClockContext.Provider>
@@ -396,7 +400,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 /* Background school activity                                          */
 /* ------------------------------------------------------------------ */
 
-function backgroundStep(s: DemoState, now: number): Action[] {
+function backgroundStep(s: DemoState, now: number, readings: Partial<Record<FacilityId, OccupancyReading>>): Action[] {
   const out: Action[] = [];
   const rnd = Math.random;
 
@@ -436,6 +440,7 @@ function backgroundStep(s: DemoState, now: number): Action[] {
           autoDecideAt: now + (12 + rnd() * 35) * 1000,
           plannedMinutes: planned,
           simOutcome: rnd() < 0.92 ? "approve" : "deny",
+          occupancy: readings[destId as FacilityId],
         });
         busy.add(student.id);
       }
@@ -458,6 +463,7 @@ function backgroundStep(s: DemoState, now: number): Action[] {
           destinationId: destId,
           reason: pick(rnd, REASONS[dest.kind]),
           plannedMinutes: Math.max(2, skewed(rnd, dest.kind === "bathroom" ? 5 : 12, 0.3)),
+          occupancy: readings[destId as FacilityId],
         });
       }
     }
@@ -484,7 +490,15 @@ interface SimState {
   correctionSeq: number;
 }
 
-function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatch: (a: Action) => void }) {
+function FacilityProvider({
+  children,
+  dispatch,
+  readingsRef,
+}: {
+  children: ReactNode;
+  dispatch: (a: Action) => void;
+  readingsRef: { current: Partial<Record<FacilityId, OccupancyReading>> };
+}) {
   const { state, actions } = useDemo();
   const now = useNow();
   const settingsRef = useRef(state.settings);
@@ -563,6 +577,12 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
     // `now` refreshes the 30-minute window every second
   }, [sim.facilities, state.settings, now]);
 
+  useEffect(() => {
+    const r: Partial<Record<FacilityId, OccupancyReading>> = {};
+    for (const meta of FACILITIES) r[meta.id] = { inside: views[meta.id].occupancy, capacity: views[meta.id].capacity, accuracy: views[meta.id].confidence.level };
+    readingsRef.current = r;
+  }, [views, readingsRef]);
+
   const controls = useMemo<FacilityControls>(
     () => ({
       walkthrough: (id) => Math.max(0, simRef.current.runtime[id].trueOccupancy),
@@ -586,6 +606,25 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
     [actions, dispatch],
   );
 
+  // Bathroom passes started in the last 30 minutes vs. today's usual 30-minute rate.
+  const passStarts = useMemo(() => {
+    const out: Partial<Record<FacilityId, { last30: number; usual30: number }>> = {};
+    const midnight = new Date(now).setHours(0, 0, 0, 0);
+    const dayStart = midnight + firstBell() * MIN;
+    const spans = Math.max(1, (now - dayStart) / (30 * MIN));
+    for (const meta of FACILITIES) {
+      let last30 = 0;
+      let today = 0;
+      for (const p of state.passes) {
+        if (p.destinationId !== meta.id || !p.startedAt || p.startedAt < dayStart || p.startedAt > now) continue;
+        today++;
+        if (p.startedAt >= now - 30 * MIN) last30++;
+      }
+      out[meta.id] = { last30, usual30: today / spans };
+    }
+    return out;
+  }, [state.passes, now]);
+
   // Monitoring alerts: congestion, unreliable estimates and a paused feed (transition-based).
   const lastSignal = useRef<Record<string, string>>({});
   const lastLogged = useRef<Partial<Record<FacilityId, number>>>({});
@@ -607,8 +646,14 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
     );
     for (const meta of FACILITIES) {
       const v = views[meta.id];
-      // Busy bathroom: congested now, or far more entries than usual for this time of day.
-      const hot = v.level === "congested" || (v.volumeRatio >= 1.6 && v.entriesLast30 >= 8);
+      const trusted = running && (v.confidence.level === "high" || v.confidence.level === "medium");
+      const trafficUp = v.volumeRatio >= 1.5 && v.entriesLast30 >= 8;
+      const passesLast30 = passStarts[meta.id]?.last30 ?? 0;
+      const passesUsual = passStarts[meta.id]?.usual30 ?? 0;
+      const explained = passesLast30 >= Math.max(2, passesUsual * 1.2) && passesLast30 >= v.entriesLast30 * 0.6;
+      // Busy bathroom: congested now, or extra traffic that bathroom passes explain.
+      // Extra traffic that passes don't explain gets its own reviewable alert below.
+      const hot = v.level === "congested" || (trafficUp && explained);
       const calm = v.level === "normal" && v.volumeRatio < 1.3;
       signal(`activity:${meta.id}`, hot ? "hot" : calm ? "calm" : "mid", () => {
         if (hot) {
@@ -637,6 +682,31 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
           dispatch({ type: "RESOLVE_ALERT", now, key: `congestion:${meta.id}`, note: "Activity back to normal" });
         }
       });
+      // Traffic without matching passes: entrance counts are well above normal but
+      // bathroom passes to this bathroom are not. Only from trusted counts, never
+      // linked to a student, and always a reviewable alert rather than an accusation.
+      const mismatch = trusted && trafficUp && !explained;
+      const settled = !running || v.volumeRatio < 1.25 || explained;
+      signal(`mismatch:${meta.id}`, mismatch ? "yes" : settled ? "no" : "mid", () =>
+        mismatch
+          ? dispatch({
+              type: "UPSERT_ALERT",
+              now,
+              spec: {
+                key: `discrepancy:${meta.id}`,
+                type: "pass-discrepancy",
+                severity: "info",
+                scope: "admin",
+                source: "anonymous-sensors",
+                facilityId: meta.id,
+                destinationId: meta.id,
+                title: "Traffic without matching passes",
+                detail: `${meta.name}: ${v.entriesLast30} entrance crossings in 30 minutes, but only ${passesLast30} bathroom ${passesLast30 === 1 ? "pass" : "passes"} started there.`,
+                why: `Anonymous entrance counts are about ${Math.round(v.volumeRatio * 10) / 10}× the usual for this time of day, while bathroom passes to this bathroom are not up the same way. Gaps like this have ordinary causes too: staff, visitors, or students from another bathroom. Nobody is identified and this is not evidence that any student is skipping. A staff member can look in on the hallway and ask students to show their pass code.`,
+              },
+            })
+          : settled && dispatch({ type: "RESOLVE_ALERT", now, key: `discrepancy:${meta.id}`, note: "Entrance traffic and passes line up again" }),
+      );
       if (running) {
         const unreliable = v.confidence.level === "low" || v.confidence.level === "insufficient";
         signal(`conf:${meta.id}`, unreliable ? "bad" : "ok", () =>
@@ -661,7 +731,7 @@ function FacilityProvider({ children, dispatch }: { children: ReactNode; dispatc
         );
       }
     }
-  }, [views, now, dispatch, state.settings.cameraFeedRunning]);
+  }, [views, now, dispatch, state.settings.cameraFeedRunning, passStarts]);
 
   return (
     <FacilityControlsContext.Provider value={controls}>

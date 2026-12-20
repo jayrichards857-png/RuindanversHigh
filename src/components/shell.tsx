@@ -24,6 +24,8 @@ import {
   Scale,
   Search,
   Settings as SettingsIcon,
+  SlidersHorizontal,
+  FlaskConical,
   ShieldCheck,
   TicketPlus,
   TriangleAlert,
@@ -39,6 +41,8 @@ import { formatClock } from "@/lib/format";
 import type { FacilityId, Role, View } from "@/lib/types";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { ROLE_VIEWS } from "@/state/router";
+import { siteHref } from "@/site/links";
+import { BrandMark } from "./brand";
 import { NotificationBell } from "./notifications";
 import { SearchPalette } from "./search";
 import { Avatar, Button, cx } from "./ui";
@@ -57,9 +61,10 @@ export const VIEW_META: Record<View, { label: string; icon: LucideIcon }> = {
   building: { label: "Building settings", icon: Building2 },
   "bathroom-intelligence": { label: "Bathrooms", icon: ScanEye },
   chat: { label: "Teacher Chat", icon: MessagesSquare },
-  analytics: { label: "Analytics", icon: ChartColumn },
+  analytics: { label: "Reports", icon: ChartColumn },
   policies: { label: "Policies", icon: Scale },
-  "audit-log": { label: "Audit Log", icon: FileClock },
+  "audit-log": { label: "Change history", icon: FileClock },
+  advanced: { label: "Advanced", icon: SlidersHorizontal },
   preferences: { label: "Settings", icon: SettingsIcon },
 };
 
@@ -71,16 +76,7 @@ export const ROLE_META: Record<Role, { label: string; short: string; icon: Lucid
   admin: { label: "Administrator", short: "Admin", icon: ShieldCheck },
 };
 
-export function BrandMark({ className }: { className?: string }) {
-  // RealPass mark: a rounded pass ticket with a check.
-  return (
-    <svg viewBox="0 0 36 36" className={className} aria-hidden>
-      <rect width="36" height="36" rx="10" fill="#1f63e0" />
-      <path d="M9 12.5a2.5 2.5 0 0 1 2.5-2.5h13a2.5 2.5 0 0 1 2.5 2.5v2.2a3.3 3.3 0 0 0 0 6.6v2.2a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 9 23.5v-2.2a3.3 3.3 0 0 0 0-6.6Z" fill="#fff" />
-      <path d="m14 18.2 2.6 2.6 5.4-5.6" fill="none" stroke="#1f63e0" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+export { BrandMark };
 
 function personaFor(role: Role, substitute?: string) {
   if (role === "student") {
@@ -191,39 +187,9 @@ function TabButton({ v, active, badge, onClick, compact }: { v: View; active: bo
   );
 }
 
-function MoreMenu({
-  role,
-  view,
-  onNavigate,
-  onGuideGo,
-  onReset,
-  compact,
-}: {
-  role: Role;
-  view: View;
-  onNavigate: (v: View) => void;
-  onGuideGo: (role: Role, view: View) => void;
-  onReset: () => void;
-  compact?: boolean;
-}) {
+function usePopover() {
   const [open, setOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
-  const steps = useGuideSteps();
-  const done = steps.filter((x) => x.done).length;
   const ref = useRef<HTMLDivElement>(null);
-  const badges = useNavBadges(role);
-  const now = useNow();
-  const { state, actions } = useDemo();
-  const paused = state.settings.simulationPaused;
-  const substitute = state.coverage.find((c) => c.teacherId === PERSONA.teacherId)?.substitute;
-  const persona = personaFor(role, substitute);
-  const more = ROLE_VIEWS[role].filter((v) => !PRIMARY[role].includes(v));
-  const activeInMore = more.includes(view);
-  const anyBadge = more.map((v) => badges[v]).find(Boolean);
-  const block = blockAt(now);
-  const next = nextBlock(now);
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
-
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
@@ -235,6 +201,16 @@ function MoreMenu({
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  return { open, setOpen, ref };
+}
+
+/** Student and teacher pages that don't fit in the main tabs. */
+function MoreMenu({ role, view, onNavigate, compact }: { role: Role; view: View; onNavigate: (v: View) => void; compact?: boolean }) {
+  const { open, setOpen, ref } = usePopover();
+  const badges = useNavBadges(role);
+  const more = ROLE_VIEWS[role].filter((v) => !PRIMARY[role].includes(v));
+  const activeInMore = more.includes(view);
+  const anyBadge = more.map((v) => badges[v]).find(Boolean);
 
   return (
     <div ref={ref} className={cx("relative", compact && "flex flex-1")}>
@@ -260,22 +236,10 @@ function MoreMenu({
           aria-label="More pages"
           className={cx(
             "z-50 animate-fade-in rounded-2xl border border-line bg-white p-2 shadow-xl",
-            compact ? "fixed inset-x-3 bottom-[72px] max-h-[70vh] overflow-y-auto" : "absolute left-1/2 top-[60px] w-72 -translate-x-1/2",
+            compact ? "fixed inset-x-3 bottom-[72px] max-h-[70vh] overflow-y-auto" : "absolute left-1/2 top-[60px] w-64 -translate-x-1/2",
           )}
         >
-          <div className="flex items-center gap-3 border-b border-line px-2 pb-3 pt-1">
-            <Avatar first={persona.first} last={persona.last} size="md" />
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-ink">{persona.name}</div>
-              <div className="truncate text-xs text-ink-3">{persona.detail}</div>
-            </div>
-          </div>
-          <div className="tabular border-b border-line px-2 py-2 text-xs text-ink-3">
-            {formatClock(now)} · <span className="font-semibold text-ink-2">{block.label}</span>
-            {next && ` · next ${next.label} at ${formatClock(midnight + next.start * 60_000)}`}
-            <span className="block">{activeSchedule().name}</span>
-          </div>
-          <ul className="mt-1">
+          <ul>
             {more.map((v) => {
               const meta = VIEW_META[v];
               return (
@@ -288,7 +252,7 @@ function MoreMenu({
                       setOpen(false);
                     }}
                     aria-current={v === view ? "page" : undefined}
-                    className={cx("flex h-10 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium", v === view ? "bg-brand-50 text-brand-700" : "text-ink hover:bg-canvas")}
+                    className={cx("flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium", v === view ? "bg-brand-50 text-brand-700" : "text-ink hover:bg-canvas")}
                   >
                     <meta.icon className="size-[18px] shrink-0 text-ink-3" aria-hidden />
                     <span className="flex-1 truncate">{meta.label}</span>
@@ -298,13 +262,58 @@ function MoreMenu({
               );
             })}
           </ul>
-          <div className="mt-1 border-t border-line pt-1">
-            <button
-              type="button"
-              onClick={() => setGuideOpen((g) => !g)}
-              aria-expanded={guideOpen}
-              className="flex h-10 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium text-ink hover:bg-canvas"
-            >
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Demo tools for every role: who you are, the simulated clock, the guide, pause and reset. */
+function DemoMenu({ role, onGuideGo, onReset }: { role: Role; onGuideGo: (role: Role, view: View) => void; onReset: () => void }) {
+  const { open, setOpen, ref } = usePopover();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const steps = useGuideSteps();
+  const done = steps.filter((x) => x.done).length;
+  const now = useNow();
+  const { state, actions } = useDemo();
+  const paused = state.settings.simulationPaused;
+  const substitute = state.coverage.find((c) => c.teacherId === PERSONA.teacherId)?.substitute;
+  const persona = personaFor(role, substitute);
+  const block = blockAt(now);
+  const next = nextBlock(now);
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const item = "flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium text-ink hover:bg-canvas";
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label="Demo menu: guide, clock, pause and reset"
+        className={cx("relative inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-[13px] font-semibold ring-1 transition-colors", open ? "bg-brand-50 text-brand-700 ring-brand-200" : "bg-white text-ink-2 ring-line hover:text-ink")}
+      >
+        <FlaskConical className="size-[18px]" aria-hidden />
+        <span className="hidden lg:inline xl:hidden 2xl:inline">Demo</span>
+        {paused && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-warn ring-2 ring-white" aria-hidden />}
+      </button>
+      {open && (
+        <div role="menu" aria-label="Demo menu" className="fixed inset-x-3 top-[68px] z-50 max-h-[80vh] animate-fade-in overflow-y-auto rounded-2xl border border-line bg-white p-2 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-80">
+          <div className="flex items-center gap-3 border-b border-line px-2 pb-3 pt-1">
+            <Avatar first={persona.first} last={persona.last} size="md" />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-ink">{persona.name}</div>
+              <div className="truncate text-xs text-ink-3">{persona.detail} · demo persona</div>
+            </div>
+          </div>
+          <div className="tabular border-b border-line px-2 py-2 text-xs text-ink-3">
+            Simulated school clock: {formatClock(now)} · <span className="font-semibold text-ink-2">{block.label}</span>
+            {next && ` · next ${next.label} at ${formatClock(midnight + next.start * 60_000)}`}
+            <span className="block">{activeSchedule().name}</span>
+          </div>
+          <div className="pt-1">
+            <button type="button" onClick={() => setGuideOpen((g) => !g)} aria-expanded={guideOpen} className={item}>
               <ListChecks className="size-[18px] shrink-0 text-ink-3" aria-hidden />
               <span className="flex-1">Demo guide</span>
               <span className="tabular rounded-full bg-brand-50 px-1.5 text-xs font-semibold text-brand-700">
@@ -333,12 +342,7 @@ function MoreMenu({
                 ))}
               </ol>
             )}
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => actions.setPaused(!paused)}
-              className="flex h-10 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium text-ink hover:bg-canvas"
-            >
+            <button type="button" role="menuitem" onClick={() => actions.setPaused(!paused)} className={item}>
               {paused ? <Play className="size-[18px] shrink-0 text-ink-3" aria-hidden /> : <Pause className="size-[18px] shrink-0 text-ink-3" aria-hidden />}
               {paused ? "Resume simulation" : "Pause simulation"}
             </button>
@@ -349,7 +353,7 @@ function MoreMenu({
                 setOpen(false);
                 onReset();
               }}
-              className="flex h-10 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium text-ink hover:bg-canvas"
+              className={item}
             >
               <RotateCcw className="size-[18px] shrink-0 text-ink-3" aria-hidden />
               Reset demo data
@@ -360,6 +364,81 @@ function MoreMenu({
     </div>
   );
 }
+
+/** Administrator navigation: five groups, each with its own pages. */
+export const ADMIN_GROUPS: { id: string; label: string; short: string; icon: LucideIcon; views: View[] }[] = [
+  { id: "overview", label: "Overview", short: "Overview", icon: Home, views: ["dashboard", "announcements", "chat"] },
+  { id: "passes", label: "Passes and Alerts", short: "Passes", icon: ClipboardList, views: ["active-passes", "alerts"] },
+  { id: "bathrooms", label: "Bathrooms and Locations", short: "Bathrooms", icon: ScanEye, views: ["bathroom-intelligence", "building"] },
+  { id: "settings", label: "School Settings", short: "Settings", icon: SettingsIcon, views: ["preferences"] },
+  { id: "advanced", label: "Advanced", short: "Advanced", icon: SlidersHorizontal, views: ["advanced", "analytics", "policies", "audit-log"] },
+];
+
+const SUB_LABEL: Partial<Record<View, string>> = { dashboard: "Needs attention", "bathroom-intelligence": "Bathrooms", building: "Building and locations", advanced: "All tools" };
+
+export const groupFor = (v: View) => ADMIN_GROUPS.find((g) => g.views.includes(v)) ?? ADMIN_GROUPS[0];
+
+function GroupButton({ g, active, badge, onClick, compact }: { g: (typeof ADMIN_GROUPS)[number]; active: boolean; badge?: { text: string; tone: "warn" | "crit" | "brand" }; onClick: () => void; compact?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      aria-label={g.label}
+      className={cx(
+        "relative flex min-w-0 flex-col items-center justify-center gap-0.5 font-semibold transition-colors",
+        compact ? "h-14 flex-1 px-0.5 text-[11px]" : "h-16 min-w-[76px] px-2.5 text-[13px]",
+        active ? "text-brand-600" : "text-ink-3 hover:text-ink",
+      )}
+    >
+      <g.icon className={compact ? "size-5" : "size-[22px]"} aria-hidden />
+      {compact ? (
+        <span className="max-w-full truncate">{g.short}</span>
+      ) : (
+        <>
+          <span className="max-w-full truncate xl:hidden 2xl:inline">{g.label.replace(" and ", " & ")}</span>
+          <span className="hidden max-w-full truncate xl:inline 2xl:hidden">{g.short}</span>
+        </>
+      )}
+      {active && <span className={cx("absolute rounded-full bg-brand-600", compact ? "inset-x-3 top-0 h-[3px]" : "inset-x-3 bottom-0 h-[3px]")} aria-hidden />}
+      <NavBadge badge={badge} className={cx("absolute", compact ? "right-[calc(50%-22px)] top-1.5" : "right-2 top-2")} />
+    </button>
+  );
+}
+
+/** Pages inside the current administrator group. */
+function GroupTabs({ view, onNavigate, badges }: { view: View; onNavigate: (v: View) => void; badges: Partial<Record<View, { text: string; tone: "warn" | "crit" | "brand" }>> }) {
+  const g = groupFor(view);
+  if (g.views.length < 2) return null;
+  return (
+    <nav aria-label={`${g.label} pages`} className="mb-5 flex gap-1 overflow-x-auto border-b border-line scroll-thin">
+      {g.views.map((v) => {
+        const active = v === view;
+        return (
+          <button
+            key={v}
+            type="button"
+            onClick={() => onNavigate(v)}
+            aria-current={active ? "page" : undefined}
+            className={cx(
+              "relative inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap px-3 text-sm font-semibold transition-colors",
+              active ? "text-brand-700" : "text-ink-3 hover:text-ink",
+            )}
+          >
+            {SUB_LABEL[v] ?? VIEW_META[v].label}
+            <NavBadge badge={badges[v]} />
+            {active && <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-brand-600" aria-hidden />}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+const groupBadge = (g: (typeof ADMIN_GROUPS)[number], badges: Partial<Record<View, { text: string; tone: "warn" | "crit" | "brand" }>>) => {
+  const list = g.views.map((v) => badges[v]).filter(Boolean) as { text: string; tone: "warn" | "crit" | "brand" }[];
+  return list.find((b) => b.tone === "crit") ?? list.find((b) => b.tone === "warn") ?? list[0];
+};
 
 /** Compact role picker for narrow screens. */
 function RoleMenu({ role, onChange }: { role: Role; onChange: (r: Role) => void }) {
@@ -460,18 +539,19 @@ function useGuideSteps(): GuideStep[] {
   const { state } = useDemo();
   const mine = state.passes.filter((p) => p.studentId === PERSONA.studentId && p.requestedAt >= state.sessionStart);
   const bathroom = mine.filter((p) => BATHROOM_IDS.includes(p.destinationId as FacilityId));
+  const autoApproved = bathroom.some((p) => p.decidedBy === "policy" && p.startedAt);
   const approvedByTeacher = mine.some((p) => p.decidedBy === "teacher" && p.startedAt);
   const v = (k: string) => state.visited.includes(k);
   const chatted = state.chat.some((m) => !m.simulated && m.at >= state.sessionStart);
   const handled = state.audit.some((e) => e.at >= state.sessionStart && e.action.startsWith("alert."));
   return [
-    { id: "request", label: "As the student, request a bathroom pass", done: bathroom.length > 0, role: "student", view: "request-pass" },
-    { id: "approve", label: "Switch to teacher and approve the request", done: approvedByTeacher, role: "teacher", view: "dashboard" },
+    { id: "request", label: "As the student, request a bathroom pass (it is approved automatically when there is room)", done: autoApproved || bathroom.length > 0, role: "student", view: "request-pass" },
+    { id: "approve", label: "Request the library, then switch to teacher and approve it", done: approvedByTeacher, role: "teacher", view: "dashboard" },
     { id: "chat", label: "Send a message in Teacher Chat", done: chatted, role: "teacher", view: "chat" },
     { id: "see-pass", label: "Switch back to student and view the approved pass", done: v("student:pass-active"), role: "student", view: "dashboard" },
     { id: "admin", label: "As administrator, act on something in “Needs attention”", done: handled, role: "admin", view: "dashboard" },
     { id: "camera", label: "Open Bathrooms to see the simulated hallway cameras", done: v("admin:bathroom-intelligence"), role: "admin", view: "bathroom-intelligence" },
-    { id: "audit", label: "Review the audit log", done: v("admin:audit-log"), role: "admin", view: "audit-log" },
+    { id: "audit", label: "Review the change history", done: v("admin:audit-log"), role: "admin", view: "audit-log" },
     { id: "return", label: "As the student, tap “I’m back” to end the pass", done: mine.some((p) => p.status === "returned"), role: "student", view: "dashboard" },
   ];
 }
@@ -504,7 +584,7 @@ function ResetDialog({ open, onClose, onConfirm }: { open: boolean; onClose: () 
               Reset demo data?
             </h2>
             <p className="mt-1 text-sm text-ink-2">
-              Passes, alerts, announcements, policies, the audit log and settings return to their starting state, and the
+              Passes, alerts, announcements, policies, the change history and settings return to their starting state, and the
               school clock goes back to 10:02 AM. Your current role is kept.
             </p>
           </div>
@@ -562,6 +642,22 @@ export function AppShell({
   const badges = useNavBadges(role);
   return (
     <div className="flex min-h-screen flex-col">
+      <div className="bg-navy-950 text-[12px] text-navy-200">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 sm:px-6 lg:px-8">
+          <span>
+            <span className="font-semibold text-white">Interactive demo</span>
+            <span className="hidden sm:inline"> · simulated data, no real students or cameras</span>
+          </span>
+          <span className="ml-auto flex gap-3">
+            <a href={siteHref("/")} className="font-semibold text-white underline-offset-2 hover:underline">
+              Back to website
+            </a>
+            <a href={siteHref("/request-demo")} className="font-semibold text-brand-300 underline-offset-2 hover:underline">
+              Request a demo
+            </a>
+          </span>
+        </div>
+      </div>
       <header className="sticky top-0 z-30 border-b border-line bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-3 px-3 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center gap-2.5">
@@ -579,10 +675,16 @@ export function AppShell({
             <span className="hidden flex-1 truncate text-left lg:inline">{role === "student" ? "Search" : "Search students"}</span>
           </button>
           <nav aria-label="Main navigation" className="order-last -mx-3 hidden w-full border-t border-line px-3 md:flex xl:order-none xl:mx-0 xl:w-auto xl:flex-1 xl:justify-center xl:border-0 xl:px-0">
-            {PRIMARY[role].map((v) => (
-              <TabButton key={v} v={v} active={v === view} badge={badges[v]} onClick={() => onNavigate(v)} />
-            ))}
-            <MoreMenu role={role} view={view} onNavigate={onNavigate} onGuideGo={(r, v) => switchRole(r, v)} onReset={() => setResetOpen(true)} />
+            {role === "admin" ? (
+              ADMIN_GROUPS.map((g) => <GroupButton key={g.id} g={g} active={groupFor(view).id === g.id} badge={groupBadge(g, badges)} onClick={() => onNavigate(g.views[0])} />)
+            ) : (
+              <>
+                {PRIMARY[role].map((v) => (
+                  <TabButton key={v} v={v} active={v === view} badge={badges[v]} onClick={() => onNavigate(v)} />
+                ))}
+                <MoreMenu role={role} view={view} onNavigate={onNavigate} />
+              </>
+            )}
           </nav>
           <div className="ml-auto flex h-16 shrink-0 items-center gap-1 sm:gap-2 xl:ml-0">
             <NotificationBell onNavigate={onNavigate} />
@@ -593,20 +695,30 @@ export function AppShell({
               <RoleMenu role={role} onChange={(r) => switchRole(r)} />
             </div>
             <SimulationToggle />
+            <DemoMenu role={role} onGuideGo={(r, v) => switchRole(r, v)} onReset={() => setResetOpen(true)} />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-24 pt-6 sm:px-6 md:pb-8 lg:px-8 lg:pt-8">{children}</main>
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-24 pt-6 sm:px-6 md:pb-8 lg:px-8 lg:pt-8">
+        {role === "admin" && <GroupTabs view={view} onNavigate={onNavigate} badges={badges} />}
+        {children}
+      </main>
       <footer className="hidden border-t border-line bg-white px-6 py-3 text-center text-[11px] text-ink-3 md:block">
         RealPass demo · {state.settings.general.schoolName} ({SCHOOL.code}), its people, passes, chat, AI alerts and camera readings are fictional and simulated in your browser. No real school system is connected.
       </footer>
 
       <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-        {PRIMARY[role].map((v) => (
-          <TabButton key={v} v={v} active={v === view} badge={badges[v]} onClick={() => onNavigate(v)} compact />
-        ))}
-        <MoreMenu role={role} view={view} onNavigate={onNavigate} onGuideGo={(r, v) => switchRole(r, v)} onReset={() => setResetOpen(true)} compact />
+        {role === "admin" ? (
+          ADMIN_GROUPS.map((g) => <GroupButton key={g.id} g={g} active={groupFor(view).id === g.id} badge={groupBadge(g, badges)} onClick={() => onNavigate(g.views[0])} compact />)
+        ) : (
+          <>
+            {PRIMARY[role].map((v) => (
+              <TabButton key={v} v={v} active={v === view} badge={badges[v]} onClick={() => onNavigate(v)} compact />
+            ))}
+            <MoreMenu role={role} view={view} onNavigate={onNavigate} compact />
+          </>
+        )}
       </nav>
 
       {searchOpen && <SearchPalette role={role} onNavigate={onNavigate} viewLabels={VIEW_LABELS} onClose={closeSearch} />}
@@ -635,7 +747,7 @@ function SimulationToggle() {
       aria-label={paused ? "Simulation paused. Resume simulation" : "Simulation running. Pause simulation"}
       title={paused ? "Resume simulated activity" : "Pause simulated activity"}
       className={cx(
-        "hidden h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ring-1 transition-colors lg:inline-flex",
+        "hidden h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ring-1 transition-colors lg:inline-flex xl:hidden 2xl:inline-flex",
         paused ? "bg-warn-bg text-ink ring-warn/50" : "bg-white text-ink-2 ring-line hover:text-ink",
       )}
     >

@@ -140,7 +140,7 @@ function ConfirmDialog({ opts, onClose }: { opts: ConfirmOptions; onClose: (r: C
               ))}
             </div>
           )}
-          <Field label={opts.reason.label} hint={needsReason ? "Required. Saved to the audit log." : "Optional. Saved to the audit log."}>
+          <Field label={opts.reason.label} hint={needsReason ? "Required. Saved to the change history." : "Optional. Saved to the change history."}>
             <TextArea
               autoFocus
               rows={2}

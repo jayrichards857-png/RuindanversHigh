@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   CircleCheck,
+  KeyRound,
   ClipboardList,
   Footprints,
   HelpCircle,
@@ -22,13 +24,14 @@ import type { AlertSource, DemoState, OpsAlert } from "@/lib/types";
 import { useDemo, useNow } from "@/state/demo";
 import { navigateTo } from "@/state/router";
 import { useInspector } from "./inspector";
+import { PassCheckDialog } from "./pass-check";
 import { useConfirm, useToast } from "./overlay";
 import { Button, cx } from "./ui";
 
 const MIN = 60_000;
 
 /** Alert types that belong on the administrator's "Needs attention" list. */
-const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand"];
+const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand", "pass-discrepancy"];
 
 export function needsAttention(state: DemoState): OpsAlert[] {
   const rank = { critical: 0, warning: 1, info: 2 };
@@ -55,6 +58,7 @@ const TYPE_ICON: Partial<Record<OpsAlert["type"], LucideIcon>> = {
   "hallway-activity": Footprints,
   "movement-pattern": Radar,
   "pass-demand": ClipboardList,
+  "pass-discrepancy": ArrowLeftRight,
 };
 
 function AlertIcon({ type }: { type: OpsAlert["type"] }) {
@@ -89,6 +93,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
   const toast = useToast();
   const [why, setWhy] = useState(false);
   const [history, setHistory] = useState(false);
+  const [checking, setChecking] = useState(false);
   const sev = SEV_STYLE[alert.severity];
   const resolved = alert.status === "resolved";
   const askedStaff = alert.history.some((h) => h.note === "Asked staff to check in Teacher Chat");
@@ -121,13 +126,13 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
   const resolve = async () => {
     const r = await confirm({
       title: "Resolve alert",
-      body: "Add a short note about what happened. It's kept with the alert and in the audit log.",
+      body: "Add a short note about what happened. It's kept with the alert and in the change history.",
       confirmLabel: "Resolve",
       tone: "success",
       reason: {
         label: "What happened?",
         required: true,
-        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" ? ["Staff checked, all clear", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
+        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" || alert.type === "pass-discrepancy" ? ["Staff checked, all clear", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
       },
     });
     if (r.ok) {
@@ -162,6 +167,11 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
             {!resolved && next && !(next.kind === "ask" && askedStaff) && (
               <Button size="sm" icon={next.icon} onClick={runNext}>
                 {next.label}
+              </Button>
+            )}
+            {!resolved && alert.type === "pass-discrepancy" && (
+              <Button size="sm" variant="secondary" icon={KeyRound} onClick={() => setChecking(true)}>
+                Check a pass code
               </Button>
             )}
             {!resolved && alert.status === "open" && (
@@ -208,6 +218,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
           )}
         </div>
       </div>
+      {checking && <PassCheckDialog onClose={() => setChecking(false)} />}
     </article>
   );
 }
@@ -226,11 +237,12 @@ function nextAction(a: OpsAlert): Next | null {
     case "bathroom-activity":
     case "hallway-activity":
     case "movement-pattern":
+    case "pass-discrepancy":
       return { kind: "ask", label: "Ask staff to check", icon: MessagesSquare };
     case "pass-demand":
     case "capacity":
     case "occupancy-unreliable":
-      return { kind: "view", label: a.type === "occupancy-unreliable" ? "Correct the count" : "View bathrooms", icon: Toilet, view: "bathroom-intelligence" };
+      return { kind: "view", label: a.type === "occupancy-unreliable" ? "Correct occupancy" : "View bathrooms", icon: Toilet, view: "bathroom-intelligence" };
     case "closure":
       return { kind: "view", label: "Open building settings", icon: ClipboardList, view: "building" };
     case "feed-paused":

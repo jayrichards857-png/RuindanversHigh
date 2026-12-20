@@ -1,16 +1,17 @@
 "use client";
 
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { AttentionCard } from "@/components/attention";
-import { EmptyState, PageHeader, Segmented } from "@/components/ui";
+import { PassCheckDialog } from "@/components/pass-check";
+import { Button, EmptyState, PageHeader, Segmented } from "@/components/ui";
 import { HALLWAY_SENSORS } from "@/lib/school";
 import type { AlertType, OpsAlert } from "@/lib/types";
 import { useDemo } from "@/state/demo";
 
 const GROUPS: Record<"passes" | "bathrooms" | "ai" | "other", AlertType[]> = {
   passes: ["pass-overdue", "pass-unresolved", "return-unconfirmed", "pass-approaching"],
-  bathrooms: ["bathroom-activity", "capacity", "closure", "occupancy-unreliable"],
+  bathrooms: ["bathroom-activity", "pass-discrepancy", "capacity", "closure", "occupancy-unreliable"],
   ai: ["hallway-activity", "movement-pattern", "pass-demand"],
   other: ["feed-paused"],
 };
@@ -21,6 +22,7 @@ export function AlertsView() {
   const { state } = useDemo();
   const [status, setStatus] = useState<Status>("active");
   const [group, setGroup] = useState<Group>("all");
+  const [checking, setChecking] = useState(false);
   const rank = { critical: 0, warning: 1, info: 2 };
   const visible = (a: OpsAlert) => a.scope === "admin" || a.type !== "pass-approaching";
   const list = state.alerts
@@ -32,7 +34,16 @@ export function AlertsView() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Alerts" description="Everything that may need a person to look. Each alert says why it appeared and what to do next." />
+      <PageHeader
+        title="Alerts"
+        description="Everything that may need a person to look. Each alert says why it appeared and what to do next."
+        actions={
+          <Button variant="secondary" icon={KeyRound} onClick={() => setChecking(true)}>
+            Check a pass code
+          </Button>
+        }
+      />
+      {checking && <PassCheckDialog onClose={() => setChecking(false)} />}
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <Segmented<Status>

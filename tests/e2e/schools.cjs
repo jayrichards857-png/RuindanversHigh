@@ -154,6 +154,30 @@ const SCHOOLS = [
         check('Ask staff to check marks it', (await body(a)).includes('Staff asked to check'));
       }
     } else check('Review queue empty state', text.includes('Nothing needs review'));
+    // Hallway and stairwell cameras with watch areas.
+    const watch = a.locator('section[aria-labelledby="watch-h"]');
+    check('Six hallway and stairwell cameras', (await watch.locator('article').count()) === 6);
+    const wt = await watch.innerText();
+    check('Watch areas include under-stairwell spaces', wt.includes('Under the east stairwell') && wt.includes('Under the west stairwell'));
+    check('Camera wall says it is drawn, not video', wt.includes('Drawn by RealPass, not video') && (await watch.locator('svg[aria-label*="not video"]').count()) === 6);
+    check('Staying-during-class tile', /Staying during class\s*[1-6]/.test(text));
+    check('Stairwell group flagged for a walk-by', wt.includes('Flagged for a staff walk-by. A pattern, not a violation.'));
+    await watch.getByRole('radio', { name: 'Second floor' }).click();
+    check('Floor filter shows that floor only', (await watch.locator('article').count()) === 2 && !(await watch.innerText()).includes('Under the east stairwell'));
+    await watch.getByRole('radio', { name: 'All floors' }).click();
+    const lingerCard = a.locator('section[aria-labelledby="review-h"] article', { hasText: 'People staying in an area during class' });
+    check('Lingering alert in the review queue', (await lingerCard.count()) === 1);
+    const lt = await lingerCard.innerText();
+    check('Lingering alert names the place, not a person', lt.includes('under the east stairwell') && lt.includes('not evidence that anyone is skipping'));
+    await lingerCard.getByRole('button', { name: 'Check a pass code' }).click();
+    check('Check a pass code opens from the lingering alert', (await a.getByRole('dialog').count()) === 1);
+    await a.keyboard.press('Escape');
+    await a.waitForTimeout(300);
+    await watch.getByLabel('Flag after').selectOption('15');
+    await a.waitForTimeout(3500);
+    check('Longer limit clears the flag', !(await watch.innerText()).includes('Flagged for a staff walk-by') && (await lingerCard.count()) === 0);
+    await watch.getByLabel('Flag after').selectOption('5');
+    await a.waitForTimeout(800);
     await a.getByRole('button', { name: 'Pause camera feed' }).click();
     await a.waitForTimeout(800);
     check('Pause camera feed', /Monitoring\s*Paused/.test(await body(a)));

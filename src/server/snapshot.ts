@@ -11,7 +11,7 @@
  *    reasons), announcements for students, and policy notices. No roster,
  *    no alerts, no chat, no change history.
  */
-import type { FacilityId, FacilityState, Pass, DemoState, AuditEntry } from "@/lib/types";
+import type { FacilityId, FacilityState, Pass, DemoState, AuditEntry, ZoneState } from "@/lib/types";
 import type { SchoolDirectory } from "@/lib/school";
 import type { SimMode, World } from "@/lib/engine";
 import type { Session } from "./auth";
@@ -33,7 +33,7 @@ export interface Snapshot {
   };
   directory: SchoolDirectory;
   state: DemoState;
-  sim: { mode: SimMode; lastTick: number; facilities: Record<FacilityId, FacilityState>; walkthrough: Partial<Record<FacilityId, number>> | null };
+  sim: { mode: SimMode; lastTick: number; facilities: Record<FacilityId, FacilityState>; walkthrough: Partial<Record<FacilityId, number>> | null; zones?: Record<string, ZoneState> | null };
 }
 
 const POLICY_ACTIONS: AuditEntry["action"][] = ["policy.changed", "destination.updated", "destination.status", "schedule.changed", "permissions.changed", "coverage.changed"];
@@ -117,7 +117,8 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
     },
     directory: { ...directory, nameMap: [] },
     state,
-    sim: { mode: world.sim.mode, lastTick: world.sim.lastTick, facilities, walkthrough },
+    // Hallway camera watch areas go to administrators only.
+    sim: { mode: world.sim.mode, lastTick: world.sim.lastTick, facilities, walkthrough, zones: role === "admin" ? (world.sim.zones ?? null) : null },
   };
 }
 

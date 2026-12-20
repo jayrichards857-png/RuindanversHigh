@@ -215,6 +215,28 @@ describe("role permissions", () => {
     await command(student, { type: "update-settings", patch: { backgroundActivity: true } });
   });
 
+  test("hallway camera watch areas reach administrators only; only they set the lingering limit", async () => {
+    const admin = await enterDemo("RPS-DEMO-3016", "admin");
+    const snap = await getState(admin);
+    assert.equal(Object.keys(snap.sim.zones).length, 6);
+    assert.equal(snap.directory.zones[1].name, "Under the harbor stairwell");
+    const linger = snap.state.alerts.find((a) => a.type === "area-lingering" && a.status !== "resolved");
+    assert.ok(linger, "the demo opens with people staying under a stairwell during class");
+    assert.match(linger.detail, /under the harbor stairwell/);
+    for (const role of ["teacher", "student"]) {
+      const cookie = await enterDemo("RPS-DEMO-3016", role);
+      const s = await getState(cookie);
+      assert.equal(s.sim.zones, null, `${role} gets no camera data`);
+      assert.ok(!s.state.alerts.some((a) => a.type === "area-lingering"));
+      assert.equal((await command(cookie, { type: "update-settings", patch: { lingerMinutes: 10 } })).status, 403);
+    }
+    assert.equal((await command(admin, { type: "update-settings", patch: { lingerMinutes: 1 } })).status, 400);
+    const ok = await command(admin, { type: "update-settings", patch: { lingerMinutes: 10 } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal(ok.data.snapshot.state.settings.lingerMinutes, 10);
+    await command(admin, { type: "update-settings", patch: { lingerMinutes: 5 } });
+  });
+
   test("teachers act on their own class only and cannot change school policy", async () => {
     const teacher = await enterDemo("RPS-DEMO-1042", "teacher");
     const snap = await getState(teacher);

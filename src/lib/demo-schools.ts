@@ -35,6 +35,8 @@ interface DemoSchoolSpec {
   students?: [string, string][];
   cameraNames?: [string, string, string];
   sensorNames?: [string, string, string];
+  /** Hallway camera watch areas in template order (two per floor): [name, area, view]. */
+  zoneNames?: [string, string, string][];
   /** Simulated demand per bathroom relative to normal (drives the camera simulation). */
   lift?: Partial<Record<FacilityId, number>>;
   settings: (s: Settings) => void;
@@ -89,6 +91,14 @@ const SPECS: DemoSchoolSpec[] = [
     ],
     cameraNames: ["North hall, facing Rooms 104–106", "Main hall, facing Rooms 204–206", "South hall, facing Rooms 304–308"],
     sensorNames: ["North stairwell", "Main stairwell", "South wing hallway"],
+    zoneNames: [
+      ["Gym hallway", "in the gym hallway", "Looking down the first-floor hall toward the gym doors"],
+      ["Under the north stairwell", "under the north stairwell", "Alcove beneath the north stairs, by Room 102"],
+      ["Science wing hallway", "in the science wing hallway", "Looking down the second-floor science wing"],
+      ["Under the main stairwell", "under the main stairwell", "Alcove beneath the main stairs to the third floor"],
+      ["South wing hallway", "in the third-floor south wing hallway", "Looking down the south wing from Room 302"],
+      ["Third-floor stairwell landing", "on the third-floor stairwell landing", "Top landing of the north stairs"],
+    ],
     lift: { "b1-girls": 1.1, "b2-girls": 1.3, "b3-boys": 2.2, "b3-girls": 1.0 },
     settings: (s) => {
       for (const id of ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"]) {
@@ -139,6 +149,14 @@ const SPECS: DemoSchoolSpec[] = [
     ],
     cameraNames: ["Harbor wing, facing Rooms 110–112", "Atrium hall, facing Rooms 210–212", "Upper hall, facing Rooms 310–316"],
     sensorNames: ["Harbor stairwell", "Atrium stairwell", "Upper west hallway"],
+    zoneNames: [
+      ["Atrium hallway", "in the atrium hallway", "Looking across the first-floor atrium hall"],
+      ["Under the harbor stairwell", "under the harbor stairwell", "Alcove beneath the harbor-side stairs, by Room 106"],
+      ["Commons hallway", "in the second-floor commons hallway", "Looking down the hall past the student commons"],
+      ["Under the atrium stairwell", "under the atrium stairwell", "Alcove beneath the atrium stairs to the third floor"],
+      ["Upper west hallway", "in the upper west hallway", "Looking down the third-floor west hall"],
+      ["Third-floor stairwell landing", "on the third-floor stairwell landing", "Top landing of the harbor-side stairs"],
+    ],
     lift: { "b1-girls": 1.0, "b2-boys": 1.6, "b2-girls": 1.2, "b3-neutral": 1.4 },
     settings: (s) => {
       for (const id of ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"]) {
@@ -232,6 +250,7 @@ export function demoDirectory(code: DemoCode): SchoolDirectory {
     });
   }
   if (spec.cameraNames) dir.cameras = T.cameras.map((c, i) => ({ ...c, location: spec.cameraNames![i] }));
+  if (spec.zoneNames) dir.zones = T.zones.map((z, i) => ({ ...z, name: spec.zoneNames![i][0], area: spec.zoneNames![i][1], view: spec.zoneNames![i][2] }));
   if (spec.sensorNames) dir.sensors = T.sensors.map((x, i) => ({ ...x, name: spec.sensorNames![i], area: spec.sensorNames![i].toLowerCase() }));
   dir.facilities = T.facilities.map((f) => {
     const cam = dir.cameras.find((c) => c.floor === f.floor)!;

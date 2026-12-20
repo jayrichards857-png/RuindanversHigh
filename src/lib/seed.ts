@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cameraFeedRunning: true,
   simulationPaused: false,
   aiAlerts: true,
+  lingerMinutes: 5,
   autoApproval: { enabled: true, whenFull: "teacher", whenSensorUnreliable: "teacher", minAccuracy: "medium", staffCanApproveFull: true },
   classPassLimit: 3,
   classLimits: {},

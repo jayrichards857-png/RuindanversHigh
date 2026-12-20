@@ -1,14 +1,18 @@
 "use client";
 
-import { Activity, BellRing, Cable, Cctv, CircleCheck, Clock3, EyeOff, Footprints, MessageSquareShare, Pause, Play, RotateCcw, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Cable, Cctv, CircleCheck, Clock3, EyeOff, Footprints, KeyRound, MessageSquareShare, Pause, Play, RotateCcw, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useState } from "react";
+import { WatchAreaView } from "@/components/watch-area-view";
 import { useToast } from "@/components/overlay";
+import { PassCheckDialog } from "@/components/pass-check";
 import { PrivacySafeguards, SimulationBanner } from "@/components/facility";
-import { Badge, Button, Card, EmptyState, LevelBadge, PageHeader, StatTile, cx } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, LevelBadge, PageHeader, Segmented, StatTile, cx } from "@/components/ui";
 import { formatClock } from "@/lib/format";
-import { CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, getFacility } from "@/lib/school";
-import type { CongestionLevel, OpsAlert, View } from "@/lib/types";
-import { useDemo, useFacilities, useNow, useSession, type FacilityView } from "@/state/demo";
+import { blockAt } from "@/lib/schedule";
+import { CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, getFacility } from "@/lib/school";
+import type { CongestionLevel, FloorId, OpsAlert, View, WatchZone, ZoneState } from "@/lib/types";
+import { crossingsLast30, inView, lingerMinutes, lingering } from "@/lib/zones";
+import { useDemo, useFacilities, useNow, useSession, useWatchAreas, type FacilityView } from "@/state/demo";
 import { CONFIDENCE_META, CameraPanel } from "./bathrooms";
 
 const MIN = 60_000;
@@ -18,8 +22,8 @@ const RANK: Record<CongestionLevel, number> = { normal: 0, busy: 1, congested: 2
 const isPatternAlert = (a: OpsAlert) => a.source === "anonymous-sensors";
 
 /**
- * Hallway Intelligence: anonymous traffic near bathroom entrances, and the
- * alerts that need a person to look. Patterns only: nothing here identifies
+ * Hallway Intelligence: anonymous traffic near bathroom entrances, hallway and
+ * stairwell cameras with watch areas, and the alerts that need a person to look. Patterns only: nothing here identifies
  * a student or decides that a rule was broken.
  */
 export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) {
@@ -42,6 +46,14 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
   const review = state.alerts.filter((a) => isPatternAlert(a) && a.status !== "resolved").sort((a, b) => b.updatedAt - a.updatedAt);
   const recentAlerts = state.alerts.filter((a) => isPatternAlert(a) && now - a.updatedAt < 3 * 60 * MIN).sort((a, b) => b.updatedAt - a.updatedAt);
   const activity = state.activity.filter((e) => e.kind === "facility").slice(0, 8);
+  const watch = useWatchAreas();
+  const zones = simulated && watch ? HALLWAY_ZONES : [];
+  const limit = lingerMinutes(state.settings);
+  const inClass = blockAt(now).kind === "class";
+  const zonesDescription = zones.length
+    ? "Anonymous traffic at bathroom entrances, hallway and stairwell cameras, and the alerts that need a staff member to take a look."
+    : "Anonymous traffic near bathroom entrances, and the alerts that need a staff member to take a look.";
+  const lingeringAreas = inClass ? zones.filter((z) => lingering(watch?.[z.id], limit).length > 0) : [];
 
   const toggleFeed = () => {
     actions.updateSettings({ cameraFeedRunning: !feedOn }, { action: "settings.changed", target: "Simulated camera feed", prev: feedOn ? "Running" : "Paused", next: feedOn ? "Paused" : "Running" });
@@ -60,7 +72,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
     <>
       <PageHeader
         title="Hallway Intelligence"
-        description="Anonymous traffic near bathroom entrances, and the alerts that need a staff member to take a look."
+        description={zonesDescription}
         actions={
           simulated && (
             <>
@@ -101,10 +113,19 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         </div>
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className={cx("mt-6 grid grid-cols-2 gap-3", zones.length ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
         <StatTile label="Monitoring" value={status.value} sub={status.sub} icon={status.icon} tone={status.tone} />
         <StatTile label="Entrance crossings" value={monitored.length ? crossings : "—"} sub={monitored.length ? "Last 30 minutes · anonymous count" : "Nothing is being counted"} icon={Footprints} />
         <StatTile label="Busy or congested" value={monitored.length ? busyAreas.length : "—"} sub={busyAreas.length ? busyAreas.map((f) => f.name).slice(0, 2).join(", ") : "All areas normal"} icon={TriangleAlert} tone={busyAreas.some((f) => facilities[f.id].level === "congested") ? "crit" : busyAreas.length ? "warn" : "good"} />
+        {zones.length > 0 && (
+          <StatTile
+            label="Staying during class"
+            value={inClass ? lingeringAreas.length : "—"}
+            sub={!inClass ? "Only checked during class" : lingeringAreas.length ? lingeringAreas.map((z) => z.name).slice(0, 2).join(", ") : `No one past ${limit} min in a watch area`}
+            icon={Cctv}
+            tone={lingeringAreas.length ? "warn" : "good"}
+          />
+        )}
         <StatTile label="Needs staff review" value={review.length} sub={review.length ? "See the list below" : "Nothing waiting"} icon={BellRing} tone={review.length ? "warn" : "good"} emphasis={review.some((a) => a.severity === "critical")} />
       </div>
 
@@ -124,6 +145,8 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         )}
       </section>
 
+      {zones.length > 0 && <WatchAreas zones={zones} states={watch ?? {}} running={running} limit={limit} inClass={inClass} />}
+
       <section className="mt-8" aria-labelledby="traffic-h">
         <h2 id="traffic-h" className="font-display text-lg font-semibold text-ink">
           Traffic levels
@@ -142,7 +165,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         <section className="mt-8" aria-labelledby="feeds-h">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="feeds-h" className="font-display text-lg font-semibold text-ink">
-              Simulated hallway camera feeds
+              Bathroom entrance cameras
             </h2>
             <Badge tone="warn">Simulated</Badge>
             {!running && <Badge tone="muted">Paused</Badge>}
@@ -189,6 +212,11 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
                   <span className="font-mono text-xs font-semibold text-ink">{c.id}</span> {FLOOR_LABEL[c.floor]} bathroom entrance hallway · {c.location} (simulated)
                 </li>
               ))}
+            {zones.map((z) => (
+              <li key={z.id} className="flex gap-2">
+                <span className="font-mono text-xs font-semibold text-ink">{z.id}</span> {z.name} · {FLOOR_LABEL[z.floor].toLowerCase()} (simulated hallway camera, anonymous figures only)
+              </li>
+            ))}
             {simulated &&
               HALLWAY_SENSORS.map((z) => (
                 <li key={z.id} className="flex gap-2">
@@ -218,7 +246,8 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
           <ul className="mt-4 space-y-1.5 border-t border-line pt-3 text-[13px] text-ink-2">
             <li>· No cameras inside bathrooms or private spaces.</li>
             <li>· No facial recognition and no biometric identification.</li>
-            <li>· No identifying individual students from anonymous footage.</li>
+            <li>· No identifying individual students from anonymous footage, and no guessing from someone&apos;s body or build whether they are a student.</li>
+            <li>· Hallway cameras only watch public hallways and stairwells. A person staying in an area is a reason to walk by, not proof of anything.</li>
             <li>· No automatic discipline decisions.</li>
             <li>· Raw video is not kept by default.</li>
             <li>· A real deployment needs school authorization, a privacy review, notice to families and an approved retention policy.</li>
@@ -301,13 +330,128 @@ function TrafficTable({ rows, simulated }: { rows: FacilityView[]; simulated: bo
   );
 }
 
-const ALERT_ICON: Partial<Record<OpsAlert["type"], LucideIcon>> = { "pass-discrepancy": Footprints, "hallway-activity": Footprints, "movement-pattern": Activity, "bathroom-activity": TriangleAlert };
+const ALERT_ICON: Partial<Record<OpsAlert["type"], LucideIcon>> = { "pass-discrepancy": Footprints, "hallway-activity": Footprints, "movement-pattern": Activity, "bathroom-activity": TriangleAlert, "area-lingering": Cctv };
+
+type FloorFilter = "all" | `${FloorId}`;
+
+/** Hallway and stairwell cameras with watch areas (administrators of demo schools). */
+function WatchAreas({ zones, states, running, limit, inClass }: { zones: WatchZone[]; states: Record<string, ZoneState>; running: boolean; limit: number; inClass: boolean }) {
+  const [floor, setFloor] = useState<FloorFilter>("all");
+  const shown = zones.filter((z) => floor === "all" || String(z.floor) === floor);
+  const floors = [...new Set(zones.map((z) => z.floor))].sort();
+  return (
+    <section className="mt-8" aria-labelledby="watch-h">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="watch-h" className="font-display text-lg font-semibold text-ink">
+          Hallway and stairwell cameras
+        </h2>
+        <Badge tone="warn">Simulated</Badge>
+        {!running && <Badge tone="muted">Paused</Badge>}
+      </div>
+      <p className="mb-3 max-w-3xl text-[13px] text-ink-3">
+        Drawn by RealPass, not video. Each fictional camera watches a public hallway or the space under a stairwell and times how long anonymous figures stay. It can&apos;t tell who anyone is, or whether
+        someone is a student, a teacher or a visitor. During class, anyone staying past the limit raises an alert so a staff member can walk by and ask for a pass code.
+      </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <Segmented<FloorFilter>
+          label="Show cameras on"
+          size="sm"
+          value={floor}
+          onChange={setFloor}
+          options={[{ value: "all", label: "All floors" }, ...floors.map((f) => ({ value: String(f) as FloorFilter, label: FLOOR_LABEL[f] }))]}
+        />
+        <LingerLimit />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {shown.map((z) => (
+          <WatchPanel key={z.id} zone={z} state={states[z.id]} running={running} limit={limit} inClass={inClass} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function WatchPanel({ zone, state, running, limit, inClass }: { zone: WatchZone; state: ZoneState | undefined; running: boolean; limit: number; inClass: boolean }) {
+  const now = useNow();
+  const staying = lingering(state, limit).length;
+  const flagging = inClass && staying > 0;
+  return (
+    <article className={cx("overflow-hidden rounded-2xl border bg-white", flagging ? "border-warn/60" : "border-line")} aria-label={`${zone.id} ${zone.name}`}>
+      <div className="bg-[#101418]">
+        <WatchAreaView zone={zone} state={state} now={now} running={running} limit={limit} flagging={flagging} />
+      </div>
+      <div className="px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-ink">{zone.name}</h3>
+          <span className="text-xs text-ink-3">
+            {FLOOR_LABEL[zone.floor]} · {zone.kind === "stairwell" ? "Stairwell" : "Hallway"}
+          </span>
+        </div>
+        <dl className="mt-2 grid grid-cols-3 gap-2 text-[13px]">
+          <div>
+            <dt className="text-[11px] text-ink-3">In view now</dt>
+            <dd className="tabular font-semibold text-ink">{inView(state).length}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-ink-3">Came by, 30 min</dt>
+            <dd className="tabular font-semibold text-ink">{crossingsLast30(state)}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-ink-3">Staying {limit}+ min</dt>
+            <dd className={cx("tabular font-semibold", flagging ? "text-warn-ink" : "text-ink")}>{staying}</dd>
+          </div>
+        </dl>
+        <p className="mt-2 text-xs text-ink-3">
+          {flagging
+            ? "Flagged for a staff walk-by. A pattern, not a violation."
+            : staying > 0
+              ? "Not class time, so people gathering here is not flagged."
+              : inClass
+                ? "Nothing to check right now."
+                : "Only checked during class periods."}
+        </p>
+      </div>
+    </article>
+  );
+}
+
+const LINGER_OPTIONS = [2, 3, 4, 5, 7, 10, 15, 20, 30];
+
+/** How many minutes in a watch area during class counts as staying. Administrators only. */
+export function LingerLimit() {
+  const { state, actions } = useDemo();
+  const toast = useToast();
+  const value = lingerMinutes(state.settings);
+  if (state.role !== "admin") return null;
+  return (
+    <label className="flex items-center gap-2 text-[13px] text-ink-2">
+      <span className="font-semibold text-ink">Flag after</span>
+      <select
+        className="h-9 rounded-lg border border-line bg-white px-2 text-[13px] text-ink"
+        value={value}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          actions.updateSettings({ lingerMinutes: next }, { action: "settings.changed", target: "Hallway camera lingering limit", prev: `${value} minutes`, next: `${next} minutes` });
+          toast(`People staying ${next}+ minutes during class will be flagged.`, "good");
+        }}
+      >
+        {(LINGER_OPTIONS.includes(value) ? LINGER_OPTIONS : [...LINGER_OPTIONS, value].sort((a, b) => a - b)).map((m) => (
+          <option key={m} value={m}>
+            {m} minutes
+          </option>
+        ))}
+      </select>
+      <span>in a watch area during class</span>
+    </label>
+  );
+}
 
 function ReviewCard({ alert: a }: { alert: OpsAlert }) {
   const { actions } = useDemo();
   const toast = useToast();
   const Icon = ALERT_ICON[a.type] ?? BellRing;
   const asked = a.status === "acknowledged";
+  const [checking, setChecking] = useState(false);
   return (
     <article className={cx("rounded-2xl border bg-white p-4", a.severity === "warning" ? "border-warn/50" : "border-line")} aria-label={a.title}>
       <div className="flex items-start gap-3">
@@ -318,6 +462,7 @@ function ReviewCard({ alert: a }: { alert: OpsAlert }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="text-[15px] font-semibold text-ink">{a.title}</h3>
             <Badge tone="muted">{a.type === "occupancy-unreliable" ? "Count check, not about anyone" : "Pattern, not a violation"}</Badge>
+            {a.zoneId && <Badge tone="muted">{a.zoneId}</Badge>}
             {asked && <Badge tone="brand">Staff asked to check</Badge>}
           </div>
           <p className="mt-1 text-sm text-ink">{a.detail}</p>
@@ -350,7 +495,13 @@ function ReviewCard({ alert: a }: { alert: OpsAlert }) {
         >
           Mark reviewed
         </Button>
+        {(a.type === "area-lingering" || a.type === "pass-discrepancy") && (
+          <Button variant="secondary" icon={KeyRound} onClick={() => setChecking(true)}>
+            Check a pass code
+          </Button>
+        )}
       </div>
+      {checking && <PassCheckDialog onClose={() => setChecking(false)} />}
     </article>
   );
 }

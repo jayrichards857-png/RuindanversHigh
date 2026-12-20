@@ -21,9 +21,10 @@ import { congestionLevel } from "./passes";
 import { resolvePolicy } from "./policy";
 import { mulberry32, pick, skewed } from "./random";
 import { reducer, type Action, type Actor } from "./reducer";
-import { demandFactor, firstBell, lastBell, minuteOfDay } from "./schedule";
-import { CHAT_STAFF, FACILITIES, HALLWAY_SENSORS, PERSONA, REASONS, STUDENTS, TEACHERS, bathroomsFor, getDestination, getFacility, getTeacher, localize } from "./school";
-import type { CameraEvent, CongestionLevel, DemoState, FacilityId, FacilityState, OccupancySample } from "./types";
+import { blockAt, demandFactor, firstBell, lastBell, minuteOfDay } from "./schedule";
+import { CHAT_STAFF, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, PERSONA, REASONS, STUDENTS, TEACHERS, bathroomsFor, getDestination, getFacility, getTeacher, localize } from "./school";
+import type { CameraEvent, CongestionLevel, DemoState, FacilityId, FacilityState, OccupancySample, ZoneState } from "./types";
+import { advanceZones, createZones, lingerMinutes, lingering } from "./zones";
 
 const MIN = 60_000;
 const MAX_EVENTS = 60;
@@ -44,6 +45,12 @@ export interface SimState {
   /** Last value of each monitoring signal, so alerts fire on change only. */
   signals: Record<string, string>;
   lastLogged: Partial<Record<FacilityId, number>>;
+  /**
+   * Simulated hallway camera watch areas (anonymous figures only). Demo schools
+   * only; real schools have none until approved hardware exists. Optional so
+   * records saved before watch areas existed still load.
+   */
+  zones?: Record<string, ZoneState>;
 }
 
 export interface World {
@@ -90,6 +97,7 @@ export function createSim(state: DemoState, mode: SimMode, realNow: number, rnd:
     chat: { cursor: Math.floor(rnd() * CHAT_SCRIPT.length), nextAt: realNow + 45_000, queue: [] },
     signals: {},
     lastLogged: {},
+    zones: mode === "simulated" ? createZones(start, rnd) : {},
   };
 }
 
@@ -150,6 +158,7 @@ export function step(world: World, realNow: number, rnd: () => number = Math.ran
   state = reducer(state, { type: "TICK", now: t });
 
   if (sim.mode === "simulated") {
+    sim = advanceWatchAreas(state, sim, t, rnd);
     sim = advanceFacilities(state, sim, t, rnd);
     const paused = state.settings.simulationPaused;
     if (!paused) {
@@ -178,6 +187,24 @@ export function step(world: World, realNow: number, rnd: () => number = Math.ran
   }
   const mon = monitor(state, sim, t);
   return { state: apply(state, mon.actions), sim: mon.sim };
+}
+
+/** Hallway camera watch areas follow the same pause rules as the bathroom feeds. */
+function advanceWatchAreas(state: DemoState, sim: SimState, t: number, rnd: () => number): SimState {
+  if (!HALLWAY_ZONES.length || state.settings.simulationPaused || !state.settings.cameraFeedRunning) return sim;
+  let zones = sim.zones ?? {};
+  const has = HALLWAY_ZONES.every((z) => zones[z.id]);
+  const from = has ? Math.min(...HALLWAY_ZONES.map((z) => zones[z.id].asOf)) : t;
+  // The feed was paused while the rest of the school kept time: resume where
+  // it stopped (figures keep the time they had) instead of replaying the gap.
+  const gap = has && sim.lastTick - from > 3000 ? sim.lastTick - from : 0;
+  if (gap) {
+    const shifted: Record<string, ZoneState> = {};
+    for (const [id, z] of Object.entries(zones)) shifted[id] = { ...z, asOf: z.asOf + gap, people: z.people.map((p) => ({ ...p, since: p.since + gap, leaveAt: p.leaveAt + gap })) };
+    zones = shifted;
+  }
+  if (has && t - (from + gap) < 1500) return gap ? { ...sim, zones } : sim;
+  return { ...sim, zones: advanceZones(zones, has ? from + gap : t, t, rnd) };
 }
 
 function advanceFacilities(state: DemoState, sim: SimState, t: number, rnd: () => number): SimState {
@@ -316,6 +343,13 @@ export function queueCheckReply(sim: SimState, me: string, floor: number, real: 
 export function checkRequest(state: DemoState, alertId: string): { text: string; floor: number } | null {
   const a = state.alerts.find((x) => x.id === alertId);
   if (!a) return null;
+  const watch = HALLWAY_ZONES.find((z) => z.id === a.zoneId);
+  if (watch) {
+    return {
+      text: `Can someone near ${watch.name.toLowerCase()} (${FLOOR_LABEL[watch.floor].toLowerCase()}) take a quick walk by? A simulated hallway camera shows people have stayed ${watch.area} for a while during class (anonymous count, nobody identified). Please ask anyone there for their pass code.`,
+      floor: watch.floor,
+    };
+  }
   const zone = HALLWAY_SENSORS.find((z) => z.id === a.sensorId);
   const place = zone ? `the ${zone.area}` : a.facilityId ? `the hallway outside the ${getFacility(a.facilityId).name.toLowerCase()}` : a.destinationId ? `the ${getDestination(a.destinationId).name.toLowerCase()}` : "the hallway";
   const floor = zone?.floor ?? (a.facilityId ? getFacility(a.facilityId).floor : 2);
@@ -461,6 +495,43 @@ function monitor(state: DemoState, sim: SimState, now: number): { actions: Actio
             : { type: "RESOLVE_ALERT", now, key: `occupancy:${meta.id}`, note: "Estimate reconciles again" },
         ),
       );
+    }
+  }
+
+  // Hallway camera watch areas: anonymous figures that stay during class.
+  if (simulated && running && HALLWAY_ZONES.length) {
+    const block = blockAt(now);
+    const limit = lingerMinutes(state.settings);
+    for (const zone of HALLWAY_ZONES) {
+      const key = `linger:${zone.id}`;
+      const stay = block.kind === "class" ? lingering(sim.zones?.[zone.id], limit) : [];
+      const wasQuiet = (signals[key] ?? "none") === "none";
+      signal(key, stay.length ? `n${stay.length}` : "none", () => {
+        if (!stay.length) {
+          actions.push({ type: "RESOLVE_ALERT", now, key, note: block.kind === "class" ? "Nobody stays in the area any more (simulated camera)" : "Class period ended" });
+          return;
+        }
+        // A new group raises an alert; a changing count only updates one still open,
+        // so an alert someone marked reviewed is not reopened for the same people.
+        if (!wasQuiet && !state.alerts.some((a) => a.key === key && a.status !== "resolved")) return;
+        const n = stay.length;
+        const passes = state.passes.filter((p) => p.status === "active" && (getDestination(p.destinationId)?.floor === zone.floor || getTeacher(p.teacherId)?.floor === zone.floor)).length;
+        actions.push({
+          type: "UPSERT_ALERT",
+          now,
+          spec: {
+            key,
+            type: "area-lingering",
+            severity: "info",
+            scope: "admin",
+            source: "anonymous-sensors",
+            zoneId: zone.id,
+            title: "People staying in an area during class",
+            detail: `${n} ${n === 1 ? "person has" : "people have"} stayed ${zone.area} for ${limit}+ minutes during ${block.label}. Active passes that leave from or go to the ${FLOOR_LABEL[zone.floor].toLowerCase()} right now: ${passes}.`,
+            why: `A simulated hallway camera counts anonymous figures in this watch area and times how long each stays. It can't tell who anyone is, or whether they are students, staff or visitors, and passes don't record where a student is at any moment, so this is not evidence that anyone is skipping. A staff member can take a quick walk by and ask any student there to show their pass code. An administrator sets the ${limit}-minute limit in Hallway Intelligence or Settings → Bathrooms.`,
+          },
+        });
+      });
     }
   }
   return { actions, sim: { ...sim, signals, lastLogged } };

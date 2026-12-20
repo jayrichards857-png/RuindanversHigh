@@ -231,10 +231,10 @@ export function DestinationCapacity() {
 
 export function PrivacySafeguards({ columns = 1 }: { columns?: 1 | 2 }) {
   const items = [
-    ["Entrance zones only", "Simulated cameras represent public hallway views of facility entrances. No camera is ever placed or simulated inside a bathroom."],
+    ["Public areas only", "Simulated cameras show public hallways, stairwells and the outside of bathroom entrances. No camera is ever placed or simulated inside a bathroom or any other private space."],
     ["No facial recognition", "The system does not detect, store or compare faces."],
     ["No biometric identification", "No gait, body, voice or other biometric signatures are collected."],
-    ["Anonymous aggregate events", "The only outputs are entry and exit counts and occupancy estimates."],
+    ["Anonymous aggregate events", "The only outputs are entry and exit counts, occupancy estimates, and how long anonymous figures stay in a hallway watch area."],
     ["Never linked to students", "Counts are compared only with the total number of passes. They are never matched to a pass, a schedule or a student record."],
     ["Short retention", "Designed for counts to be aggregated by minute; raw events would roll off after 24 hours."],
   ];

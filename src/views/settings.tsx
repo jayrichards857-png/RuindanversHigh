@@ -6,7 +6,9 @@ import { PrivacySafeguards } from "@/components/facility";
 import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
-import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DESTINATIONS, DISTRICT, FACILITIES, PERSONA, SCHOOL, SUBSTITUTES, getStudent, getTeacher } from "@/lib/school";
+import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DESTINATIONS, DISTRICT, FACILITIES, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, getStudent, getTeacher } from "@/lib/school";
+import { lingerMinutes } from "@/lib/zones";
+import { LingerLimit } from "./hallways";
 import { WEEKDAY_LABEL, formatMinuteOfDay, fromTimeInput, scheduleForDate, toTimeInput, validatePeriods } from "@/lib/schedule";
 import type { AuditAction, AutoApprovalSettings, BellPeriod, BellSchedule, Permissions, Settings, Weekday } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
@@ -19,7 +21,7 @@ type Category = "school" | "rules" | "bathrooms" | "demo" | "schedules" | "permi
 const SECTIONS: { value: Category; label: string; description: string; icon: typeof Users; group: "everyday" | "advanced" }[] = [
   { value: "school", label: "School info", description: "Name, address, time zone", icon: Building, group: "everyday" },
   { value: "rules", label: "Pass rules", description: "Time limits, how many out at once", icon: SlidersHorizontal, group: "everyday" },
-  { value: "bathrooms", label: "Bathrooms", description: "Automatic approval, capacity, busy levels", icon: Cctv, group: "everyday" },
+  { value: "bathrooms", label: "Bathrooms", description: "Automatic approval, capacity, hallway cameras", icon: Cctv, group: "everyday" },
   { value: "demo", label: "Demo and pause", description: "Pause the simulation, reset the demo", icon: FlaskConical, group: "everyday" },
   { value: "schedules", label: "Bell schedules", description: "Periods and which days use them", icon: CalendarClock, group: "advanced" },
   { value: "permissions", label: "Permissions", description: "What teachers and staff can do", icon: Users, group: "advanced" },
@@ -537,6 +539,23 @@ export function AutoApprovalCard() {
 
 /* -------------------------------- Facilities ------------------------------- */
 
+function HallwayCamerasCard() {
+  const { state } = useDemo();
+  const session = useSession();
+  return (
+    <Card title="Hallway cameras" icon={Cctv}>
+      <p className="text-[13px] text-ink-2">
+        {session.simMode === "simulated" ? "Simulated" : "Connected"} cameras watch {HALLWAY_ZONES.length} public hallway and stairwell areas and time how long anonymous people stay. During class, anyone staying past this
+        limit raises an alert for staff to walk by. It never identifies anyone.
+      </p>
+      <div className="mt-3">
+        <LingerLimit />
+      </div>
+      <p className="mt-2 text-xs text-ink-3">Currently {lingerMinutes(state.settings)} minutes. Changes are saved in the change history.</p>
+    </Card>
+  );
+}
+
 function FacilitiesCategory() {
   const { state } = useDemo();
   const s = state.settings;
@@ -825,7 +844,7 @@ function PrivacyCategory() {
           <PrivacySafeguards columns={2} />
         </div>
         <p className="mt-3 text-xs text-ink-3">
-          These safeguards are part of the design and cannot be turned off: hallway sensors at bathroom entrances only, never inside; no images stored; no facial recognition or
+          These safeguards are part of the design and cannot be turned off: cameras and sensors only in public hallways, stairwells and outside bathroom entrances, never inside; no images stored; no facial recognition or
           biometrics; counts are never matched to a pass or a student.
         </p>
       </Card>
@@ -1096,6 +1115,7 @@ export function SettingsView() {
             <div className="space-y-6">
               <AutoApprovalCard />
               <FacilitiesCategory />
+              {HALLWAY_ZONES.length > 0 && <HallwayCamerasCard />}
             </div>
           )}
           {current.value === "permissions" && <PermissionsCategory />}

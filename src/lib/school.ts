@@ -6,6 +6,7 @@ import type {
   FloorId,
   Student,
   Teacher,
+  WatchZone,
 } from "./types";
 
 /** Every person and place below is fictional demo data. */
@@ -299,6 +300,21 @@ export const HALLWAY_SENSORS: { id: string; name: string; floor: FloorId; area: 
   { id: "SEN-3W", name: "West wing hallway", floor: 3, area: "third-floor west wing hallway" },
 ];
 
+/**
+ * Simulated hallway cameras with a watch area: main hallways and the spaces
+ * under or beside stairwells, two per floor. They count anonymous people and
+ * time how long each stays in view; they never identify anyone and never look
+ * into a bathroom. Areas not listed here are not monitored.
+ */
+export const HALLWAY_ZONES: WatchZone[] = [
+  { id: "CAM-1M", floor: 1, kind: "hallway", name: "First-floor main hallway", area: "in the first-floor main hallway", view: "Looking down the main hall from the front office" },
+  { id: "CAM-1U", floor: 1, kind: "stairwell", name: "Under the east stairwell", area: "under the east stairwell", view: "Alcove beneath the east stairs, by Room 108" },
+  { id: "CAM-2M", floor: 2, kind: "hallway", name: "Second-floor main hallway", area: "in the second-floor main hallway", view: "Looking down the center hall toward Room 230" },
+  { id: "CAM-2U", floor: 2, kind: "stairwell", name: "Under the west stairwell", area: "under the west stairwell", view: "Alcove beneath the west stairs to the third floor" },
+  { id: "CAM-3M", floor: 3, kind: "hallway", name: "Third-floor main hallway", area: "in the third-floor main hallway", view: "Looking down the west hall from Room 301" },
+  { id: "CAM-3L", floor: 3, kind: "stairwell", name: "Third-floor stairwell landing", area: "on the third-floor stairwell landing", view: "Top landing of the east stairs" },
+];
+
 /** Staff who appear in Teacher Chat (fictional). */
 export const CHAT_STAFF = [
   { name: "Mr. Okafor", role: "Biology" },
@@ -343,6 +359,8 @@ export interface SchoolDirectory {
   facilities: FacilityMeta[];
   cameras: { id: string; floor: FloorId; location: string }[];
   sensors: { id: string; name: string; floor: FloorId; area: string }[];
+  /** Hallway camera watch areas (lingering during class). Empty for schools without them. */
+  zones: WatchZone[];
   /** Template name → this school's name, used to localize scripted demo text. Demo schools only. */
   nameMap: [string, string][];
 }
@@ -362,6 +380,7 @@ export const TEMPLATE_DIRECTORY: SchoolDirectory = clone({
   facilities: FACILITIES,
   cameras: CAMERAS,
   sensors: HALLWAY_SENSORS,
+  zones: HALLWAY_ZONES,
   nameMap: [],
 });
 
@@ -410,6 +429,7 @@ export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDi
   replaceAll(DESTINATIONS, dir.destinations);
   replaceAll(CAMERAS, dir.cameras);
   replaceAll(HALLWAY_SENSORS, dir.sensors);
+  replaceAll(HALLWAY_ZONES, dir.zones ?? []);
   replaceAll(FACILITIES, dir.facilities);
   ORIGINAL_NAMES.clear();
   for (const d of DESTINATIONS) ORIGINAL_NAMES.set(d.id, { name: d.name, shortName: d.shortName });
@@ -427,7 +447,7 @@ export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDi
 
 /** The directory currently installed (for the server to store, or tests). */
 export function currentDirectory(): SchoolDirectory {
-  return clone({ school: SCHOOL, personas: PERSONA, teachers: TEACHERS, students: STUDENTS, substitutes: SUBSTITUTES, adminStaff: ADMIN_STAFF, chatStaff: CHAT_STAFF, destinations: DESTINATIONS, facilities: FACILITIES, cameras: CAMERAS, sensors: HALLWAY_SENSORS, nameMap: [] });
+  return clone({ school: SCHOOL, personas: PERSONA, teachers: TEACHERS, students: STUDENTS, substitutes: SUBSTITUTES, adminStaff: ADMIN_STAFF, chatStaff: CHAT_STAFF, destinations: DESTINATIONS, facilities: FACILITIES, cameras: CAMERAS, sensors: HALLWAY_SENSORS, zones: HALLWAY_ZONES, nameMap: [] });
 }
 
 export const getStudent = (id: string) => studentIndex.get(id)!;

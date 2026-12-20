@@ -9,6 +9,7 @@
  * the working set stay in the database until the school's retention settings
  * remove them (see purgeExpired).
  */
+import { demoDirectory, isDemoCode } from "@/lib/demo-schools";
 import type { SchoolDirectory } from "@/lib/school";
 import type { SimState, World } from "@/lib/engine";
 import type { Announcement, AuditEntry, ChatMessage, Coverage, DemoState, Destination, OpsAlert, Pass, Role, Settings, Student, StudentException, Teacher, ActivityEvent } from "@/lib/types";
@@ -112,7 +113,9 @@ export function loadDirectory(db: Db, schoolId: string): SchoolDirectory {
       ...(r.facility_id ? { facilityId: r.facility_id as Destination["facilityId"] } : {}),
     }),
   );
-  return { ...rest, school: { ...rest.school, name: school.name }, teachers, students, destinations };
+  // Demo schools stored before hallway watch areas existed pick them up from the demo template.
+  const zones = rest.zones ?? (school.is_demo && isDemoCode(school.code) ? demoDirectory(school.code).zones : []);
+  return { ...rest, zones, school: { ...rest.school, name: school.name }, teachers, students, destinations };
 }
 
 /* ------------------------------------------------------------------ */

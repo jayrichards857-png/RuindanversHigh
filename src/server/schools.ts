@@ -135,6 +135,7 @@ export function createRealSchool(db: Db, input: NewSchool, realNow = Date.now())
     // shown as monitored until approved hardware reports.
     cameras: [],
     sensors: [],
+    zones: [],
     nameMap: [],
   };
   let token = "";

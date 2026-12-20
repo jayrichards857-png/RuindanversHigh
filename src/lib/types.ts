@@ -27,6 +27,48 @@ export type View =
 
 export type FloorId = 1 | 2 | 3;
 
+/**
+ * A simulated hallway camera's watch area: a public hallway or the space under
+ * or beside a stairwell. Never a bathroom interior or any other private space.
+ */
+export interface WatchZone {
+  id: string;
+  floor: FloorId;
+  kind: "hallway" | "stairwell";
+  /** Short name, e.g. "Under the east stairwell". */
+  name: string;
+  /** Used in sentences: "2 people have stayed {area}", e.g. "under the east stairwell". */
+  area: string;
+  /** Where the camera points. */
+  view: string;
+}
+
+/**
+ * One anonymous figure in a watch area. The id is a throwaway track number
+ * that exists only while the figure is in view; it is never linked to a
+ * person, a pass or a face. Times are school ms.
+ */
+export interface ZonePerson {
+  id: string;
+  since: number;
+  leaveAt: number;
+  /** Horizontal position (0–1). Walkers move across; others stay put. */
+  x: number;
+  y: number;
+  still: boolean;
+  dir: 1 | -1;
+}
+
+export interface ZoneState {
+  id: string;
+  people: ZonePerson[];
+  /** School ms the counts were last updated (frozen while the feed is paused). */
+  asOf: number;
+  /** People who came into view per minute, last 30 minutes. */
+  crossings: { t: number; n: number }[];
+  seq: number;
+}
+
 export type DestinationKind = "bathroom" | "nurse" | "office" | "library" | "counseling";
 
 export interface Destination {
@@ -242,7 +284,8 @@ export type AlertType =
   | "hallway-activity"
   | "movement-pattern"
   | "pass-demand"
-  | "pass-discrepancy";
+  | "pass-discrepancy"
+  | "area-lingering";
 
 /** Where an alert's information comes from. Anonymous sources never name a student. */
 export type AlertSource = "pass-records" | "anonymous-sensors" | "pass-requests" | "staff" | "system";
@@ -281,6 +324,8 @@ export interface OpsAlert {
   source?: AlertSource;
   /** Simulated sensor zone for anonymous hallway alerts. */
   sensorId?: string;
+  /** Hallway camera watch area for anonymous lingering alerts. */
+  zoneId?: string;
   history: AlertEvent[];
 }
 
@@ -490,6 +535,11 @@ export interface Settings {
   simulationPaused: boolean;
   /** Generate simulated AI movement alerts. */
   aiAlerts: boolean;
+  /**
+   * Minutes an anonymous person may stay in a hallway camera's watch area
+   * during class before staff are asked to take a look. Missing = 5.
+   */
+  lingerMinutes?: number;
   /** School default: max students from one class out at once. */
   classPassLimit: number;
   /** Per-class overrides set by teachers where permitted. */

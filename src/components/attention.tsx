@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   Timer,
   Toilet,
+  Cctv,
   UserCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -31,7 +32,7 @@ import { Button, cx } from "./ui";
 const MIN = 60_000;
 
 /** Alert types that belong on the administrator's "Needs attention" list. */
-const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand", "pass-discrepancy"];
+const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand", "pass-discrepancy", "area-lingering"];
 
 export function needsAttention(state: DemoState): OpsAlert[] {
   const rank = { critical: 0, warning: 1, info: 2 };
@@ -59,6 +60,7 @@ const TYPE_ICON: Partial<Record<OpsAlert["type"], LucideIcon>> = {
   "movement-pattern": Radar,
   "pass-demand": ClipboardList,
   "pass-discrepancy": ArrowLeftRight,
+  "area-lingering": Cctv,
 };
 
 function AlertIcon({ type }: { type: OpsAlert["type"] }) {
@@ -132,7 +134,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
       reason: {
         label: "What happened?",
         required: true,
-        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" || alert.type === "pass-discrepancy" ? ["Staff checked, all clear", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
+        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" || alert.type === "pass-discrepancy" || alert.type === "area-lingering" ? ["Staff checked, all clear", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
       },
     });
     if (r.ok) {
@@ -169,7 +171,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
                 {next.label}
               </Button>
             )}
-            {!resolved && alert.type === "pass-discrepancy" && (
+            {!resolved && (alert.type === "pass-discrepancy" || alert.type === "area-lingering") && (
               <Button size="sm" variant="secondary" icon={KeyRound} onClick={() => setChecking(true)}>
                 Check a pass code
               </Button>
@@ -238,6 +240,7 @@ function nextAction(a: OpsAlert): Next | null {
     case "hallway-activity":
     case "movement-pattern":
     case "pass-discrepancy":
+    case "area-lingering":
       return { kind: "ask", label: "Ask staff to check", icon: MessagesSquare };
     case "pass-demand":
     case "capacity":

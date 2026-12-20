@@ -5,14 +5,14 @@ import { useState } from "react";
 import { AttentionCard } from "@/components/attention";
 import { PassCheckDialog } from "@/components/pass-check";
 import { Button, EmptyState, PageHeader, Segmented } from "@/components/ui";
-import { CAMERAS, HALLWAY_SENSORS } from "@/lib/school";
+import { CAMERAS, HALLWAY_SENSORS, HALLWAY_ZONES } from "@/lib/school";
 import type { AlertType, OpsAlert } from "@/lib/types";
 import { useDemo, useSession } from "@/state/demo";
 
 const GROUPS: Record<"passes" | "bathrooms" | "ai" | "other", AlertType[]> = {
   passes: ["pass-overdue", "pass-unresolved", "return-unconfirmed", "pass-approaching"],
   bathrooms: ["bathroom-activity", "pass-discrepancy", "capacity", "closure", "occupancy-unreliable"],
-  ai: ["hallway-activity", "movement-pattern", "pass-demand"],
+  ai: ["hallway-activity", "movement-pattern", "pass-demand", "area-lingering"],
   other: ["feed-paused"],
 };
 type Group = "all" | "passes" | "bathrooms" | "ai";
@@ -91,7 +91,8 @@ export function AlertsView() {
           <li>
             {simulated ? (
               <>
-                <span className="font-medium text-ink">Monitored areas in this demo:</span> the bathroom entrance hallways ({CAMERAS.map((c) => c.id).join(", ")}) and {HALLWAY_SENSORS.map((z) => `${z.name.toLowerCase()} (${z.id})`).join(", ")}. Everywhere else is not monitored. All readings are simulated.
+                <span className="font-medium text-ink">Monitored areas in this demo:</span>{" "}
+                {[`the bathroom entrance hallways (${CAMERAS.map((c) => c.id).join(", ")})`, ...HALLWAY_SENSORS.map((z) => `${z.name.toLowerCase()} (${z.id})`), ...HALLWAY_ZONES.map((z) => `${z.name.toLowerCase()} (${z.id}, hallway camera)`)].join(", ")}. Everywhere else is not monitored. All readings are simulated.
               </>
             ) : (
               <>

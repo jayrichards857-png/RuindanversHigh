@@ -33,7 +33,7 @@ import { reducer, type Action, type Actor } from "@/lib/reducer";
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { PERSONA, applyDirectory, syncDirectory, type SchoolDirectory } from "@/lib/school";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
-import type { Announcement, AuditEntry, DemoState, DestinationPolicy, FacilityId, Role, Settings, StudentException } from "@/lib/types";
+import type { Announcement, AuditEntry, DemoState, DestinationPolicy, FacilityId, Role, Settings, StudentException, ZoneState } from "@/lib/types";
 import type { Snapshot } from "@/server/snapshot";
 
 export { actorFor, chatIdentity };
@@ -116,6 +116,7 @@ const ClockContext = createContext<number>(0);
 const FacilityContext = createContext<Record<FacilityId, FacilityView> | null>(null);
 const FacilityControlsContext = createContext<FacilityControls | null>(null);
 const SessionContext = createContext<SessionInfo | null>(null);
+const ZonesContext = createContext<Record<string, ZoneState> | null>(null);
 
 export function useDemo() {
   const ctx = useContext(DemoContext);
@@ -138,6 +139,14 @@ export function useFacilityControls() {
   const ctx = useContext(FacilityControlsContext);
   if (!ctx) throw new Error("useFacilityControls must be used inside <DemoProvider>");
   return ctx;
+}
+
+/**
+ * Simulated hallway camera watch areas (anonymous figures only). Administrators
+ * of demo schools only; null for everyone else and for real schools.
+ */
+export function useWatchAreas() {
+  return useContext(ZonesContext);
 }
 
 export function useSession() {
@@ -526,14 +535,25 @@ function buildActions(ref: DepsHolder): DemoActions {
 /* Shared rendering                                                    */
 /* ------------------------------------------------------------------ */
 
-function Providers(props: { state: DemoState; actions: DemoActions; now: number; views: Record<FacilityId, FacilityView>; controls: FacilityControls; session: SessionInfo; children: ReactNode }) {
+function Providers(props: {
+  state: DemoState;
+  actions: DemoActions;
+  now: number;
+  views: Record<FacilityId, FacilityView>;
+  controls: FacilityControls;
+  session: SessionInfo;
+  zones: Record<string, ZoneState> | null;
+  children: ReactNode;
+}) {
   const value = useMemo(() => ({ state: props.state, actions: props.actions }), [props.state, props.actions]);
   return (
     <SessionContext.Provider value={props.session}>
       <DemoContext.Provider value={value}>
         <ClockContext.Provider value={props.now}>
           <FacilityControlsContext.Provider value={props.controls}>
-            <FacilityContext.Provider value={props.views}>{props.children}</FacilityContext.Provider>
+            <FacilityContext.Provider value={props.views}>
+              <ZonesContext.Provider value={props.zones}>{props.children}</ZonesContext.Provider>
+            </FacilityContext.Provider>
           </FacilityControlsContext.Provider>
         </ClockContext.Provider>
       </DemoContext.Provider>
@@ -737,7 +757,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   );
 
   return (
-    <Providers state={state} actions={actions} now={now} views={views} controls={controls} session={session}>
+    <Providers state={state} actions={actions} now={now} views={views} controls={controls} session={session} zones={snap.sim.zones ?? null}>
       {children}
       <SyncNotice message={notice} onClose={() => setNotice(null)} />
     </Providers>
@@ -896,7 +916,7 @@ export function LocalDemoProvider({ code, role, resume = false, onExit, children
   );
 
   return (
-    <Providers state={world.state} actions={actions} now={now} views={views} controls={controls} session={session}>
+    <Providers state={world.state} actions={actions} now={now} views={views} controls={controls} session={session} zones={world.state.role === "admin" ? (world.sim.zones ?? null) : null}>
       {children}
     </Providers>
   );

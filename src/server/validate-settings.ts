@@ -10,7 +10,7 @@ const FACILITY_IDS = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "
 const SETTINGS_KEYS: (keyof Settings)[] = [
   "autoApproval", "autoDecideSeconds", "pendingExpiryMinutes", "backgroundActivity", "cameraFeedRunning", "simulationPaused", "aiAlerts",
   "classPassLimit", "classLimits", "maxSchoolwidePasses", "busyThresholdPct", "congestedThresholdPct", "facilityCapacity", "policies",
-  "escalation", "periodRules", "gradeRules", "schedule", "general", "permissions", "privacy",
+  "escalation", "periodRules", "gradeRules", "schedule", "general", "permissions", "privacy", "lingerMinutes",
 ];
 /** Simulation controls: only demo schools have a simulation. */
 export const SIMULATION_KEYS: (keyof Settings)[] = ["autoDecideSeconds", "backgroundActivity", "cameraFeedRunning", "simulationPaused", "aiAlerts"];
@@ -46,6 +46,7 @@ export function validateSettings(input: unknown): Settings {
   bool(aa, "staffCanApproveFull", false);
   num(s, "autoDecideSeconds", { min: 0, max: 600 });
   num(s, "pendingExpiryMinutes", { min: 1, max: 60 });
+  num(s, "lingerMinutes", { min: 2, max: 30, int: true, optional: true });
   for (const k of ["backgroundActivity", "cameraFeedRunning", "simulationPaused", "aiAlerts"]) bool(s, k, false);
   num(s, "classPassLimit", { min: 1, max: 30, int: true });
   for (const [k, v] of Object.entries(obj(s.classLimits, "classLimits"))) num({ [k]: v }, k, { min: 1, max: 30, int: true });

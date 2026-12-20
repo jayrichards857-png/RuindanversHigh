@@ -30,7 +30,7 @@ export interface Actor {
 export const SYSTEM: Actor = { name: "RealPass system", role: "System" };
 
 export type AlertSpec = Pick<OpsAlert, "key" | "type" | "severity" | "title" | "detail" | "scope"> &
-  Partial<Pick<OpsAlert, "facilityId" | "destinationId" | "passId" | "teacherId" | "why" | "source" | "sensorId">>;
+  Partial<Pick<OpsAlert, "facilityId" | "destinationId" | "passId" | "teacherId" | "why" | "source" | "sensorId" | "zoneId">>;
 
 export type Action =
   | { type: "SET_ROLE"; role: Role }

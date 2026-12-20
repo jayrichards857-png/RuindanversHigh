@@ -318,7 +318,7 @@ function StatusDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const [until, setUntil] = useState("");
   const needsReason = status !== "available";
   const valid = !needsReason || reason.trim().length >= 3;
-  const untilMs = until === "" ? undefined : until === "eod" ? new Date(now).setHours(15, 20, 0, 0) : now + Number(until) * 60_000;
+  const untilMs = until === "" ? undefined : until === "eod" ? new Date(now).setUTCHours(15, 20, 0, 0) : now + Number(until) * 60_000;
   const active = state.passes.filter((x) => x.status === "active" && x.destinationId === id).length;
 
   const save = () => {

@@ -210,7 +210,7 @@ export function buildNotifications(
   }
 
   /* Teacher Chat: the latest messages from other staff */
-  const me = role === "admin" ? "Dr. Marsh" : "Mr. Okafor";
+  const me = role === "admin" ? PERSONA.admin.short : getTeacher(PERSONA.teacherId).displayName;
   const others = state.chat.filter((m) => m.author !== me && now - m.at < 3 * 60 * MIN && m.at <= now);
   for (const m of others.slice(-6)) {
     out.push({ id: `chat:${m.id}`, category: "chat", severity: "info", title: `${m.author} in Teacher Chat`, detail: m.text, at: m.at, view: "chat" });

@@ -1,11 +1,14 @@
 # RealPass
 
-**School movement management.** RealPass is a prototype of a digital hall-pass product for schools. It has two parts:
+**School movement management.** RealPass is a digital hall-pass platform for schools: students request passes, bathroom requests are approved automatically when there is room, teachers decide everything else, and administrators see the whole building.
 
-- a **public website** (home, platform, how it works, pricing, request a demo), and
-- an **interactive demo** at `/demo`: students request passes, bathroom requests are approved automatically when there is room, teachers decide everything else, and administrators see the whole building.
+It has three parts:
 
-> **Everything in the demo is fictional and simulated in your browser.** Ridgeline High School, its students and staff, the passes, Teacher Chat, the alerts and every camera and sensor reading are generated data. There is no backend, no login, no real camera or sensor, and no connection to any school system. The request-a-demo form does not send anything unless you connect it (see below).
+- a **public website** (home, platform, how it works, pricing, request a demo);
+- the **app** at `/app` (also `/demo`): a school picker, then that school's student, teacher and administrator screens;
+- a **backend** (Next.js route handlers + SQLite) that stores every school separately, with accounts, roles, server-side permission checks and an audit trail.
+
+> **Status: a working pilot candidate, not production-ready.** Authentication, tenant isolation and authorization are implemented and covered by automated tests, but they have not had an independent security review, there is no email delivery, no SSO, and the database is a single SQLite file. See [Before a real pilot](#before-a-real-pilot).
 
 ---
 
@@ -19,18 +22,134 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 for the website and http://localhost:3000/demo for the interactive demo. In the demo, use the role switcher in the top bar (the role menu on phones) to move between **Student**, **Teacher** and **Administrator**. All three roles share the same live state.
+Open http://localhost:3000/app and choose a demo school. The database (`data/realpass.db`) is created and migrated automatically on first use, and the three demo schools are seeded on first visit.
+
+Requires **Node 22.18 or newer** (built-in `node:sqlite` and TypeScript type stripping for the CLI and unit tests). No extra runtime packages are needed for the database.
 
 | Script | What it does |
 | --- | --- |
-| `npm run dev` | Development server |
+| `npm run dev` | Development server with the backend |
 | `npm run build` then `npm run start` | Production build and server |
-| `npm run build:static` | Portable static site in `out/` (`index.html`, `pricing.html`, `demo.html` …) that works from any folder or sub-path |
+| `npm run build:static` | Offline preview in `out/`: website + the three demo schools running in the browser. No server, no accounts |
+| `npm run db:migrate` | Apply database migrations |
+| `npm run db:seed` | Create the three demo schools (safe to run again) |
+| `npm run db:reset-demo -- RPS-DEMO-1042` | Wipe one demo school back to its starting data |
+| `npm run school:create -- --name "…" --code … --admin-email … [--timezone …] [--admin-name …]` | Create a real school and print a one-time link for its first administrator |
 | `npm run lint` | ESLint |
-| `npm run test:unit` | Unit tests for automatic approval and the reducer (Node's built-in test runner, no extra packages) |
-| `npm run test:e2e` | Browser checks against a server on port 3000 (needs Playwright with Chromium installed) |
+| `npm run test:unit` | Approval rules + backend tests (Node's built-in runner) |
+| `npm run test:e2e` | Browser checks against a server on port 3000 (Playwright + Chromium) |
 
-Requires Node 20.9 or newer (`test:unit` needs Node 22.18+ for built-in TypeScript type stripping).
+---
+
+## Schools
+
+### Demo schools (fictional)
+
+| Code | School | Rules that differ |
+| --- | --- | --- |
+| `RPS-DEMO-1042` | Ridgeline High School | 8-minute bathroom passes; automatic approval when there is room; full bathroom → teacher decides |
+| `RPS-DEMO-2085` | Cedar Valley High School | 6-minute passes; smaller bathroom limits; at most 2 students out to the same bathroom; full bathroom → student waits; Mountain time |
+| `RPS-DEMO-3016` | Harbor Point Academy | 10-minute passes; automatic approval off (teachers decide); unreliable sensor → pass limits only; Eastern time |
+
+Each demo school has its own students, staff, bathrooms' names, cameras, passes, alerts, chat, announcements, settings and change history. Every person in them is fictional. Demo schools use **simulated** sensors and background activity, and they are labeled "Demo school" on every screen.
+
+Open one from the picker as a student, teacher or administrator, or type its code. **Switch school** (top bar) returns to the picker; the school keeps its data.
+
+**Demo codes are not passwords.** A demo code only opens that fictional demo school, through three fixed demo accounts with no password. It can never open a real school: the server refuses a real school's code on the demo endpoint, a demo session is rejected by any non-demo school, and there is no universal administrator password or bypass anywhere. Set `REALPASS_DEMO_SCHOOLS=off` to remove demo schools from a pilot server.
+
+### Real schools
+
+A real school starts empty: no students, no passes, no simulated anything.
+
+1. Create it on the server:
+
+   ```bash
+   npm run school:create -- --name "Lakeside High School" --code LHS-2027 --timezone America/Chicago --admin-email principal@lakeside.example
+   ```
+
+   It prints a one-time invitation link (valid 7 days). There is no default password.
+2. The administrator opens the link and chooses a password (at least 10 characters, a letter and a number).
+3. The administrator invites teachers and students from **School Settings → People and devices**. Each invitation is a link shown once. **RealPass does not send email**; copy the link and send it yourself.
+4. People sign in from the picker: school code → email → password. The school code only identifies the school; access always needs the person's own account.
+
+Students are linked to a homeroom teacher when invited, so invite teachers first.
+
+**Building layout:** real schools currently start from the standard layout (7 bathrooms on 3 floors, nurse, office, library, counseling). Names, limits and open/closed status are editable; adding or removing bathrooms is not built yet.
+
+---
+
+## Backend
+
+| Piece | Where |
+| --- | --- |
+| Database, migrations, transactions | `src/server/db.ts`, `src/server/migrations.ts` (SQLite via `node:sqlite`, WAL mode, `BEGIN IMMEDIATE` per request) |
+| School data (load/save, isolation) | `src/server/repo.ts` |
+| Accounts, sessions, passwords | `src/server/auth.ts`, `src/server/accounts.ts` |
+| Authorization of every change | `src/server/commands.ts` (with the command list and validation in `src/lib/commands.ts`, settings validation in `src/server/validate-settings.ts`) |
+| What each role is allowed to see | `src/server/snapshot.ts` |
+| Schools, seeding, demo reset | `src/server/schools.ts`, `src/lib/demo-schools.ts` |
+| HTTP helpers (cookies, CSRF, errors) | `src/server/http.ts` |
+| API routes | `src/app/api/**/route.api.ts` |
+| Pass rules, simulation, monitoring | `src/lib/reducer.ts`, `src/lib/policy.ts`, `src/lib/auto-approval.ts`, `src/lib/engine.ts` (the same code runs on the server and in the offline preview) |
+
+### How data is kept separate
+
+- Every table has a `school_id`, and every query filters by it.
+- A session belongs to exactly one school. The server takes the school from the session, never from the request.
+- Every change is a command checked on the server: role (student / teacher / administrator), ownership (students only their own passes, teachers only their own class), and the school's permission settings (for example whether teachers may end passes or grant extensions).
+- What is sent back is redacted per role: students see only their own passes (others appear as anonymous counts) and no alerts or chat; teachers don't see other classes' reasons or notes.
+- Automated tests check that each demo school's records, settings and people never appear in another school, and that demo sessions can't reach real schools.
+
+### Authentication
+
+- Passwords are hashed with scrypt; sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax cookie (Secure over HTTPS). Only a hash of the token is stored. Sessions last 12 hours (8 for demo sessions).
+- Requests that change anything must carry the `x-realpass: 1` header and come from the same origin (CSRF protection).
+- Sign-in and invitation acceptance are rate-limited (8 attempts per 15 minutes per client). The limiter is in-memory, so it resets on restart and isn't shared between server instances.
+- Wrong password and unknown email get the same message.
+- Removing a member signs them out immediately.
+
+### Environment variables
+
+Copy `.env.example` to `.env.local`. None of them are secrets.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_PATH` | `data/realpass.db` | SQLite file. Must be on persistent disk in production |
+| `REALPASS_PUBLIC_URL` | `http://localhost:3000` | Used by the CLI to print invitation links |
+| `REALPASS_DEMO_SCHOOLS` | `on` | `off` removes demo schools (recommended on a pilot server) |
+| `NEXT_PUBLIC_DEMO_REQUEST_ENDPOINT` | unset | Where the website's request-a-demo form posts (see below) |
+
+### Migrations and seeding
+
+Migrations run automatically when the server opens the database; `npm run db:migrate` runs them explicitly. Applied migrations are recorded in `schema_migrations`. Add new ones to the list in `src/server/migrations.ts`; never edit an applied one.
+
+`npm run db:seed` creates the three demo schools if missing. `npm run db:reset-demo -- CODE` wipes and reseeds one. Administrators can also reset a demo school from the app (with a confirmation).
+
+### Hardware: anonymous doorway counts
+
+Real schools get bathroom occupancy only from approved doorway counters. An administrator creates a device key in **People and devices** (shown once; only its hash is stored) for the entrances the device covers. The device then sends:
+
+```http
+POST /api/hardware/occupancy
+Authorization: Bearer rpd_…
+Content-Type: application/json
+
+{ "facilityId": "b2-girls", "events": [{ "direction": "entry", "at": 1766246400000 }, { "direction": "exit" }] }
+```
+
+Only a bathroom id, a direction and a time (within 15 minutes of now) are accepted: no images, video, faces or names. Until a device reports, a bathroom is shown as **not monitored** and requests fall back to the school's "sensor unsure" rule; RealPass never assumes a bathroom is empty. No real device has been connected or tested; the endpoint is tested with simulated requests.
+
+### Deploying
+
+RealPass needs a Node 22.18+ server with a **persistent disk** for the SQLite file, for example a VM, a container with a mounted volume, or a platform with persistent volumes. Serverless platforms with temporary file systems (such as a default Vercel deployment) would lose the database; they'd need a different database first.
+
+```bash
+npm ci
+npm run build
+DATABASE_PATH=/var/lib/realpass/realpass.db REALPASS_DEMO_SCHOOLS=off npm run start
+```
+
+Put it behind HTTPS (the session cookie becomes `Secure` automatically when the proxy sends `X-Forwarded-Proto: https`) and back up the database file. Run a single server process: the rate limiter and the cache are per process. `GET /api/health` reports database status.
 
 ---
 
@@ -74,14 +193,15 @@ The body is `{ school, email, role, enrollment, notes, submittedAt }`. The form 
 
 ## Automatic bathroom approval
 
-The central rule of the request flow (`src/lib/auto-approval.ts`):
+The request flow (`src/lib/auto-approval.ts`, enforced on the server):
 
-1. **Rules first.** Closures, blackout minutes, daily limits, class and school limits and the bathroom's own approval setting are checked by the policy engine.
-2. **Room inside.** The anonymous occupancy estimate is compared with the bathroom's "people inside at most" limit.
-3. **Decision.** Room and trusted count: the pass starts immediately ("Approved automatically"). Full: the request goes to the teacher with the reason "Bathroom full: your decision", or the student is told to wait, as configured.
-4. **Never guess.** If the count is missing, the feed is paused, or accuracy is below the required level, RealPass never treats the bathroom as empty. The fallback is configurable: *teacher decides* (default) or *pass limits only*.
+1. **Request.** The student picks a bathroom and a reason.
+2. **Check the rules.** Open/closed, blackout times, daily limits, class and school limits, students out at once per bathroom.
+3. **Check availability.** The occupancy estimate is compared with the bathroom's "people inside at most" limit.
+4. **Decide.** Room and a trusted count: the pass starts immediately ("Approved automatically"). Full: the student sees that it's busy, and the request goes to the teacher or the student waits, as configured.
+5. **Never guess.** If the count is missing, the feed is paused or accuracy is too low, RealPass never treats the bathroom as empty and uses the configured fallback: *teacher decides* or *pass limits only*.
 
-The student sees the outcome before sending. Administrators configure it in **School Settings → Bathrooms → Automatic bathroom approval** (on/off, when full, when the sensor is unsure, accuracy needed, whether staff can approve a full bathroom) and per bathroom with **Manage** on the Bathrooms page. Every change asks for a reason and is saved in the change history.
+Administrators set, per school and per bathroom: people inside at most, pass time limit, passes at once, automatic approval on/off, the fallback, and open/closed (with a reason). Important changes ask for confirmation and a reason, and are saved in the change history.
 
 ---
 
@@ -107,73 +227,94 @@ Five navigation groups, each with its own sub-pages:
 | --- | --- |
 | Overview | Needs attention, Announcements, Teacher Chat |
 | Passes and Alerts | Active passes, Alerts (both with **Check a pass code**) |
-| Bathrooms and Locations | Bathrooms (status table, **Manage** per bathroom, **Correct occupancy**, camera views, pause feed), Building and locations |
-| School Settings | School info, Pass rules, Bathrooms, Demo and pause; under Advanced: Bell schedules, Permissions, Privacy |
+| Bathrooms and Locations | Bathrooms (status table, **Manage** per bathroom, **Correct occupancy**, camera views, pause feed), **Hallway Intelligence**, Building and locations |
+| School Settings | School info, Pass rules, Bathrooms, Demo and pause (demo schools only); under Advanced: Bell schedules, Permissions, Privacy; **People and devices** |
 | Advanced | A hub that links to Reports, Change history, Detailed policies, Student exceptions, Which rule applies?, Preview changes, Permissions, Bell schedules, Privacy and Building |
 
 Plain-language names replace earlier jargon: *Which rule applies?* (policy inheritance), *Sensor accuracy* (occupancy confidence), *Correct occupancy* (sensor reconciliation), *Student exceptions* (individual overrides), *Follow-up alerts* (escalation), *Preview changes* (simulator), *Change history* (audit log), *Reports* (analytics). Nothing was removed: the six policy tabs and every settings section are still there, reorganized.
 
 ---
 
+## Hallway Intelligence
+
+**Bathrooms and Locations → Hallway Intelligence** shows, for anonymous traffic near bathroom entrances:
+
+- monitoring status (running, paused, or "no sensor connected");
+- anonymous entrance crossings in the last 30 minutes;
+- traffic level per entrance (normal / busy / congested) against a normal day at that time, with count accuracy;
+- **alerts needing staff review**, each with **Ask staff to check** (posts in Teacher Chat) and **Mark reviewed**;
+- recent activity, what is and isn't monitored, privacy rules, and how to connect approved hardware.
+
+Example alert: **Unusual hallway traffic** — *Observed traffic does not match expected pass activity.* — action **Ask staff to check**.
+
+Every pattern alert is labeled **"Pattern, not a violation."** Anonymous counts can suggest that an area needs a staff member nearby. They never identify a student, never say where a student is, and never decide that a rule was broken. Alerts about a specific student come only from pass records, return confirmations or staff reports. RealPass never takes disciplinary action on its own.
+
+**Demo schools:** three fictional hallway cameras per school, drawn by RealPass (not video), simulated counts, normal/busy/congested levels, unmatched-traffic alerts, **Pause/Resume camera feed** and **Reset demo** (with confirmation). Labeled **SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.**
+
+**Real schools:** nothing is shown as monitored until an approved device reports (see [Hardware](#hardware-anonymous-doorway-counts)).
+
+### Privacy rules (built in, not settings)
+
+- No cameras inside bathrooms or private spaces; simulated cameras show public hallways at entrances only.
+- No facial recognition, no biometric identification (face, gait, voice), no vaping detection.
+- No identifying individual students from anonymous counts or footage.
+- No automatic disciplinary decisions. Elapsed pass time doesn't establish where a student is.
+- Raw video is not kept; RealPass never receives video. Anonymous count events are deleted after the school's retention period.
+- Any real deployment requires school authorization, a privacy review, appropriate notice, and an approved retention policy.
+
+---
+
 ## Alerts
 
-| Alert | Source | Example |
-| --- | --- | --- |
-| Overdue pass | Pass records | *Owen Park's bathroom pass is 4 minutes overdue.* |
-| Return not confirmed | Pass records | *Return to class has not been confirmed.* |
-| Bathroom congestion | Anonymous entrance counts | *Second-floor girls' bathroom is experiencing higher-than-normal activity.* |
-| Traffic without matching passes | Anonymous entrance counts compared with pass records | *First-floor girls' bathroom: 24 entrance crossings in 30 minutes, but only 2 bathroom passes started there.* |
-| Unusual pass activity | Pass requests | *Bathroom requests are higher than usual for Period 3.* |
-| Unusual hallway traffic / Repeated unusual hallway traffic | Anonymous hallway counts | *Unusual hallway traffic detected near the east stairwell during Period 3.* |
-
-**Traffic without matching passes** is raised only from trusted counts, says ordinary causes exist (staff, visitors, other bathrooms), offers **Ask staff to check** and **Check a pass code**, and states that it identifies no one and is not evidence of skipping.
-
-Privacy rules every alert follows:
-
-- Alerts about a named student come only from pass records, return confirmations or staff. Anonymous counts never name, identify or locate a student.
-- Anonymous activity only suggests that an **area** may need staff attention.
-- No cameras inside bathrooms, no facial recognition, gait or voice identification, or any biometric tracking. No vaping detection.
-- Elapsed pass time does not establish where a student is. RealPass never accuses anyone or takes disciplinary action automatically.
-
----
-
-## Bathrooms and cameras
-
-Seven bathrooms on three floors, watched (in simulation) by three hallway cameras that look at the entrances from public hallways. The Bathrooms page carries the banner **SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.** Dots crossing a count line are anonymous; doorways are hatched and labeled **NOT MONITORED**. Each bathroom shows availability, active passes, estimated people inside with its **sensor accuracy**, busy level, passes this period, **Correct occupancy** and **Manage** (open/close with a reason, people-inside limit, pass time limit, passes at once, automatic approval).
-
----
-
-## Demo controls
-
-The **Demo** menu in the header (every role) holds the persona, the simulated school clock, the **Demo guide**, **Pause simulation** and **Reset demo data**. The same controls are in School Settings → Demo and pause. State is saved in `localStorage`, so it survives a reload in the same browser.
+| Alert | Source |
+| --- | --- |
+| Overdue pass, return not confirmed | Pass records (about a named student) |
+| Bathroom congestion | Anonymous entrance counts (about an area) |
+| Unusual hallway traffic (no matching passes) | Anonymous entrance counts compared with the number of passes (about an area) |
+| Unusual / repeated unusual hallway traffic | Anonymous hallway counts (demo schools only) |
+| Unusual pass activity | Pass requests |
 
 ---
 
 ## Tests
 
-| Command | What it checks |
-| --- | --- |
-| `npm run test:unit` | 14 unit tests: approval with room, full (teacher or wait), unreliable or missing counts never treated as empty, pass-limits fallback, minimum accuracy, auto-approval off, teacher-only bathrooms, non-bathroom destinations, reducer outcomes, closed bathrooms, pass codes |
-| `node tests/e2e/demo.cjs <url>` | Every role and shared state: library request → teacher approval → live pass → return; automatic approval with a paused sensor, with the pass-limits fallback and with auto-approval off; pass-code check; bathroom Manage (close, reopen); cameras and occupancy correction; chat; admin groups; Advanced deep links; pause; persistence and reset; no console errors |
-| `node tests/e2e/site.cjs <url>` | Every website page and link, screenshots, CTAs, pricing values and labels, no invented testimonials, form validation and the honest "not sent" result, mobile menu, no overflow at 320–1440 px |
-| `node tests/e2e/mobile.cjs <url>` | Phone navigation and menus, request and approve on a phone, admin groups on a phone, and every view of every role at 320, 390, 768, 1280 and 1440 px |
+| Command | What it checks | Last result |
+| --- | --- | --- |
+| `npm run test:unit` | 14 approval-rule tests and 28 backend tests on a temporary database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times | 42/42 |
+| `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 feeds, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_PATH` in the environment | 61/61 |
+| `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 57/57 server, 57/57 static |
+| `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, no overflow | 71/71 |
+| `node tests/e2e/mobile.cjs <url> [--static]` | Phone navigation and menus, request and approve on a phone, every view of every role at 320–1440 px | 21/21 |
 
-Add `--static` and point the URL at a served copy of `out/` to test the static export, for example from a nested folder.
+E2E results above were run against `next start` (production build) and the static export.
 
 ---
 
-## What is real and what is not
+## What is real, simulated, or not built
 
-| Works in this prototype | Not included |
-| --- | --- |
-| Every button, tab, filter, timer, approval, alert action, chat message, count correction, pause and reset described above, tested in a browser | A server, a database, or sync between devices |
-| Shared state across the three roles in one browser, saved across reloads | Login, accounts or real permissions |
-| Automatic approval logic and its safe fallbacks | Real cameras, sensors or any certified hardware |
-| A rules-based "AI" that generates alerts from simulated data | A machine-learning model |
-| The website and the request form's validation | Delivery of demo requests (until an endpoint is configured) |
+| Works (tested) | Simulated | Not built / needs outside setup |
+| --- | --- | --- |
+| Separate schools in one database with server-side permission checks | Everyone in the 3 demo schools | Email delivery (invitation links are copied by hand) |
+| Accounts by invitation, password sign-in, sessions, sign-out, member removal | Demo hallway cameras, counts and congestion | SSO (Google, Microsoft, Clever), roster sync (SIS) |
+| Passes, approvals, returns, alerts, chat, announcements, exceptions, coverage, settings and audit history saved on the server and visible across devices | Demo background activity, AI-style alerts and chat replies | Any real camera or doorway sensor (only the API is ready) |
+| Automatic bathroom approval with safe fallbacks, enforced on the server | — | A managed database and multi-server scaling |
+| Device keys and the anonymous-count API | — | Independent security review, privacy/legal review, backups |
+| Offline preview of the demo schools (static build) | — | Adding bathrooms to a school's layout |
+
+---
+
+## Before a real pilot
+
+1. Independent security review and penetration test of authentication, sessions and tenant isolation.
+2. Privacy and legal review (FERPA and state student-privacy law), a data processing agreement, notice to families, and an approved retention policy.
+3. Email delivery for invitations and password resets (password reset doesn't exist yet).
+4. Production hosting with HTTPS, a persistent disk, automated backups and monitoring; set `REALPASS_DEMO_SCHOOLS=off`.
+5. A shared rate limiter if more than one server process is used, and per-account lockout.
+6. Ideally SSO and roster import instead of hand-made invitations.
+7. If occupancy sensors are wanted: choose approved hardware, connect it to the device API, and test accuracy on site.
 
 ---
 
 ## Tech
 
-Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4 and lucide-react. Website pages are in `src/app/(site)/` with shared pieces in `src/site/`; the demo is `src/app/demo/`. Demo state lives in one reducer (`src/state/demo.tsx`, `src/lib/reducer.ts`). Automatic approval is `src/lib/auto-approval.ts`, the simulated AI `src/lib/ai.ts`, the chat script `src/lib/chat-sim.ts`, and the camera drawing `src/components/camera-view.tsx`.
+Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, lucide-react, SQLite through Node's built-in `node:sqlite`. API route files are named `route.api.ts` so the static export leaves them out (`pageExtensions` in `next.config.ts`).

@@ -18,7 +18,7 @@ const PASS_COLOR = "#1a3366"; // pass records are navy; floors keep their own hu
 const KINDS: DestinationKind[] = ["bathroom", "library", "nurse", "office", "counseling"];
 const KIND_LABEL: Record<DestinationKind, string> = { bathroom: "Bathrooms", library: "Library", nurse: "Nurse", office: "Main office", counseling: "Counseling" };
 
-const dayLabel = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "numeric", day: "numeric" });
+const dayLabel = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: "UTC", month: "numeric", day: "numeric" });
 const weekLabel = (ms: number) => `Wk of ${dayLabel(ms)}`;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const mean = (xs: number[]) => (xs.length ? sum(xs) / xs.length : 0);
@@ -75,7 +75,7 @@ function AnalyticsBody() {
   const [range, setRange] = useState<Range>("month");
   const midnight = useMemo(() => {
     const d = new Date(now);
-    d.setHours(0, 0, 0, 0);
+    d.setUTCHours(0, 0, 0, 0);
     return d.getTime();
   }, [now]);
   const all = useMemo(() => historyBefore(new Date(midnight), 120), [midnight]);
@@ -106,7 +106,7 @@ function AnalyticsBody() {
           ]}
         />
         <span className="text-[13px] text-ink-3">
-          {RANGE_LABEL[range]} through {new Date(lastDay.date).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })} ·
+          {RANGE_LABEL[range]} through {new Date(lastDay.date).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" })} ·
           compared with the {n} school days before · fictional demo data
         </span>
       </div>
@@ -209,7 +209,7 @@ function bucketize(days: DayRecord[], weekly: boolean) {
   for (const d of days) {
     const dt = new Date(d.date);
     const monday = new Date(dt);
-    monday.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
+    monday.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
     const k = monday.getTime();
     map.set(k, [...(map.get(k) ?? []), d]);
   }

@@ -1,6 +1,6 @@
 import { bathroomDecision, type OccupancyReading } from "./auto-approval";
 import { STAGE_RANK, controllingLabel, isClosureBlock, passLimitMin, resolvePolicy, stageFor, thresholds, type PolicyBlock } from "./policy";
-import { PERSONA, getDestination, getFacility, getStudent, getTeacher, studentName } from "./school";
+import { PERSONA, SCHOOL, getDestination, getFacility, getStudent, getTeacher, studentName } from "./school";
 import type {
   ActivityEvent,
   Announcement,
@@ -318,7 +318,8 @@ export function reducer(state: DemoState, action: Action): DemoState {
     case "REQUEST_INFO": {
       const pass = state.passes.find((p) => p.id === action.passId);
       if (!pass || pass.status !== "pending") return state;
-      const simulatedStudent = pass.studentId !== PERSONA.studentId;
+      // Only demo schools have simulated students who answer by themselves.
+      const simulatedStudent = SCHOOL.demo && pass.studentId !== PERSONA.studentId;
       let next = updatePass(state, pass.id, (p) => ({
         ...p,
         autoDecideAt: undefined,
@@ -805,7 +806,7 @@ function escalate(state: DemoState, pass: Pass, now: number): DemoState {
       source: "pass-records",
       title: stage === "unresolved" ? "Overdue pass — still open" : "Overdue pass",
       detail: `${who(pass)}'s ${kindWord(pass)} pass is ${Math.max(1, elapsed - passLimitMin(pass, settings))} minutes overdue.`,
-      why: `The pass started at ${new Date(pass.startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} with a ${passLimitMin(pass, settings)}-minute limit and hasn't ended. Elapsed time alone does not show where a student is or indicate misconduct.`,
+      why: `The pass started at ${new Date(pass.startedAt).toLocaleTimeString("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit" })} with a ${passLimitMin(pass, settings)}-minute limit and hasn't ended. Elapsed time alone does not show where a student is or indicate misconduct.`,
     },
     now,
     stage === "unresolved" ? "Unresolved — escalated to authorized administrators" : "Overdue — teacher notified",

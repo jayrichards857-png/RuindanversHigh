@@ -100,7 +100,7 @@ const LEVEL_RANK: Record<PolicyLayer["level"], number> = { school: 0, period: 1,
 
 function routinePassesToday(state: DemoState, studentId: string, now: number): number {
   const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
+  start.setUTCHours(0, 0, 0, 0);
   return state.passes.filter(
     (p) => p.studentId === studentId && p.startedAt && p.startedAt >= start.getTime() && !p.urgent && !p.accommodation,
   ).length;
@@ -191,7 +191,7 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
     if (block.kind === "class") {
       const m = minuteOfDay(now);
       const day = new Date(now);
-      day.setHours(0, 0, 0, 0);
+      day.setUTCHours(0, 0, 0, 0);
       if (pr.noPassFirstMin && m - block.start < pr.noPassFirstMin) {
         opensAt = day.getTime() + (block.start + pr.noPassFirstMin) * MIN;
         requestBlocks.push({ code: "blackout", message: `Routine passes open ${pr.noPassFirstMin} minutes into class.` });

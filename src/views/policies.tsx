@@ -544,7 +544,7 @@ function Simulator() {
   const toast = useToast();
   const current = currentProposal(state.settings);
   const [p, setP] = useState<Proposal>(current);
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const midnight = new Date(now).setUTCHours(0, 0, 0, 0);
   const history = useMemo(() => historyBefore(new Date(midnight), 20), [midnight]);
   // Re-run when the shared state changes meaningfully (not every clock tick).
   const minute = Math.floor(now / 60_000);

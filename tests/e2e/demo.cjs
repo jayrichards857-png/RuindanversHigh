@@ -1,7 +1,7 @@
 // End-to-end check of the interactive demo: every role, shared state, automatic
 // bathroom approval, bathroom controls, alerts, navigation, pause, persistence and reset.
 // Usage: node tests/e2e/demo.cjs http://localhost:3000 [--static]
-const { suite, open, urlFor } = require('./lib.cjs');
+const { suite, open, urlFor, enterDemo } = require('./lib.cjs');
 const BASE = process.argv[2] || 'http://localhost:3000';
 const STATIC = process.argv.includes('--static');
 const { check, finish } = suite('demo');
@@ -46,13 +46,17 @@ const { check, finish } = suite('demo');
   await page.goto(DEMO + '#dashboard', { waitUntil: 'networkidle' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
+  await wait(800);
+  // School picker → Ridgeline High School (RPS-DEMO-1042) as the student.
+  await enterDemo(page, { reset: !STATIC });
   await wait(1200);
 
   await step('branding and demo bar', async () => {
     check('Title names RealPass', /RealPass/.test(await page.title()), await page.title());
-    check('Demo is labeled as simulated', await has('simulated data'));
-    check('Back to website link', (await page.getByRole('link', { name: 'Back to website' }).count()) === 1);
-    check('Request a demo link in the demo bar', (await page.getByRole('link', { name: 'Request a demo' }).count()) >= 1);
+    check('Demo school is labeled', await has('Demo school') && await has('RPS-DEMO-1042'));
+    check('Demo is labeled as simulated', await has('simulated sensors'));
+    check('Website link', (await page.getByRole('link', { name: 'Website' }).count()) === 1);
+    check('Switch school button', (await page.getByRole('button', { name: 'Switch school' }).count()) === 1);
     await go('preferences');
     await page.getByRole('radiogroup', { name: 'Simulated teacher response' }).getByRole('radio', { name: 'Off' }).click();
   });
@@ -61,11 +65,12 @@ const { check, finish } = suite('demo');
     await role('Administrator');
     await go('alerts');
     let seen = false;
-    for (let i = 0; i < 12 && !seen; i++) { seen = await has('Traffic without matching passes'); if (!seen) { await wait(2500); await go('alerts'); } }
-    check('"Traffic without matching passes" alert appears', seen);
+    for (let i = 0; i < 12 && !seen; i++) { seen = await has('entrance crossings in 30 minutes'); if (!seen) { await wait(2500); await go('alerts'); } }
+    check('"Unusual hallway traffic" (no matching passes) alert appears', seen && await has('Unusual hallway traffic'));
     if (seen) {
-      const card = page.locator('article', { hasText: 'Traffic without matching passes' }).first();
-      check('Discrepancy alert is anonymous', (await card.innerText()).includes('no one identified'));
+      const card = page.locator('article', { hasText: 'entrance crossings in 30 minutes' }).first();
+      check('Alert says traffic does not match pass activity', (await card.innerText()).includes('Observed traffic does not match expected pass activity'));
+      check('Discrepancy alert is anonymous', /no one identified|don't identify anyone|Nobody is identified/i.test(await card.innerText()));
       check('Discrepancy alert offers a pass code check', (await card.getByRole('button', { name: 'Check a pass code' }).count()) === 1);
       await card.getByRole('button', { name: /Why am I seeing this/ }).click();
       check('Why text says it is not evidence', /not evidence/.test(await card.innerText()));
@@ -265,7 +270,7 @@ const { check, finish } = suite('demo');
     check('Chat persists across reload', await has('Testing the chat from Room 214'));
     await page.getByRole('button', { name: /Demo menu/ }).click();
     await page.getByRole('menuitem', { name: 'Reset demo data' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Reset demo' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Reset demo school' }).click();
     await wait(900);
     await go('chat');
     check('Reset returns to seed data', !(await has('Testing the chat from Room 214')));

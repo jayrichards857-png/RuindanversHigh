@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const SRC = new URL("../../src/", import.meta.url);
+const SRC = new URL("../src/", import.meta.url);
 
 export async function resolve(specifier, context, next) {
   let spec = specifier;

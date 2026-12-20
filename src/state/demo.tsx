@@ -1,89 +1,45 @@
 "use client";
 
+/**
+ * The app's data layer. Every screen uses the same hooks (useDemo, useNow,
+ * useFacilities, useFacilityControls, useSession) whichever backend is active:
+ *
+ *  - "server": the RealPass server holds the school. The browser shows the
+ *    server's snapshot, applies each change locally for instant feedback, sends
+ *    it as a command, and replaces its copy with the server's answer. It polls
+ *    every few seconds so changes from other people and devices appear.
+ *  - "local": the offline preview (static export, no server). One demo school
+ *    runs in this browser and is saved to localStorage only.
+ */
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import type { Command } from "@/lib/commands";
+import { actorFor, chatIdentity } from "@/lib/actors";
+import { demoDirectory, demoSchoolSettings, type DemoCode } from "@/lib/demo-schools";
 import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  advanceFacility,
-  buildFacilityDay,
-  correctFacility,
-  entriesInWindow,
-  estimateConfidence,
-  expectedEntries,
-  type Confidence,
-  type FacilityRuntime,
-} from "@/lib/facility";
-import { congestionLevel } from "@/lib/passes";
-import { resolvePolicy } from "@/lib/policy";
-import { mulberry32, pick, skewed } from "@/lib/random";
+  checkRequest,
+  correctOccupancy,
+  createSim,
+  facilityViews,
+  queueChatReply,
+  queueCheckReply,
+  readingsFrom,
+  step,
+  walkthrough as simWalkthrough,
+  type FacilityView,
+  type SimState,
+  type World,
+} from "@/lib/engine";
 import { reducer, type Action, type Actor } from "@/lib/reducer";
-import { demandFactor, firstBell, lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
-import { aiStep } from "@/lib/ai";
-import type { OccupancyReading } from "@/lib/auto-approval";
-import { CHAT_SCRIPT, QUICK_REPLIES, staffRole } from "@/lib/chat-sim";
-import { FACILITIES, HALLWAY_SENSORS, PERSONA, REASONS, SCHOOL, STUDENTS, bathroomsFor, getDestination, getFacility, getTeacher, studentName, syncDirectory } from "@/lib/school";
+import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
+import { PERSONA, applyDirectory, syncDirectory, type SchoolDirectory } from "@/lib/school";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
-import type {
-  Announcement,
-  AuditEntry,
-  CongestionLevel,
-  DemoState,
-  DestinationPolicy,
-  FacilityId,
-  FacilityState,
-  Role,
-  Settings,
-  StudentException,
-} from "@/lib/types";
+import type { Announcement, AuditEntry, DemoState, DestinationPolicy, FacilityId, Role, Settings, StudentException } from "@/lib/types";
+import type { Snapshot } from "@/server/snapshot";
 
-/** Storage is scoped by school id so multiple schools' demo data stay isolated. */
-const STORAGE_KEY = `realpass-demo:${SCHOOL.id}`;
+export { actorFor, chatIdentity };
+export type { Actor, FacilityView };
+
 const MIN = 60_000;
-
-/* ------------------------------------------------------------------ */
-/* Persistence (best effort: storage may be unavailable in a sandbox)  */
-/* ------------------------------------------------------------------ */
-
-function prepare(state: DemoState): DemoState {
-  setActiveSchedule(state.settings.schedule, state.dayStart);
-  syncDirectory(state.settings.policies, state.settings.general.schoolName);
-  return state;
-}
-
-function loadOrCreate(): DemoState {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const saved = JSON.parse(raw) as { savedAt: number; state: DemoState };
-      const fresh = Date.now() - saved.savedAt < 3 * 60 * MIN;
-      const st = saved.state;
-      if (st.version === STATE_VERSION && st.schoolId === SCHOOL.id && fresh) {
-        const schoolNow = Date.now() + st.clockOffset;
-        const end = lastBell(scheduleForDate(st.settings.schedule, schoolNow).periods);
-        if (minuteOfDay(schoolNow) < end - 5) return prepare(st);
-      }
-    }
-  } catch {
-    /* ignore corrupt or unavailable storage */
-  }
-  return prepare(createInitialState());
-}
-
-function persist(state: DemoState) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ savedAt: Date.now(), state }));
-  } catch {
-    /* storage unavailable: demo still works for this session */
-  }
-}
 
 /* ------------------------------------------------------------------ */
 /* Contexts                                                            */
@@ -117,7 +73,7 @@ export interface DemoActions {
   setCoverage: (teacherId: string, substitute: string, reason: string) => void;
   endCoverage: (teacherId: string) => void;
   markRead: (ids: string[]) => void;
-  /** Post to Teacher Chat as the current staff persona. */
+  /** Post to Teacher Chat as the current staff member. */
   sendChat: (text: string) => void;
   readChat: () => void;
   /** Post a "can someone check?" message to Teacher Chat and acknowledge the alert. */
@@ -128,6 +84,28 @@ export interface DemoActions {
   schoolNow: () => number;
 }
 
+export interface FacilityControls {
+  /** Apply a staff-observed count. */
+  correct: (id: FacilityId, observed: number, reason: string) => void;
+  /** Demo only: what a staff walkthrough would count right now (simulation ground truth). */
+  walkthrough: (id: FacilityId) => number;
+}
+
+export interface SessionInfo {
+  mode: "server" | "local";
+  schoolCode: string;
+  schoolName: string;
+  /** Demo schools hold fictional data and offer the simulation controls. */
+  demo: boolean;
+  userName: string;
+  role: Role;
+  canSwitchRole: boolean;
+  /** "simulated" for demo schools, "hardware" for real schools (counts only from approved devices). */
+  simMode: SimState["mode"];
+  /** Leave this school and return to the school selection screen. */
+  exit: () => void;
+}
+
 interface DemoContextValue {
   state: DemoState;
   actions: DemoActions;
@@ -135,27 +113,9 @@ interface DemoContextValue {
 
 const DemoContext = createContext<DemoContextValue | null>(null);
 const ClockContext = createContext<number>(0);
-
-export interface FacilityView extends FacilityState {
-  capacity: number;
-  utilization: number;
-  level: CongestionLevel;
-  entriesLast30: number;
-  expectedLast30: number;
-  /** entriesLast30 / expectedLast30 (activity volume vs. this time of day) */
-  volumeRatio: number;
-  confidence: Confidence;
-}
-
-export interface FacilityControls {
-  /** Apply a staff-observed count (simulation). */
-  correct: (id: FacilityId, observed: number, reason: string) => void;
-  /** Simulated hallway walkthrough: what a staff member would count right now. */
-  walkthrough: (id: FacilityId) => number;
-}
-
 const FacilityContext = createContext<Record<FacilityId, FacilityView> | null>(null);
 const FacilityControlsContext = createContext<FacilityControls | null>(null);
+const SessionContext = createContext<SessionInfo | null>(null);
 
 export function useDemo() {
   const ctx = useContext(DemoContext);
@@ -163,7 +123,7 @@ export function useDemo() {
   return ctx;
 }
 
-/** Simulated school-clock time, updated every second. */
+/** School-clock time, updated every second. */
 export function useNow() {
   return useContext(ClockContext);
 }
@@ -180,564 +140,764 @@ export function useFacilityControls() {
   return ctx;
 }
 
-export function actorFor(state: DemoState, role: Role): Actor {
-  if (role === "admin") return { name: PERSONA.admin.name, role: "Administrator" };
-  if (role === "teacher") {
-    const c = state.coverage.find((x) => x.teacherId === PERSONA.teacherId);
-    return c ? { name: `${c.substitute} (substitute)`, role: "Substitute" } : { name: "Mr. Okafor", role: "Teacher" };
-  }
-  return { name: studentName(PERSONA.studentId), role: "Student" };
+export function useSession() {
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error("useSession must be used inside <DemoProvider>");
+  return ctx;
 }
 
-/** Who is speaking in Teacher Chat for the current role (students have no access). */
-export function chatIdentity(state: DemoState): { name: string; role: string; key: "teacher" | "admin" } | null {
-  if (state.role === "admin") return { name: "Dr. Marsh", role: "Assistant Principal", key: "admin" };
-  if (state.role === "teacher") {
-    const c = state.coverage.find((x) => x.teacherId === PERSONA.teacherId);
-    return c ? { name: c.substitute, role: "Substitute · Room 214", key: "teacher" } : { name: "Mr. Okafor", role: "Biology", key: "teacher" };
-  }
-  return null;
+/** Keeps the bell schedule and edited names in step with settings (idempotent). */
+function prepare(state: DemoState): DemoState {
+  setActiveSchedule(state.settings.schedule, state.dayStart);
+  syncDirectory(state.settings.policies, state.settings.general.schoolName);
+  return state;
 }
 
 /* ------------------------------------------------------------------ */
-/* Provider                                                            */
+/* Actions: one definition for both backends                           */
 /* ------------------------------------------------------------------ */
 
-export function DemoProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, loadOrCreate);
+type Side = { kind: "chat-reply"; me: string } | { kind: "check-reply"; me: string; floor: number };
+
+interface ActionDeps {
+  state: () => DemoState;
+  now: () => number;
+  readings: () => ReturnType<typeof readingsFrom>;
+  /** Apply `local` right away and (server) send `cmd`. */
+  exec: (local: Action[], cmd: Command | null, side?: Side) => void;
+  setRole: (role: Role) => void;
+  reset: () => void;
+}
+
+/** Filled in by the provider after each render. */
+interface DepsHolder {
+  current: ActionDeps | null;
+}
+
+function createActions(): { holder: DepsHolder; actions: DemoActions } {
+  const holder: DepsHolder = { current: null };
+  return { holder, actions: buildActions(holder) };
+}
+
+/**
+ * Actions read their dependencies through a holder that the provider refreshes
+ * after every render, so the action object itself never changes.
+ */
+function buildActions(ref: DepsHolder): DemoActions {
+  const deps = () => {
+    if (!ref.current) throw new Error("RealPass actions used before the provider mounted");
+    return ref.current;
+  };
+  const d: ActionDeps = {
+    state: () => deps().state(),
+    now: () => deps().now(),
+    readings: () => deps().readings(),
+    exec: (local, cmd, side) => deps().exec(local, cmd, side),
+    setRole: (role) => deps().setRole(role),
+    reset: () => deps().reset(),
+  };
+  const actor = () => actorFor(d.state(), d.state().role);
+  const by = () => (d.state().role === "admin" ? "admin" : "teacher") as "admin" | "teacher";
+  const autoAt = (t: number) => {
+    const secs = d.state().settings.autoDecideSeconds;
+    return secs > 0 ? t + secs * 1000 : undefined;
+  };
+  return {
+    schoolNow: d.now,
+    actor,
+    setRole: d.setRole,
+    reset: d.reset,
+    requestPass: (destinationId, reason, note, urgent) => {
+      const t = d.now();
+      d.exec(
+        [
+          {
+            type: "REQUEST",
+            now: t,
+            studentId: PERSONA.studentId,
+            destinationId,
+            reason,
+            note,
+            urgent,
+            autoDecideAt: autoAt(t),
+            occupancy: d.readings()[destinationId as FacilityId],
+          },
+        ],
+        { type: "request-pass", destinationId, reason, note, urgent },
+      );
+    },
+    approve: (passId, opts) =>
+      d.exec(
+        [
+          {
+            type: "DECIDE",
+            now: d.now(),
+            passId,
+            approve: true,
+            by: by(),
+            actor: actor(),
+            override: opts?.override,
+            reason: opts?.reason,
+          },
+        ],
+        {
+          type: "approve",
+          passId,
+          override: opts?.override,
+          reason: opts?.reason,
+        },
+      ),
+    deny: (passId, reason) =>
+      d.exec(
+        [
+          {
+            type: "DECIDE",
+            now: d.now(),
+            passId,
+            approve: false,
+            by: by(),
+            actor: actor(),
+            reason,
+          },
+        ],
+        { type: "deny", passId, reason },
+      ),
+    requestInfo: (passId, question) =>
+      d.exec(
+        [
+          {
+            type: "REQUEST_INFO",
+            now: d.now(),
+            passId,
+            question,
+            actor: actor(),
+          },
+        ],
+        { type: "request-info", passId, question },
+      ),
+    answerInfo: (passId, answer) => {
+      const t = d.now();
+      d.exec(
+        [
+          {
+            type: "ANSWER_INFO",
+            now: t,
+            passId,
+            answer,
+            autoDecideAt: autoAt(t),
+          },
+        ],
+        { type: "answer-info", passId, answer },
+      );
+    },
+    cancel: (passId) =>
+      d.exec([{ type: "CANCEL", now: d.now(), passId }], {
+        type: "cancel",
+        passId,
+      }),
+    returnPass: (passId) =>
+      d.exec([{ type: "RETURN", now: d.now(), passId, by: "student" }], {
+        type: "return",
+        passId,
+      }),
+    endPass: (passId, reason) =>
+      d.exec(
+        [
+          {
+            type: "RETURN",
+            now: d.now(),
+            passId,
+            by: by(),
+            actor: actor(),
+            reason,
+          },
+        ],
+        { type: "end-pass", passId, reason },
+      ),
+    verify: (passId) =>
+      d.exec([{ type: "VERIFY", now: d.now(), passId, actor: actor() }], {
+        type: "verify",
+        passId,
+      }),
+    extend: (passId, minutes, reason) =>
+      d.exec(
+        [
+          {
+            type: "EXTEND",
+            now: d.now(),
+            passId,
+            minutes,
+            actor: actor(),
+            reason,
+          },
+        ],
+        { type: "extend", passId, minutes, reason },
+      ),
+    holdEscalation: (passId, reason) =>
+      d.exec(
+        [
+          {
+            type: "HOLD_ESCALATION",
+            now: d.now(),
+            passId,
+            actor: actor(),
+            reason,
+          },
+        ],
+        { type: "hold", passId, reason },
+      ),
+    updateSettings: (patch, audit) =>
+      d.exec(
+        [
+          {
+            type: "UPDATE_SETTINGS",
+            patch,
+            actor: audit ? actor() : undefined,
+            audit,
+            now: d.now(),
+          },
+        ],
+        { type: "update-settings", patch, audit },
+      ),
+    updatePolicy: (destinationId, patch, reason) =>
+      d.exec(
+        [
+          {
+            type: "UPDATE_POLICY",
+            now: d.now(),
+            destinationId,
+            patch,
+            actor: actor(),
+            reason,
+          },
+        ],
+        { type: "update-policy", destinationId, patch, reason },
+      ),
+    alertAction: (alertId, op, opts) =>
+      d.exec(
+        [
+          {
+            type: "ALERT_ACTION",
+            now: d.now(),
+            alertId,
+            op,
+            actor: actor(),
+            assignee: opts?.assignee,
+            note: opts?.note,
+          },
+        ],
+        {
+          type: "alert",
+          alertId,
+          op,
+          assignee: opts?.assignee,
+          note: opts?.note,
+        },
+      ),
+    publishAnnouncement: (announcement) =>
+      d.exec(
+        [
+          {
+            type: "PUBLISH_ANNOUNCEMENT",
+            now: d.now(),
+            announcement,
+            actor: actor(),
+          },
+        ],
+        { type: "publish-announcement", announcement },
+      ),
+    withdrawAnnouncement: (id) => d.exec([{ type: "WITHDRAW_ANNOUNCEMENT", now: d.now(), id, actor: actor() }], { type: "withdraw-announcement", id }),
+    addException: (exception) => d.exec([{ type: "ADD_EXCEPTION", now: d.now(), exception, actor: actor() }], { type: "add-exception", exception }),
+    revokeException: (id, note) => d.exec([{ type: "REVOKE_EXCEPTION", now: d.now(), id, actor: actor(), note }], { type: "revoke-exception", id, note }),
+    reviewException: (id, note, reviewAt) =>
+      d.exec(
+        [
+          {
+            type: "REVIEW_EXCEPTION",
+            now: d.now(),
+            id,
+            actor: actor(),
+            note,
+            reviewAt,
+          },
+        ],
+        { type: "review-exception", id, note, reviewAt },
+      ),
+    setCoverage: (teacherId, substitute, reason) =>
+      d.exec(
+        [
+          {
+            type: "SET_COVERAGE",
+            now: d.now(),
+            teacherId,
+            substitute,
+            reason,
+            actor: actor(),
+          },
+        ],
+        { type: "set-coverage", teacherId, substitute, reason },
+      ),
+    endCoverage: (teacherId) => d.exec([{ type: "END_COVERAGE", now: d.now(), teacherId, actor: actor() }], { type: "end-coverage", teacherId }),
+    markRead: (ids) =>
+      d.exec([{ type: "MARK_READ", role: d.state().role, ids }], {
+        type: "mark-read",
+        ids,
+      }),
+    sendChat: (text) => {
+      const me = chatIdentity(d.state());
+      if (!me || !text.trim()) return;
+      const t = d.now();
+      d.exec(
+        [
+          {
+            type: "CHAT_SEND",
+            now: t,
+            author: me.name,
+            authorRole: me.role,
+            text,
+          },
+          { type: "CHAT_READ", role: me.key, at: t },
+        ],
+        { type: "chat-send", text },
+        { kind: "chat-reply", me: me.name },
+      );
+    },
+    readChat: () => {
+      const me = chatIdentity(d.state());
+      if (me)
+        d.exec([{ type: "CHAT_READ", role: me.key, at: d.now() }], {
+          type: "chat-read",
+        });
+    },
+    askStaffToCheck: (alertId) => {
+      const s = d.state();
+      const me = chatIdentity(s);
+      const req = checkRequest(s, alertId);
+      if (!me || !req) return;
+      const t = d.now();
+      d.exec(
+        [
+          {
+            type: "CHAT_SEND",
+            now: t,
+            author: me.name,
+            authorRole: me.role,
+            text: req.text,
+          },
+          {
+            type: "ALERT_ACTION",
+            now: t,
+            alertId,
+            op: "acknowledge",
+            actor: actor(),
+            note: "Asked staff to check in Teacher Chat",
+          },
+        ],
+        { type: "ask-staff-to-check", alertId },
+        { kind: "check-reply", me: me.name, floor: req.floor },
+      );
+    },
+    setPaused: (paused) =>
+      d.exec(
+        [
+          {
+            type: "UPDATE_SETTINGS",
+            patch: { simulationPaused: paused },
+            actor: actor(),
+            audit: {
+              action: "settings.changed",
+              target: "Demo simulation",
+              prev: paused ? "Running" : "Paused",
+              next: paused ? "Paused" : "Running",
+            },
+            now: d.now(),
+          },
+        ],
+        { type: "set-paused", paused },
+      ),
+    visit: (key) => {
+      if (d.state().visited.includes(key)) return;
+      d.exec([{ type: "VISIT", key }], { type: "visit", key });
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared rendering                                                    */
+/* ------------------------------------------------------------------ */
+
+function Providers(props: { state: DemoState; actions: DemoActions; now: number; views: Record<FacilityId, FacilityView>; controls: FacilityControls; session: SessionInfo; children: ReactNode }) {
+  const value = useMemo(() => ({ state: props.state, actions: props.actions }), [props.state, props.actions]);
+  return (
+    <SessionContext.Provider value={props.session}>
+      <DemoContext.Provider value={value}>
+        <ClockContext.Provider value={props.now}>
+          <FacilityControlsContext.Provider value={props.controls}>
+            <FacilityContext.Provider value={props.views}>{props.children}</FacilityContext.Provider>
+          </FacilityControlsContext.Provider>
+        </ClockContext.Provider>
+      </DemoContext.Provider>
+    </SessionContext.Provider>
+  );
+}
+
+function SyncNotice({ message, onClose }: { message: string | null; onClose: () => void }) {
+  if (!message) return null;
+  return (
+    <div role="alert" className="fixed inset-x-3 bottom-20 z-[60] mx-auto flex max-w-lg items-start gap-3 rounded-xl bg-navy-950 px-4 py-3 text-sm text-white shadow-lg md:bottom-6">
+      <span className="flex-1">{message}</span>
+      <button type="button" onClick={onClose} className="font-semibold underline underline-offset-2">
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Server backend                                                      */
+/* ------------------------------------------------------------------ */
+
+export async function api<T = unknown>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? {} : { "content-type": "application/json", "x-realpass": "1" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  let data: T & { error?: string };
+  try {
+    data = (await res.json()) as T & { error?: string };
+  } catch {
+    data = { error: "The server sent an unexpected response." } as T & {
+      error?: string;
+    };
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
+const POLL_MS = 2500;
+
+export function ServerDemoProvider({ initial, onExit, children }: { initial: Snapshot; onExit: (message?: string) => void; children: ReactNode }) {
+  const [snap, setSnap] = useState(initial);
+  const [state, setState] = useState(initial.state);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [initialSkew] = useState(() => initial.serverNow - Date.now());
+  const skewRef = useRef(initialSkew);
   const stateRef = useRef(state);
-  /** Latest anonymous occupancy readings, kept by the facility simulation for automatic approvals. */
-  const readingsRef = useRef<Partial<Record<FacilityId, OccupancyReading>>>({});
-  const [now, setNow] = useState(() => Date.now() + state.clockOffset);
+  const snapRef = useRef(snap);
+  const pending = useRef(0);
+  const epoch = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
-  // Keep the shared directory and bell schedule in step with settings (idempotent).
+  // Install this school's directory (people, places) before anything renders.
+  applyDirectory(snap.directory);
   prepare(state);
+
+  const accept = useCallback((s: Snapshot) => {
+    skewRef.current = s.serverNow - Date.now();
+    snapRef.current = s;
+    stateRef.current = s.state;
+    setSnap(s);
+    setState(s.state);
+  }, []);
 
   useEffect(() => {
     stateRef.current = state;
-    persist(state);
   }, [state]);
 
-  // One clock for the whole app; the reducer applies time-based rules.
+  const [now, setNow] = useState(() => initial.serverNow + initial.state.clockOffset);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now() + skewRef.current + stateRef.current.clockOffset), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const exitRef = useRef(onExit);
+  useEffect(() => {
+    exitRef.current = onExit;
+  }, [onExit]);
+
+  // Poll for changes made by other people, devices and (demo) the simulation.
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      if (stop || document.visibilityState === "hidden" || pending.current > 0) return;
+      const started = epoch.current;
+      try {
+        const r = await api<{ snapshot: Snapshot }>("/api/state");
+        if (stop) return;
+        // A poll that overlapped a change says nothing reliable; the next one will.
+        if (started !== epoch.current || pending.current > 0) return;
+        if (r.status === 401) return exitRef.current("Your session ended. Please choose your school again.");
+        if (r.ok && started === epoch.current && pending.current === 0) accept(r.data.snapshot);
+      } catch {
+        /* offline for a moment: keep showing the last copy */
+      }
+    };
+    const id = window.setInterval(tick, POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [accept]);
+
+  const run = useCallback((work: () => Promise<void>) => {
+    pending.current += 1;
+    epoch.current += 1;
+    queue.current = queue.current.then(async () => {
+      try {
+        await work();
+      } catch {
+        setNotice("Couldn't reach the RealPass server. Your last change may not be saved.");
+      } finally {
+        pending.current -= 1;
+      }
+    });
+  }, []);
+
+  const send = useCallback(
+    (cmd: Command) =>
+      run(async () => {
+        const r = await api<{ snapshot: Snapshot }>("/api/commands", cmd);
+        if (r.status === 401) return exitRef.current("Your session ended. Please choose your school again.");
+        if (r.ok) {
+          // Later queued changes are already applied locally; let the last one settle the view.
+          if (pending.current === 1) accept(r.data.snapshot);
+          return;
+        }
+        setNotice(r.data.error ?? "That change could not be saved.");
+        const fresh = await api<{ snapshot: Snapshot }>("/api/state");
+        if (fresh.ok) accept(fresh.data.snapshot);
+      }),
+    [run, accept],
+  );
+
+  const views = useMemo(() => facilityViews(state, { mode: snap.sim.mode, facilities: snap.sim.facilities } as SimState, now), [state, snap.sim, now]);
+  const viewsRef = useRef(views);
+  useEffect(() => {
+    viewsRef.current = views;
+  }, [views]);
+
+  const [{ holder: depsRef, actions }] = useState(createActions);
+  useLayoutEffect(() => {
+    depsRef.current = {
+      state: () => stateRef.current,
+      now: () => Date.now() + skewRef.current + stateRef.current.clockOffset,
+      readings: () => readingsFrom(viewsRef.current),
+      exec: (local, cmd) => {
+        const next = local.reduce(reducer, stateRef.current);
+        stateRef.current = next;
+        setState(next);
+        if (cmd) send(cmd);
+      },
+      setRole: (role) => {
+        if (!snapRef.current.session.canSwitchRole || role === stateRef.current.role) return;
+        // Wait for the server: each role sees different (redacted) records, so
+        // the new role's screens must not render from the old role's data.
+        run(async () => {
+          const r = await api<{ snapshot: Snapshot }>("/api/demo/switch-role", {
+            role,
+          });
+          if (r.ok) accept(r.data.snapshot);
+          else setNotice(r.data.error ?? "Couldn't switch roles.");
+        });
+      },
+      reset: () => send({ type: "reset-demo" }),
+    };
+  });
+
+  const controls = useMemo<FacilityControls>(
+    () => ({
+      correct: (id, observed, reason) => send({ type: "correct-occupancy", facilityId: id, observed, reason }),
+      walkthrough: (id) => snapRef.current.sim.walkthrough?.[id] ?? viewsRef.current[id].occupancy,
+    }),
+    [send],
+  );
+
+  const session = useMemo<SessionInfo>(
+    () => ({
+      mode: "server",
+      schoolCode: snap.session.schoolCode,
+      schoolName: state.settings.general.schoolName || snap.session.schoolName,
+      demo: snap.session.demo,
+      userName: snap.session.userName,
+      role: state.role,
+      canSwitchRole: snap.session.canSwitchRole,
+      simMode: snap.sim.mode,
+      exit: () => {
+        void api("/api/auth/logout", {}).finally(() => exitRef.current());
+      },
+    }),
+    [snap.session, snap.sim.mode, state.settings.general.schoolName, state.role],
+  );
+
+  return (
+    <Providers state={state} actions={actions} now={now} views={views} controls={controls} session={session}>
+      {children}
+      <SyncNotice message={notice} onClose={() => setNotice(null)} />
+    </Providers>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Local backend (offline preview)                                     */
+/* ------------------------------------------------------------------ */
+
+type LocalMsg = { type: "STEP"; real: number } | { type: "SET"; world: World };
+
+function localReducer(world: World, msg: LocalMsg): World {
+  return msg.type === "STEP" ? step(world, msg.real) : msg.world;
+}
+
+const storageKey = (code: string) => `realpass-preview:${code.toLowerCase()}`;
+
+function freshLocalWorld(code: DemoCode, role: Role): World {
+  const realNow = Date.now();
+  const state = prepare(
+    createInitialState(realNow, {
+      customize: (s) => demoSchoolSettings(code, s),
+    }),
+  );
+  state.role = role;
+  return { state, sim: createSim(state, "simulated", realNow) };
+}
+
+/** `resume`: reopening after a reload keeps the role the person was last using. */
+function loadLocalWorld(code: DemoCode, role: Role, resume: boolean): World {
+  try {
+    const raw = window.localStorage.getItem(storageKey(code));
+    if (raw) {
+      const saved = JSON.parse(raw) as { savedAt: number; world: World };
+      const w = saved.world;
+      const fresh = Date.now() - saved.savedAt < 3 * 60 * MIN;
+      if (w.state.version === STATE_VERSION && w.state.schoolId === code.toLowerCase() && fresh) {
+        const schoolNow = Date.now() + w.state.clockOffset;
+        const end = lastBell(scheduleForDate(w.state.settings.schedule, schoolNow).periods);
+        if (minuteOfDay(schoolNow) < end - 5) return { ...w, state: prepare({ ...w.state, role: resume ? w.state.role : role }) };
+      }
+    }
+  } catch {
+    /* corrupt or unavailable storage: start fresh */
+  }
+  return freshLocalWorld(code, role);
+}
+
+export function LocalDemoProvider({ code, role, resume = false, onExit, children }: { code: DemoCode; role: Role; resume?: boolean; onExit: () => void; children: ReactNode }) {
+  const dir = useMemo<SchoolDirectory>(() => demoDirectory(code), [code]);
+  applyDirectory(dir);
+  const [world, dispatch] = useReducer(localReducer, undefined, () => loadLocalWorld(code, role, resume));
+  const worldRef = useRef(world);
+  prepare(world.state);
+
+  useEffect(() => {
+    worldRef.current = world;
+  }, [world]);
+
+  // Save to this browser only: at most every 1.5 s (the simulation changes the
+  // world every second, so a debounce would never fire) and when the page closes.
+  const lastSaved = useRef(0);
+  useEffect(() => {
+    const save = () => {
+      lastSaved.current = Date.now();
+      try {
+        window.localStorage.setItem(storageKey(code), JSON.stringify({ savedAt: Date.now(), world: worldRef.current }));
+      } catch {
+        /* storage full or unavailable: the preview still works for this visit */
+      }
+    };
+    if (Date.now() - lastSaved.current >= 1500) save();
+    const id = window.setTimeout(save, 1500);
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [world, code]);
+
+  const [now, setNow] = useState(() => Date.now() + world.state.clockOffset);
   useEffect(() => {
     const id = window.setInterval(() => {
-      const t = Date.now() + stateRef.current.clockOffset;
-      setNow(t);
-      dispatch({ type: "TICK", now: t });
+      const real = Date.now();
+      setNow(real + worldRef.current.state.clockOffset);
+      const next = step(worldRef.current, real);
+      worldRef.current = next;
+      dispatch({ type: "SET", world: next });
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  const schoolNow = useCallback(() => Date.now() + stateRef.current.clockOffset, []);
-
-  // Background activity: other classes request, get approved and return.
+  const views = useMemo(() => facilityViews(world.state, world.sim, now), [world.state, world.sim, now]);
+  const viewsRef = useRef(views);
   useEffect(() => {
-    const id = window.setInterval(() => {
-      const s = stateRef.current;
-      if (!s.settings.backgroundActivity || s.settings.simulationPaused) return;
-      const t = Date.now() + s.clockOffset;
-      for (const a of backgroundStep(s, t, readingsRef.current)) dispatch(a);
-    }, 5000);
-    return () => window.clearInterval(id);
+    viewsRef.current = views;
+  }, [views]);
+
+  const set = useCallback((next: World) => {
+    worldRef.current = next;
+    dispatch({ type: "SET", world: next });
   }, []);
 
-  // Simulated RealPass AI: anonymous hallway activity and unusual pass demand.
-  useEffect(() => {
-    const run = () => {
-      const s = stateRef.current;
-      if (s.settings.simulationPaused || !s.settings.aiAlerts) return;
-      for (const a of aiStep(s, Date.now() + s.clockOffset, Math.random)) dispatch(a);
-    };
-    const first = window.setTimeout(run, 4000);
-    const id = window.setInterval(run, 10_000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(id);
-    };
-  }, []);
-
-  // Teacher Chat: scripted staff messages at a believable pace, plus replies.
-  const chatQueue = useRef<{ at: number; author: string; text: string }[]>([]);
-  const chatCursor = useRef(-1);
-  const nextChatAt = useRef(0);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const s = stateRef.current;
-      if (s.settings.simulationPaused) return;
-      const real = Date.now();
-      const t = real + s.clockOffset;
-      const due = chatQueue.current.filter((m) => m.at <= real);
-      chatQueue.current = chatQueue.current.filter((m) => m.at > real);
-      for (const m of due) dispatch({ type: "CHAT_SEND", now: t, author: m.author, authorRole: staffRole(m.author), text: m.text, simulated: true });
-      if (chatCursor.current < 0) {
-        // First run: start somewhere random in the script, first message in ~45s.
-        chatCursor.current = Math.floor(Math.random() * CHAT_SCRIPT.length);
-        nextChatAt.current = real + 45_000;
-      }
-      if (real >= nextChatAt.current && minuteOfDay(t) < lastBell()) {
-        const msg = CHAT_SCRIPT[chatCursor.current % CHAT_SCRIPT.length];
-        chatCursor.current += 1;
-        dispatch({ type: "CHAT_SEND", now: t, author: msg.author, authorRole: staffRole(msg.author), text: msg.text, simulated: true });
-        if (msg.reply) chatQueue.current.push({ at: real + 12_000 + Math.random() * 15_000, ...msg.reply });
-        nextChatAt.current = real + 100_000 + Math.random() * 110_000;
-      }
-    }, 3000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const actions = useMemo<DemoActions>(() => {
-    const actor = () => actorFor(stateRef.current, stateRef.current.role);
-    const by = () => (stateRef.current.role === "admin" ? "admin" : "teacher") as "admin" | "teacher";
-    return {
-      schoolNow,
-      actor,
-      setRole: (role) => dispatch({ type: "SET_ROLE", role }),
-      requestPass: (destinationId, reason, note, urgent) => {
-        const t = schoolNow();
-        const secs = stateRef.current.settings.autoDecideSeconds;
-        dispatch({
-          type: "REQUEST",
-          now: t,
-          studentId: PERSONA.studentId,
-          destinationId,
-          reason,
-          note,
-          urgent,
-          autoDecideAt: secs > 0 ? t + secs * 1000 : undefined,
-          occupancy: readingsRef.current[destinationId as FacilityId],
-        });
+  const [{ holder: depsRef, actions }] = useState(createActions);
+  useLayoutEffect(() => {
+    depsRef.current = {
+      state: () => worldRef.current.state,
+      now: () => Date.now() + worldRef.current.state.clockOffset,
+      readings: () => readingsFrom(viewsRef.current),
+      exec: (local, _cmd, side) => {
+        const w = worldRef.current;
+        let sim = w.sim;
+        if (side?.kind === "chat-reply") sim = queueChatReply(sim, side.me, Date.now());
+        if (side?.kind === "check-reply") sim = queueCheckReply(sim, side.me, side.floor, Date.now());
+        set({ state: local.reduce(reducer, w.state), sim });
       },
-      approve: (passId, opts) =>
-        dispatch({ type: "DECIDE", now: schoolNow(), passId, approve: true, by: by(), actor: actor(), override: opts?.override, reason: opts?.reason }),
-      deny: (passId, reason) => dispatch({ type: "DECIDE", now: schoolNow(), passId, approve: false, by: by(), actor: actor(), reason }),
-      requestInfo: (passId, question) => dispatch({ type: "REQUEST_INFO", now: schoolNow(), passId, question, actor: actor() }),
-      answerInfo: (passId, answer) => {
-        const t = schoolNow();
-        const secs = stateRef.current.settings.autoDecideSeconds;
-        dispatch({ type: "ANSWER_INFO", now: t, passId, answer, autoDecideAt: secs > 0 ? t + secs * 1000 : undefined });
-      },
-      cancel: (passId) => dispatch({ type: "CANCEL", now: schoolNow(), passId }),
-      returnPass: (passId) => dispatch({ type: "RETURN", now: schoolNow(), passId, by: "student" }),
-      endPass: (passId, reason) => dispatch({ type: "RETURN", now: schoolNow(), passId, by: by(), actor: actor(), reason }),
-      verify: (passId) => dispatch({ type: "VERIFY", now: schoolNow(), passId, actor: actor() }),
-      extend: (passId, minutes, reason) => dispatch({ type: "EXTEND", now: schoolNow(), passId, minutes, actor: actor(), reason }),
-      holdEscalation: (passId, reason) => dispatch({ type: "HOLD_ESCALATION", now: schoolNow(), passId, actor: actor(), reason }),
-      updateSettings: (patch, audit) => dispatch({ type: "UPDATE_SETTINGS", patch, actor: audit ? actor() : undefined, audit, now: schoolNow() }),
-      updatePolicy: (destinationId, patch, reason) => dispatch({ type: "UPDATE_POLICY", now: schoolNow(), destinationId, patch, actor: actor(), reason }),
-      alertAction: (alertId, op, opts) => dispatch({ type: "ALERT_ACTION", now: schoolNow(), alertId, op, actor: actor(), assignee: opts?.assignee, note: opts?.note }),
-      publishAnnouncement: (announcement) => dispatch({ type: "PUBLISH_ANNOUNCEMENT", now: schoolNow(), announcement, actor: actor() }),
-      withdrawAnnouncement: (id) => dispatch({ type: "WITHDRAW_ANNOUNCEMENT", now: schoolNow(), id, actor: actor() }),
-      addException: (exception) => dispatch({ type: "ADD_EXCEPTION", now: schoolNow(), exception, actor: actor() }),
-      revokeException: (id, note) => dispatch({ type: "REVOKE_EXCEPTION", now: schoolNow(), id, actor: actor(), note }),
-      reviewException: (id, note, reviewAt) => dispatch({ type: "REVIEW_EXCEPTION", now: schoolNow(), id, actor: actor(), note, reviewAt }),
-      setCoverage: (teacherId, substitute, reason) => dispatch({ type: "SET_COVERAGE", now: schoolNow(), teacherId, substitute, reason, actor: actor() }),
-      endCoverage: (teacherId) => dispatch({ type: "END_COVERAGE", now: schoolNow(), teacherId, actor: actor() }),
-      markRead: (ids) => dispatch({ type: "MARK_READ", role: stateRef.current.role, ids }),
-      sendChat: (text) => {
-        const me = chatIdentity(stateRef.current);
-        if (!me || !text.trim()) return;
-        dispatch({ type: "CHAT_SEND", now: schoolNow(), author: me.name, authorRole: me.role, text });
-        dispatch({ type: "CHAT_READ", role: me.key, at: schoolNow() });
-        // Someone usually answers within half a minute.
-        if (Math.random() < 0.7) {
-          const others = ["Ms. Davis", "Mr. Brooks", "Ms. Raman", "Mrs. Molina", "Mr. Tran", "Dr. Marsh", "Mr. Okafor"].filter((n) => n !== me.name);
-          chatQueue.current.push({ at: Date.now() + 8000 + Math.random() * 14_000, author: pick(Math.random, others), text: pick(Math.random, QUICK_REPLIES) });
-        }
-      },
-      readChat: () => {
-        const me = chatIdentity(stateRef.current);
-        if (me) dispatch({ type: "CHAT_READ", role: me.key, at: schoolNow() });
-      },
-      askStaffToCheck: (alertId) => {
-        const s = stateRef.current;
-        const me = chatIdentity(s);
-        const a = s.alerts.find((x) => x.id === alertId);
-        if (!me || !a) return;
-        const zone = HALLWAY_SENSORS.find((z) => z.id === a.sensorId);
-        const place = zone ? `the ${zone.area}` : a.facilityId ? `the hallway outside the ${getFacility(a.facilityId).name.toLowerCase()}` : a.destinationId ? `the ${getDestination(a.destinationId).name.toLowerCase()}` : "the hallway";
-        const floor = zone?.floor ?? (a.facilityId ? getFacility(a.facilityId).floor : 2);
-        const text = zone
-          ? `Can someone near ${place} take a quick walk by? RealPass flagged unusual hallway activity there (anonymous counts, no students identified).`
-          : `Can someone check ${place}? RealPass shows it's busier than usual.`;
-        dispatch({ type: "CHAT_SEND", now: schoolNow(), author: me.name, authorRole: me.role, text });
-        dispatch({ type: "ALERT_ACTION", now: schoolNow(), alertId, op: "acknowledge", actor: actor(), note: "Asked staff to check in Teacher Chat" });
-        const nearby = { 1: ["Ms. Raman", "Ms. Davis", "Ms. Bello"], 2: ["Mrs. Molina", "Mr. Okafor"], 3: ["Mr. Brooks", "Mr. Tran", "Mr. Kowalski"] }[floor].filter((n) => n !== me.name);
-        chatQueue.current.push({ at: Date.now() + 9000 + Math.random() * 9000, author: pick(Math.random, nearby), text: "On my way. I'll report back." });
-      },
-      setPaused: (paused) =>
-        dispatch({
-          type: "UPDATE_SETTINGS",
-          patch: { simulationPaused: paused },
-          actor: actor(),
-          audit: { action: "settings.changed", target: "Demo simulation", prev: paused ? "Running" : "Paused", next: paused ? "Paused" : "Running" },
-          now: schoolNow(),
+      setRole: (r) =>
+        set({
+          ...worldRef.current,
+          state: { ...worldRef.current.state, role: r },
         }),
-      visit: (key) => dispatch({ type: "VISIT", key }),
       reset: () => {
-        const fresh = prepare(createInitialState());
-        fresh.role = stateRef.current.role;
-        stateRef.current = fresh;
-        setNow(Date.now() + fresh.clockOffset);
-        dispatch({ type: "REPLACE", state: fresh });
+        const next = freshLocalWorld(code, worldRef.current.state.role);
+        setNow(Date.now() + next.state.clockOffset);
+        set(next);
       },
     };
-  }, [schoolNow]);
-
-  const value = useMemo(() => ({ state, actions }), [state, actions]);
-
-  return (
-    <DemoContext.Provider value={value}>
-      <ClockContext.Provider value={now}>
-        <FacilityProvider key={state.sessionId} dispatch={dispatch} readingsRef={readingsRef}>
-          {children}
-        </FacilityProvider>
-      </ClockContext.Provider>
-    </DemoContext.Provider>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Background school activity                                          */
-/* ------------------------------------------------------------------ */
-
-function backgroundStep(s: DemoState, now: number, readings: Partial<Record<FacilityId, OccupancyReading>>): Action[] {
-  const out: Action[] = [];
-  const rnd = Math.random;
-
-  // Simulated students come back when their planned time is up.
-  for (const p of s.passes) {
-    if (p.status !== "active" || p.studentId === PERSONA.studentId || !p.startedAt || !p.plannedMinutes) continue;
-    if (now - p.startedAt >= p.plannedMinutes * MIN) {
-      out.push({ type: "RETURN", now, passId: p.id, by: "student", autoVerify: p.teacherId !== PERSONA.teacherId });
-    }
-  }
-
-  const busy = new Set(s.passes.filter((p) => p.status === "active" || p.status === "pending").map((p) => p.studentId));
-  const minute = minuteOfDay(now);
-  if (minute >= lastBell()) return out;
-  const allowed = (studentId: string, destId: string) => resolvePolicy(s, studentId, destId, now).requestBlocks.length === 0;
-
-  // Keep school-wide movement at a realistic level for the time of day.
-  const target = Math.round(7 + 4 * Math.min(1.6, demandFactor(minute)));
-  const outNow = s.passes.filter((p) => (p.status === "active" || p.status === "pending") && p.teacherId !== PERSONA.teacherId).length;
-  if (outNow < target && rnd() < 0.5) {
-    const candidates = STUDENTS.filter((st) => st.teacherId !== PERSONA.teacherId && !busy.has(st.id));
-    if (candidates.length) {
-      const student = pick(rnd, candidates);
-      const destId = rnd() < 0.6 ? pick(rnd, bathroomsFor(student.id)) : pick(rnd, ["nurse", "office", "library", "counseling"]);
-      const dest = getDestination(destId);
-      if (allowed(student.id, destId)) {
-        const limit = resolvePolicy(s, student.id, destId, now).timeLimitMin;
-        const typical = dest.kind === "bathroom" ? 5 : dest.kind === "nurse" ? 14 : dest.kind === "office" ? 7 : dest.kind === "counseling" ? 15 : 17;
-        // about one in six simulated passes runs over its limit
-        const planned = rnd() < 0.17 ? limit + 1 + rnd() * 8 : Math.min(limit - 0.5, Math.max(1.5, skewed(rnd, typical, 0.3)));
-        out.push({
-          type: "REQUEST",
-          now,
-          studentId: student.id,
-          destinationId: destId,
-          reason: pick(rnd, REASONS[dest.kind]),
-          autoDecideAt: now + (12 + rnd() * 35) * 1000,
-          plannedMinutes: planned,
-          simOutcome: rnd() < 0.92 ? "approve" : "deny",
-          occupancy: readings[destId as FacilityId],
-        });
-        busy.add(student.id);
-      }
-    }
-  }
-
-  // Mr. Okafor's class occasionally sends a new request for the tester to handle.
-  const classPending = s.passes.filter((p) => p.status === "pending" && p.teacherId === PERSONA.teacherId && p.studentId !== PERSONA.studentId).length;
-  if (classPending === 0 && rnd() < 0.16) {
-    const candidates = STUDENTS.filter((st) => st.teacherId === PERSONA.teacherId && st.id !== PERSONA.studentId && !busy.has(st.id));
-    if (candidates.length) {
-      const student = pick(rnd, candidates);
-      const destId = rnd() < 0.65 ? pick(rnd, bathroomsFor(student.id)) : pick(rnd, ["library", "nurse", "office"]);
-      const dest = getDestination(destId);
-      if (allowed(student.id, destId)) {
-        out.push({
-          type: "REQUEST",
-          now,
-          studentId: student.id,
-          destinationId: destId,
-          reason: pick(rnd, REASONS[dest.kind]),
-          plannedMinutes: Math.max(2, skewed(rnd, dest.kind === "bathroom" ? 5 : 12, 0.3)),
-          occupancy: readings[destId as FacilityId],
-        });
-      }
-    }
-  }
-
-  // Other teachers confirm their students' returns after a short while.
-  for (const p of s.passes) {
-    if (p.status === "returned" && p.returnVerified === false && p.teacherId !== PERSONA.teacherId && p.endedAt && now - p.endedAt > 2 * MIN) {
-      const t = p.teacherId;
-      out.push({ type: "VERIFY", now, passId: p.id, actor: { name: s.coverage.find((c) => c.teacherId === t)?.substitute ?? getTeacher(t).displayName, role: "Teacher" } });
-    }
-  }
-  return out;
-}
-
-/* ------------------------------------------------------------------ */
-/* Simulated camera analytics                                          */
-/* ------------------------------------------------------------------ */
-
-interface SimState {
-  facilities: Record<FacilityId, FacilityState>;
-  runtime: Record<FacilityId, FacilityRuntime>;
-  lastTick: number;
-  correctionSeq: number;
-}
-
-function FacilityProvider({
-  children,
-  dispatch,
-  readingsRef,
-}: {
-  children: ReactNode;
-  dispatch: (a: Action) => void;
-  readingsRef: { current: Partial<Record<FacilityId, OccupancyReading>> };
-}) {
-  const { state, actions } = useDemo();
-  const now = useNow();
-  const settingsRef = useRef(state.settings);
-  const offsetRef = useRef(state.clockOffset);
-
-  const [sim, setSim] = useState<SimState>(() => {
-    const start = Date.now() + state.clockOffset;
-    const facilities = {} as Record<FacilityId, FacilityState>;
-    const runtime = {} as Record<FacilityId, FacilityRuntime>;
-    const rng = mulberry32(Math.floor(state.dayStart / 1000));
-    for (const meta of FACILITIES) {
-      const built = buildFacilityDay(meta, state.settings.facilityCapacity[meta.id], state.dayStart, start, rng);
-      // Counters are zeroed at the start of each day.
-      facilities[meta.id] = { ...built.state, lastCorrectionAt: state.dayStart };
-      runtime[meta.id] = built.runtime;
-    }
-    return { facilities, runtime, lastTick: start, correctionSeq: 1 };
   });
-  const simRef = useRef(sim);
-  useEffect(() => {
-    simRef.current = sim;
-  }, [sim]);
-
-  useEffect(() => {
-    settingsRef.current = state.settings;
-    offsetRef.current = state.clockOffset;
-  }, [state.settings, state.clockOffset]);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const settings = settingsRef.current;
-      const t = Date.now() + offsetRef.current;
-      setSim((prev) => {
-        if (settings.simulationPaused) return { ...prev, lastTick: t };
-        if (!settings.cameraFeedRunning) {
-          const facilities = { ...prev.facilities };
-          for (const meta of FACILITIES) if (!facilities[meta.id].pausedSince) facilities[meta.id] = { ...facilities[meta.id], pausedSince: t };
-          return { ...prev, facilities, lastTick: t };
-        }
-        const from = Math.max(prev.lastTick, t - 30 * MIN);
-        if (t <= from) return prev;
-        const facilities = { ...prev.facilities };
-        const runtime = { ...prev.runtime };
-        for (const meta of FACILITIES) {
-          const base = prev.facilities[meta.id].pausedSince ? { ...prev.facilities[meta.id], pausedSince: undefined } : prev.facilities[meta.id];
-          const r = advanceFacility(base, prev.runtime[meta.id], meta, settings.facilityCapacity[meta.id], from, t, Math.random, true);
-          facilities[meta.id] = r.state;
-          runtime[meta.id] = r.runtime;
-        }
-        return { ...prev, facilities, runtime, lastTick: t };
-      });
-    }, 2000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const views = useMemo(() => {
-    const out = {} as Record<FacilityId, FacilityView>;
-    for (const meta of FACILITIES) {
-      const f = sim.facilities[meta.id];
-      const capacity = state.settings.facilityCapacity[meta.id];
-      const windowStart = now - 30 * MIN;
-      const entriesLast30 = entriesInWindow(f.history, windowStart - (windowStart % MIN));
-      const expectedLast30 = expectedEntries(meta, windowStart, now);
-      out[meta.id] = {
-        ...f,
-        capacity,
-        utilization: capacity ? (f.occupancy / capacity) * 100 : 0,
-        level: congestionLevel(f.occupancy, capacity, state.settings),
-        entriesLast30,
-        expectedLast30,
-        volumeRatio: expectedLast30 > 0 ? entriesLast30 / expectedLast30 : 1,
-        confidence: estimateConfidence(f, now, state.settings.cameraFeedRunning && !state.settings.simulationPaused),
-      };
-    }
-    return out;
-    // `now` refreshes the 30-minute window every second
-  }, [sim.facilities, state.settings, now]);
-
-  useEffect(() => {
-    const r: Partial<Record<FacilityId, OccupancyReading>> = {};
-    for (const meta of FACILITIES) r[meta.id] = { inside: views[meta.id].occupancy, capacity: views[meta.id].capacity, accuracy: views[meta.id].confidence.level };
-    readingsRef.current = r;
-  }, [views, readingsRef]);
 
   const controls = useMemo<FacilityControls>(
     () => ({
-      walkthrough: (id) => Math.max(0, simRef.current.runtime[id].trueOccupancy),
       correct: (id, observed, reason) => {
-        const t = actions.schoolNow();
-        const before = simRef.current.facilities[id].occupancy;
-        setSim((prev) => ({
-          ...prev,
-          correctionSeq: prev.correctionSeq + 1,
-          facilities: { ...prev.facilities, [id]: correctFacility(prev.facilities[id], observed, t, prev.correctionSeq) },
-        }));
-        dispatch({
-          type: "AUDIT",
-          now: t,
-          actor: actions.actor(),
-          entry: { action: "occupancy.corrected", target: getFacility(id).name, destinationId: id, prev: `${before} estimated`, next: `${observed} observed`, reason },
-        });
-        dispatch({ type: "LOG", event: { at: t, kind: "facility", facilityId: id, text: `${getFacility(id).name} estimate corrected to ${observed} by ${actions.actor().name}` } });
+        const w = worldRef.current;
+        const t = Date.now() + w.state.clockOffset;
+        set(correctOccupancy(w, id, observed, reason, actorFor(w.state, w.state.role), t));
       },
+      walkthrough: (id) => simWalkthrough(worldRef.current.sim, id) ?? 0,
     }),
-    [actions, dispatch],
+    [set],
   );
 
-  // Bathroom passes started in the last 30 minutes vs. today's usual 30-minute rate.
-  const passStarts = useMemo(() => {
-    const out: Partial<Record<FacilityId, { last30: number; usual30: number }>> = {};
-    const midnight = new Date(now).setHours(0, 0, 0, 0);
-    const dayStart = midnight + firstBell() * MIN;
-    const spans = Math.max(1, (now - dayStart) / (30 * MIN));
-    for (const meta of FACILITIES) {
-      let last30 = 0;
-      let today = 0;
-      for (const p of state.passes) {
-        if (p.destinationId !== meta.id || !p.startedAt || p.startedAt < dayStart || p.startedAt > now) continue;
-        today++;
-        if (p.startedAt >= now - 30 * MIN) last30++;
-      }
-      out[meta.id] = { last30, usual30: today / spans };
-    }
-    return out;
-  }, [state.passes, now]);
-
-  // Monitoring alerts: congestion, unreliable estimates and a paused feed (transition-based).
-  const lastSignal = useRef<Record<string, string>>({});
-  const lastLogged = useRef<Partial<Record<FacilityId, number>>>({});
-  useEffect(() => {
-    const signal = (key: string, value: string, onChange: () => void) => {
-      if (lastSignal.current[key] === value) return;
-      lastSignal.current[key] = value;
-      onChange();
-    };
-    const running = state.settings.cameraFeedRunning;
-    signal("feed", running ? "on" : "off", () =>
-      running
-        ? dispatch({ type: "RESOLVE_ALERT", now, key: "feed-paused", note: "Simulated feed resumed" })
-        : dispatch({
-            type: "UPSERT_ALERT",
-            now,
-            spec: { key: "feed-paused", type: "feed-paused", severity: "warning", scope: "admin", source: "system", title: "Simulated camera feed paused", detail: "Occupancy estimates are frozen until the simulated feed resumes.", why: "Someone paused the simulated camera feed in Bathrooms or Settings." },
-          }),
-    );
-    for (const meta of FACILITIES) {
-      const v = views[meta.id];
-      const trusted = running && (v.confidence.level === "high" || v.confidence.level === "medium");
-      const trafficUp = v.volumeRatio >= 1.5 && v.entriesLast30 >= 8;
-      const passesLast30 = passStarts[meta.id]?.last30 ?? 0;
-      const passesUsual = passStarts[meta.id]?.usual30 ?? 0;
-      const explained = passesLast30 >= Math.max(2, passesUsual * 1.2) && passesLast30 >= v.entriesLast30 * 0.6;
-      // Busy bathroom: congested now, or extra traffic that bathroom passes explain.
-      // Extra traffic that passes don't explain gets its own reviewable alert below.
-      const hot = v.level === "congested" || (trafficUp && explained);
-      const calm = v.level === "normal" && v.volumeRatio < 1.3;
-      signal(`activity:${meta.id}`, hot ? "hot" : calm ? "calm" : "mid", () => {
-        if (hot) {
-          dispatch({
-            type: "UPSERT_ALERT",
-            now,
-            spec: {
-              key: `congestion:${meta.id}`,
-              type: "bathroom-activity",
-              severity: "warning",
-              scope: "admin",
-              source: "anonymous-sensors",
-              facilityId: meta.id,
-              destinationId: meta.id,
-              title: "Bathroom congestion",
-              detail: `${meta.name} is experiencing higher-than-normal activity.`,
-              why: `Simulated entrance counts show about ${v.occupancy} of ${v.capacity} people inside and ${v.entriesLast30} entries in the last 30 minutes (usually about ${Math.max(1, Math.round(v.expectedLast30))}). This comes from anonymous counts at the entrance, not from student passes.`,
-            },
-          });
-          const since = now - (lastLogged.current[meta.id] ?? 0);
-          if (since > 4 * MIN) {
-            lastLogged.current[meta.id] = now;
-            dispatch({ type: "LOG", event: { at: now, kind: "facility", facilityId: meta.id, text: `${meta.name} busier than normal (${v.occupancy} of ${v.capacity} estimated)` } });
-          }
-        } else if (calm) {
-          dispatch({ type: "RESOLVE_ALERT", now, key: `congestion:${meta.id}`, note: "Activity back to normal" });
-        }
-      });
-      // Traffic without matching passes: entrance counts are well above normal but
-      // bathroom passes to this bathroom are not. Only from trusted counts, never
-      // linked to a student, and always a reviewable alert rather than an accusation.
-      const mismatch = trusted && trafficUp && !explained;
-      const settled = !running || v.volumeRatio < 1.25 || explained;
-      signal(`mismatch:${meta.id}`, mismatch ? "yes" : settled ? "no" : "mid", () =>
-        mismatch
-          ? dispatch({
-              type: "UPSERT_ALERT",
-              now,
-              spec: {
-                key: `discrepancy:${meta.id}`,
-                type: "pass-discrepancy",
-                severity: "info",
-                scope: "admin",
-                source: "anonymous-sensors",
-                facilityId: meta.id,
-                destinationId: meta.id,
-                title: "Traffic without matching passes",
-                detail: `${meta.name}: ${v.entriesLast30} entrance crossings in 30 minutes, but only ${passesLast30} bathroom ${passesLast30 === 1 ? "pass" : "passes"} started there.`,
-                why: `Anonymous entrance counts are about ${Math.round(v.volumeRatio * 10) / 10}× the usual for this time of day, while bathroom passes to this bathroom are not up the same way. Gaps like this have ordinary causes too: staff, visitors, or students from another bathroom. Nobody is identified and this is not evidence that any student is skipping. A staff member can look in on the hallway and ask students to show their pass code.`,
-              },
-            })
-          : settled && dispatch({ type: "RESOLVE_ALERT", now, key: `discrepancy:${meta.id}`, note: "Entrance traffic and passes line up again" }),
-      );
-      if (running) {
-        const unreliable = v.confidence.level === "low" || v.confidence.level === "insufficient";
-        signal(`conf:${meta.id}`, unreliable ? "bad" : "ok", () =>
-          unreliable
-            ? dispatch({
-                type: "UPSERT_ALERT",
-                now,
-                spec: {
-                  key: `occupancy:${meta.id}`,
-                  type: "occupancy-unreliable",
-                  severity: "info",
-                  scope: "admin",
-                  facilityId: meta.id,
-                  destinationId: meta.id,
-                  source: "anonymous-sensors",
-                  title: `${meta.name} count may be off`,
-                  detail: `${v.confidence.reasons.join(". ")}.`,
-                  why: "Entry and exit counts stopped adding up, so the estimate was adjusted. A quick staff walkthrough count can correct it.",
-                },
-              })
-            : dispatch({ type: "RESOLVE_ALERT", now, key: `occupancy:${meta.id}`, note: "Estimate reconciles again" }),
-        );
-      }
-    }
-  }, [views, now, dispatch, state.settings.cameraFeedRunning, passStarts]);
+  const session = useMemo<SessionInfo>(
+    () => ({
+      mode: "local",
+      schoolCode: dir.school.code,
+      schoolName: world.state.settings.general.schoolName,
+      demo: true,
+      userName: "",
+      role: world.state.role,
+      canSwitchRole: true,
+      simMode: "simulated",
+      exit: onExit,
+    }),
+    [dir.school.code, world.state.settings.general.schoolName, world.state.role, onExit],
+  );
 
   return (
-    <FacilityControlsContext.Provider value={controls}>
-      <FacilityContext.Provider value={views}>{children}</FacilityContext.Provider>
-    </FacilityControlsContext.Provider>
+    <Providers state={world.state} actions={actions} now={now} views={views} controls={controls} session={session}>
+      {children}
+    </Providers>
   );
 }
-
-export type { Actor };

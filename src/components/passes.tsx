@@ -181,7 +181,7 @@ export function DigitalPass({ pass }: { pass: Pass }) {
 /* Student: waiting for a decision                                     */
 /* ------------------------------------------------------------------ */
 
-export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; onSwitchToTeacher: () => void }) {
+export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; onSwitchToTeacher?: () => void }) {
   const { actions } = useDemo();
   const now = useNow();
   const [answer, setAnswer] = useState("");
@@ -252,6 +252,7 @@ export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; on
         </p>
       )}
 
+      {onSwitchToTeacher && (
       <div className="mt-6 rounded-2xl bg-canvas p-4">
         <div className="flex items-start gap-3">
           <ArrowLeftRight className="mt-0.5 size-5 shrink-0 text-brand-600" aria-hidden />
@@ -274,6 +275,7 @@ export function PendingRequestCard({ pass, onSwitchToTeacher }: { pass: Pass; on
           </div>
         </div>
       </div>
+      )}
     </section>
   );
 }
@@ -353,7 +355,7 @@ export function PassHistoryTable({ passes, showStudent, showTeacher, detailed }:
             return (
               <tr key={p.id} className="border-t border-line">
                 <td className="tabular whitespace-nowrap px-3 py-2.5 text-ink-2">
-                  {new Date(p.requestedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · {formatClock(p.requestedAt)}
+                  {new Date(p.requestedAt).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" })} · {formatClock(p.requestedAt)}
                 </td>
                 {showStudent && (
                   <td className="whitespace-nowrap px-3 py-2.5 font-medium text-ink">

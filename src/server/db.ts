@@ -1,0 +1,79 @@
+/**
+ * Database access. RealPass uses SQLite through Node's built-in `node:sqlite`
+ * module (Node 22.13 or newer), so the backend needs no extra package and no
+ * external service. The database is one file (DATABASE_PATH), which must live
+ * on persistent storage in production.
+ *
+ * All calls are synchronous. A request loads, changes and saves a school
+ * inside one transaction without awaiting anything, so requests in the same
+ * process never interleave, and BEGIN IMMEDIATE serializes writers across
+ * processes.
+ */
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { MIGRATIONS } from "./migrations";
+
+export type Db = DatabaseSync;
+
+const g = globalThis as unknown as { __realpassDb?: { path: string; db: DatabaseSync } };
+
+export function databasePath(): string {
+  const p = process.env.DATABASE_PATH?.trim();
+  if (p && p.startsWith(":")) return p;
+  // Resolved at run time; turbopackIgnore keeps the build from tracing the whole project.
+  return resolve(/* turbopackIgnore: true */ process.cwd(), p || "data/realpass.db");
+}
+
+export function openDb(path = databasePath()): DatabaseSync {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA foreign_keys = ON;");
+  db.exec("PRAGMA busy_timeout = 5000;");
+  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL;");
+  migrate(db);
+  return db;
+}
+
+/** The process-wide connection (kept across hot reloads in development). */
+export function getDb(): DatabaseSync {
+  const path = databasePath();
+  if (!g.__realpassDb || g.__realpassDb.path !== path) g.__realpassDb = { path, db: openDb(path) };
+  return g.__realpassDb.db;
+}
+
+/** For tests: use this connection instead of opening DATABASE_PATH. */
+export function setDb(db: DatabaseSync, path = ":test:") {
+  g.__realpassDb = { path, db };
+  process.env.DATABASE_PATH = path;
+}
+
+export function migrate(db: DatabaseSync): string[] {
+  db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);");
+  const done = new Set((db.prepare("SELECT id FROM schema_migrations").all() as { id: string }[]).map((r) => r.id));
+  const applied: string[] = [];
+  for (const m of MIGRATIONS) {
+    if (done.has(m.id)) continue;
+    tx(db, () => {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(m.id, Date.now());
+    });
+    applied.push(m.id);
+  }
+  return applied;
+}
+
+/** Runs fn in a write transaction. fn must be synchronous. */
+export function tx<T>(db: DatabaseSync, fn: () => T): T {
+  if (db.isTransaction) return fn();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const out = fn();
+    if (out instanceof Promise) throw new Error("Transactions must be synchronous");
+    db.exec("COMMIT");
+    return out;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}

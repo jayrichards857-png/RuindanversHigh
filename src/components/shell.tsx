@@ -29,6 +29,9 @@ import {
   ShieldCheck,
   TicketPlus,
   TriangleAlert,
+  Footprints,
+  LogOut,
+  UserCog,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -36,10 +39,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { currentPassFor } from "@/lib/passes";
 import { operationalStatus } from "@/lib/policy";
 import { activeSchedule, blockAt, nextBlock, periodFor } from "@/lib/schedule";
-import { BATHROOM_IDS, PERSONA, SCHOOL, getStudent, getTeacher } from "@/lib/school";
+import { BATHROOM_IDS, PERSONA, getStudent, getTeacher } from "@/lib/school";
 import { formatClock } from "@/lib/format";
 import type { FacilityId, Role, View } from "@/lib/types";
-import { useDemo, useFacilities, useNow } from "@/state/demo";
+import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { ROLE_VIEWS } from "@/state/router";
 import { siteHref } from "@/site/links";
 import { BrandMark } from "./brand";
@@ -60,6 +63,8 @@ export const VIEW_META: Record<View, { label: string; icon: LucideIcon }> = {
   announcements: { label: "Announcements", icon: Megaphone },
   building: { label: "Building settings", icon: Building2 },
   "bathroom-intelligence": { label: "Bathrooms", icon: ScanEye },
+  hallways: { label: "Hallway Intelligence", icon: Footprints },
+  people: { label: "People and devices", icon: UserCog },
   chat: { label: "Teacher Chat", icon: MessagesSquare },
   analytics: { label: "Reports", icon: ChartColumn },
   policies: { label: "Policies", icon: Scale },
@@ -90,9 +95,10 @@ function personaFor(role: Role, substitute?: string) {
       return { first, last: last ?? first, name: substitute, detail: `Substitute · ${t.room}` };
     }
     const [first, last] = t.name.split(" ");
-    return { first, last, name: `Mr. ${t.name}`, detail: `${t.subject} · ${t.room}` };
+    return { first, last, name: t.displayName, detail: `${t.subject} · ${t.room}` };
   }
-  return { first: "Elena", last: "Marsh", name: PERSONA.admin.name, detail: PERSONA.admin.title };
+  const parts = PERSONA.admin.name.replace(/^(Ms|Mr|Mrs|Dr)\.\s*/, "").split(" ");
+  return { first: parts[0], last: parts[parts.length - 1], name: PERSONA.admin.name, detail: PERSONA.admin.title };
 }
 
 function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "warn" | "crit" | "brand" }>> {
@@ -281,7 +287,7 @@ function DemoMenu({ role, onGuideGo, onReset }: { role: Role; onGuideGo: (role: 
   const persona = personaFor(role, substitute);
   const block = blockAt(now);
   const next = nextBlock(now);
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const midnight = new Date(now).setUTCHours(0, 0, 0, 0);
   const item = "flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-left text-sm font-medium text-ink hover:bg-canvas";
 
   return (
@@ -369,8 +375,8 @@ function DemoMenu({ role, onGuideGo, onReset }: { role: Role; onGuideGo: (role: 
 export const ADMIN_GROUPS: { id: string; label: string; short: string; icon: LucideIcon; views: View[] }[] = [
   { id: "overview", label: "Overview", short: "Overview", icon: Home, views: ["dashboard", "announcements", "chat"] },
   { id: "passes", label: "Passes and Alerts", short: "Passes", icon: ClipboardList, views: ["active-passes", "alerts"] },
-  { id: "bathrooms", label: "Bathrooms and Locations", short: "Bathrooms", icon: ScanEye, views: ["bathroom-intelligence", "building"] },
-  { id: "settings", label: "School Settings", short: "Settings", icon: SettingsIcon, views: ["preferences"] },
+  { id: "bathrooms", label: "Bathrooms and Locations", short: "Bathrooms", icon: ScanEye, views: ["bathroom-intelligence", "hallways", "building"] },
+  { id: "settings", label: "School Settings", short: "Settings", icon: SettingsIcon, views: ["preferences", "people"] },
   { id: "advanced", label: "Advanced", short: "Advanced", icon: SlidersHorizontal, views: ["advanced", "analytics", "policies", "audit-log"] },
 ];
 
@@ -556,7 +562,25 @@ function useGuideSteps(): GuideStep[] {
   ];
 }
 
-function ResetDialog({ open, onClose, onConfirm }: { open: boolean; onClose: () => void; onConfirm: () => void }) {
+function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  icon: Icon,
+  title,
+  body,
+  cancel,
+  confirm,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  icon: LucideIcon;
+  title: string;
+  body: ReactNode;
+  cancel: string;
+  confirm: string;
+}) {
   const confirmRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -571,34 +595,67 @@ function ResetDialog({ open, onClose, onConfirm }: { open: boolean; onClose: () 
       <div
         role="alertdialog"
         aria-modal="true"
-        aria-labelledby="reset-title"
+        aria-labelledby="confirm-title"
         className="w-full max-w-md animate-fade-in rounded-2xl bg-white p-6 shadow-2xl"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">
-            <RotateCcw className="size-5" aria-hidden />
+            <Icon className="size-5" aria-hidden />
           </span>
           <div>
-            <h2 id="reset-title" className="font-display text-lg font-semibold text-ink">
-              Reset demo data?
+            <h2 id="confirm-title" className="font-display text-lg font-semibold text-ink">
+              {title}
             </h2>
-            <p className="mt-1 text-sm text-ink-2">
-              Passes, alerts, announcements, policies, the change history and settings return to their starting state, and the
-              school clock goes back to 10:02 AM. Your current role is kept.
-            </p>
+            <p className="mt-1 text-sm text-ink-2">{body}</p>
           </div>
         </div>
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
-            Keep current data
+            {cancel}
           </Button>
-          <Button ref={confirmRef} onClick={onConfirm} icon={RotateCcw}>
-            Reset demo
+          <Button ref={confirmRef} onClick={onConfirm} icon={Icon}>
+            {confirm}
           </Button>
         </div>
       </div>
     </div>
+  );
+}
+
+function ResetDialog({ open, onClose, onConfirm }: { open: boolean; onClose: () => void; onConfirm: () => void }) {
+  const session = useSession();
+  return (
+    <ConfirmDialog
+      open={open}
+      onClose={onClose}
+      onConfirm={onConfirm}
+      icon={RotateCcw}
+      title={`Reset ${session.schoolName}?`}
+      body={
+        <>
+          Passes, alerts, announcements, policies, the change history and settings for this demo school return to their starting state, and the school clock goes back to 10:02 AM.
+          {session.mode === "server" ? " Everyone using this demo school sees the reset. Other schools are not affected." : " Other demo schools are not affected."}
+        </>
+      }
+      cancel="Keep current data"
+      confirm="Reset demo school"
+    />
+  );
+}
+
+function ConfirmExit({ open, demo, onClose, onConfirm }: { open: boolean; demo: boolean; onClose: () => void; onConfirm: () => void }) {
+  return (
+    <ConfirmDialog
+      open={open}
+      onClose={onClose}
+      onConfirm={onConfirm}
+      icon={LogOut}
+      title={demo ? "Switch to another school?" : "Sign out?"}
+      body={demo ? "You'll go back to the school list. This demo school keeps its data, so you can come back to it." : "You'll need your email and password to sign in again."}
+      cancel="Stay here"
+      confirm={demo ? "Choose a school" : "Sign out"}
+    />
   );
 }
 
@@ -613,8 +670,10 @@ export function AppShell({
   onNavigate: (v: View) => void;
   children: ReactNode;
 }) {
-  const { state, actions } = useDemo();
+  const { actions } = useDemo();
+  const session = useSession();
   const [resetOpen, setResetOpen] = useState(false);
+  const [exitOpen, setExitOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
@@ -644,17 +703,24 @@ export function AppShell({
     <div className="flex min-h-screen flex-col">
       <div className="bg-navy-950 text-[12px] text-navy-200">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 sm:px-6 lg:px-8">
-          <span>
-            <span className="font-semibold text-white">Interactive demo</span>
-            <span className="hidden sm:inline"> · simulated data, no real students or cameras</span>
+          <span className="min-w-0">
+            <span className="font-semibold text-white">{session.schoolName}</span>
+            <span className="tabular"> · {session.schoolCode}</span>
+            {session.demo ? (
+              <span className="ml-2 rounded bg-warn/90 px-1.5 py-px text-[11px] font-bold uppercase tracking-wide text-navy-950">Demo school</span>
+            ) : (
+              session.userName && <span className="hidden sm:inline"> · signed in as {session.userName}</span>
+            )}
+            {session.demo && <span className="hidden md:inline"> · fictional people, simulated sensors{session.mode === "local" ? ", saved in this browser only" : ""}</span>}
           </span>
-          <span className="ml-auto flex gap-3">
-            <a href={siteHref("/")} className="font-semibold text-white underline-offset-2 hover:underline">
-              Back to website
+          <span className="ml-auto flex items-center gap-3">
+            <a href={siteHref("/")} className="hidden font-semibold text-white underline-offset-2 hover:underline sm:inline">
+              Website
             </a>
-            <a href={siteHref("/request-demo")} className="font-semibold text-brand-300 underline-offset-2 hover:underline">
-              Request a demo
-            </a>
+            <button type="button" onClick={() => setExitOpen(true)} className="inline-flex items-center gap-1 font-semibold text-brand-300 underline-offset-2 hover:underline">
+              <LogOut className="size-3.5" aria-hidden />
+              {session.demo ? "Switch school" : "Sign out"}
+            </button>
           </span>
         </div>
       </div>
@@ -688,14 +754,18 @@ export function AppShell({
           </nav>
           <div className="ml-auto flex h-16 shrink-0 items-center gap-1 sm:gap-2 xl:ml-0">
             <NotificationBell onNavigate={onNavigate} />
-            <div className="hidden sm:block">
-              <RoleSwitcher role={role} onChange={(r) => switchRole(r)} />
-            </div>
-            <div className="sm:hidden">
-              <RoleMenu role={role} onChange={(r) => switchRole(r)} />
-            </div>
-            <SimulationToggle />
-            <DemoMenu role={role} onGuideGo={(r, v) => switchRole(r, v)} onReset={() => setResetOpen(true)} />
+            {session.canSwitchRole && (
+              <>
+                <div className="hidden sm:block">
+                  <RoleSwitcher role={role} onChange={(r) => switchRole(r)} />
+                </div>
+                <div className="sm:hidden">
+                  <RoleMenu role={role} onChange={(r) => switchRole(r)} />
+                </div>
+              </>
+            )}
+            {session.demo && <SimulationToggle />}
+            {session.demo && <DemoMenu role={role} onGuideGo={(r, v) => switchRole(r, v)} onReset={() => setResetOpen(true)} />}
           </div>
         </div>
       </header>
@@ -705,7 +775,9 @@ export function AppShell({
         {children}
       </main>
       <footer className="hidden border-t border-line bg-white px-6 py-3 text-center text-[11px] text-ink-3 md:block">
-        RealPass demo · {state.settings.general.schoolName} ({SCHOOL.code}), its people, passes, chat, AI alerts and camera readings are fictional and simulated in your browser. No real school system is connected.
+        {session.demo
+          ? `RealPass demo school · ${session.schoolName} (${session.schoolCode}). Its people, passes, chat, alerts and camera readings are fictional and simulated${session.mode === "local" ? " in your browser" : " on the RealPass server"}. No real cameras or school systems are connected.`
+          : `${session.schoolName} (${session.schoolCode}) · ${session.simMode === "hardware" ? "Bathroom counts come only from connected doorway sensors; without one, RealPass uses pass records." : ""} Pass times show how long a pass has been open, not where a student is.`}
       </footer>
 
       <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
@@ -729,6 +801,15 @@ export function AppShell({
         onConfirm={() => {
           setResetOpen(false);
           actions.reset();
+        }}
+      />
+      <ConfirmExit
+        open={exitOpen}
+        demo={session.demo}
+        onClose={() => setExitOpen(false)}
+        onConfirm={() => {
+          setExitOpen(false);
+          session.exit();
         }}
       />
     </div>

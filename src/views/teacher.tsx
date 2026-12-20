@@ -221,7 +221,7 @@ export function TeacherPassesView() {
       )}
 
       {tab === "log" && (
-        <Card title="Today's log" subtitle={`All requests from your class on ${new Date(now).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}`}>
+        <Card title="Today's log" subtitle={`All requests from your class on ${new Date(now).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" })}`}>
           {today.length ? <PassHistoryTable passes={today} showStudent detailed /> : <EmptyState icon={Inbox} title="No passes yet today" />}
         </Card>
       )}

@@ -6,11 +6,11 @@ import { PrivacySafeguards } from "@/components/facility";
 import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
-import { ADMIN_STAFF, DEFAULT_CAPACITY, DESTINATIONS, DISTRICT, FACILITIES, PERSONA, SCHOOL, SUBSTITUTES, getStudent, getTeacher } from "@/lib/school";
+import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DESTINATIONS, DISTRICT, FACILITIES, PERSONA, SCHOOL, SUBSTITUTES, getStudent, getTeacher } from "@/lib/school";
 import { WEEKDAY_LABEL, formatMinuteOfDay, fromTimeInput, scheduleForDate, toTimeInput, validatePeriods } from "@/lib/schedule";
 import type { AuditAction, AutoApprovalSettings, BellPeriod, BellSchedule, Permissions, Settings, Weekday } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
-import { useDemo, useNow } from "@/state/demo";
+import { useDemo, useNow, useSession } from "@/state/demo";
 import { takeSection } from "@/state/prefill";
 import { navigateTo } from "@/state/router";
 
@@ -210,7 +210,7 @@ function BellSchedules() {
   return (
     <Card
       title="Bell schedules"
-      subtitle={`Today (${new Date(now).toLocaleDateString("en-US", { weekday: "long" })}) runs “${today.name}”. Editing today's schedule moves the school clock's current and next period right away.`}
+      subtitle={`Today (${new Date(now).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" })}) runs “${today.name}”. Editing today's schedule moves the school clock's current and next period right away.`}
       icon={CalendarClock}
     >
       <div className="flex flex-wrap items-end gap-3">
@@ -856,19 +856,21 @@ function DemoControls() {
             ]}
           />
         </Row>
+        {state.role === "admin" && (
         <Row label="Request expiration" description="Pending requests expire when nobody responds in time. Recorded in the change history.">
-          <Segmented<string>
-            label="Request expiration"
-            value={String(s.pendingExpiryMinutes)}
-            onChange={(v) =>
-              actions.updateSettings(
-                { pendingExpiryMinutes: Number(v) },
-                { action: "settings.changed", target: "Request expiration", prev: `${s.pendingExpiryMinutes} min`, next: `${v} min`, reason: "Changed from demo controls" },
-              )
-            }
-            options={[1, 2, 5, 10, 15].map((m) => ({ value: String(m), label: `${m} min` }))}
-          />
-        </Row>
+            <Segmented<string>
+              label="Request expiration"
+              value={String(s.pendingExpiryMinutes)}
+              onChange={(v) =>
+                actions.updateSettings(
+                  { pendingExpiryMinutes: Number(v) },
+                  { action: "settings.changed", target: "Request expiration", prev: `${s.pendingExpiryMinutes} min`, next: `${v} min`, reason: "Changed from demo controls" },
+                )
+              }
+              options={[1, 2, 5, 10, 15].map((m) => ({ value: String(m), label: `${m} min` }))}
+            />
+          </Row>
+        )}
         <Toggle
           label="Pause simulation"
           description="Stops new simulated activity: other classes' passes, AI alerts, chat messages and camera counts. Clocks and pass timers keep running."
@@ -886,7 +888,7 @@ function DemoControls() {
         <Toggle label="Background school activity" description="Other classes request, receive and return passes on their own." checked={s.backgroundActivity} onChange={(v) => actions.updateSettings({ backgroundActivity: v })} />
         <Toggle
           label="Simulated camera analytics feed"
-          description="Generates anonymous entry and exit counts for the three simulated hallway cameras (CAM-1E, CAM-2E, CAM-3E)."
+          description={`Generates anonymous entry and exit counts for the simulated hallway cameras (${CAMERAS.map((c) => c.id).join(", ")}).`}
           checked={s.cameraFeedRunning}
           onChange={(v) =>
             actions.updateSettings({ cameraFeedRunning: v }, { action: "settings.changed", target: "Simulated camera feed", prev: v ? "Paused" : "Running", next: v ? "Running" : "Paused", reason: "Changed from demo controls" })
@@ -1024,16 +1026,18 @@ function TeacherPermissions() {
 
 export function SettingsView() {
   const { state } = useDemo();
+  const session = useSession();
   const [cat, setCat] = useState<Category>(() => takeSection<Category>("preferences", "school"));
-  const current = SECTIONS.find((x) => x.value === cat) ?? SECTIONS[0];
+  const sections = SECTIONS.filter((x) => session.demo || x.value !== "demo");
+  const current = sections.find((x) => x.value === cat) ?? sections[0];
   if (state.role !== "admin") {
     return (
       <>
-        <PageHeader title="Settings" description="Your profile and the demo controls. Every change updates the shared demo state immediately." />
+        <PageHeader title="Settings" description={session.demo ? "Your profile and the demo controls." : "Your profile and what you're allowed to do."} />
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0 space-y-6">
             {state.role === "teacher" && <TeacherPermissions />}
-            <DemoControls />
+            {session.demo && <DemoControls />}
           </div>
           <div className="min-w-0 space-y-6">
             <ProfileCard />
@@ -1052,7 +1056,7 @@ export function SettingsView() {
             <div key={group} className="mb-3">
               <div className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{group === "everyday" ? "Everyday" : "Advanced"}</div>
               <ul className="flex gap-2 overflow-x-auto pb-1 scroll-thin lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
-                {SECTIONS.filter((x) => x.group === group).map((x) => {
+                {sections.filter((x) => x.group === group).map((x) => {
                   const active = cat === x.value;
                   return (
                     <li key={x.value} className="shrink-0">
@@ -1080,23 +1084,23 @@ export function SettingsView() {
         </nav>
         <section aria-label={current.label} className="min-w-0">
           <h2 className="sr-only">{current.label}</h2>
-          {cat === "school" && <SchoolInfo />}
-          {cat === "schedules" && (
+          {current.value === "school" && <SchoolInfo />}
+          {current.value === "schedules" && (
             <div className="space-y-6">
               <BellSchedules />
               <WeekdayAssignment />
             </div>
           )}
-          {cat === "rules" && <RulesCategory />}
-          {cat === "bathrooms" && (
+          {current.value === "rules" && <RulesCategory />}
+          {current.value === "bathrooms" && (
             <div className="space-y-6">
               <AutoApprovalCard />
               <FacilitiesCategory />
             </div>
           )}
-          {cat === "permissions" && <PermissionsCategory />}
-          {cat === "privacy" && <PrivacyCategory />}
-          {cat === "demo" && (
+          {current.value === "permissions" && <PermissionsCategory />}
+          {current.value === "privacy" && <PrivacyCategory />}
+          {current.value === "demo" && (
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
               <DemoControls />
               <ProfileCard />

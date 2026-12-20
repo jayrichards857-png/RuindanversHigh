@@ -5,9 +5,9 @@ import { useState } from "react";
 import { AttentionCard } from "@/components/attention";
 import { PassCheckDialog } from "@/components/pass-check";
 import { Button, EmptyState, PageHeader, Segmented } from "@/components/ui";
-import { HALLWAY_SENSORS } from "@/lib/school";
+import { CAMERAS, HALLWAY_SENSORS } from "@/lib/school";
 import type { AlertType, OpsAlert } from "@/lib/types";
-import { useDemo } from "@/state/demo";
+import { useDemo, useSession } from "@/state/demo";
 
 const GROUPS: Record<"passes" | "bathrooms" | "ai" | "other", AlertType[]> = {
   passes: ["pass-overdue", "pass-unresolved", "return-unconfirmed", "pass-approaching"],
@@ -20,6 +20,7 @@ type Status = "active" | "resolved";
 
 export function AlertsView() {
   const { state } = useDemo();
+  const simulated = useSession().simMode === "simulated";
   const [status, setStatus] = useState<Status>("active");
   const [group, setGroup] = useState<Group>("all");
   const [checking, setChecking] = useState(false);
@@ -88,7 +89,15 @@ export function AlertsView() {
             <span className="font-medium text-ink">About an area</span> (hallway activity, bathroom congestion): only from anonymous counts. They mean a place may need staff attention. They never identify anyone or link to a student&apos;s pass.
           </li>
           <li>
-            <span className="font-medium text-ink">Monitored areas in this demo:</span> the bathroom entrance hallways (CAM-1E, CAM-2E, CAM-3E) and {HALLWAY_SENSORS.map((z) => `${z.name.toLowerCase()} (${z.id})`).join(", ")}. Everywhere else is not monitored. All readings are simulated.
+            {simulated ? (
+              <>
+                <span className="font-medium text-ink">Monitored areas in this demo:</span> the bathroom entrance hallways ({CAMERAS.map((c) => c.id).join(", ")}) and {HALLWAY_SENSORS.map((z) => `${z.name.toLowerCase()} (${z.id})`).join(", ")}. Everywhere else is not monitored. All readings are simulated.
+              </>
+            ) : (
+              <>
+                <span className="font-medium text-ink">Monitored areas:</span> only bathroom entrances with an approved doorway counter that is reporting. Everywhere else is not monitored.
+              </>
+            )}
           </li>
           <li>RealPass never creates disciplinary actions. Resolving an alert just records what staff found.</li>
         </ul>

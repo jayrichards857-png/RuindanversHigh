@@ -15,6 +15,8 @@ export type View =
   | "announcements"
   | "building"
   | "bathroom-intelligence"
+  | "hallways"
+  | "people"
   | "chat"
   | "analytics"
   | "policies"

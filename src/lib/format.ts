@@ -1,5 +1,5 @@
 export function formatClock(ms: number, withSeconds = false): string {
-  return new Date(ms).toLocaleTimeString("en-US", {
+  return new Date(ms).toLocaleTimeString("en-US", { timeZone: "UTC",
     hour: "numeric",
     minute: "2-digit",
     ...(withSeconds ? { second: "2-digit" } : {}),
@@ -7,11 +7,11 @@ export function formatClock(ms: number, withSeconds = false): string {
 }
 
 export function formatDay(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  return new Date(ms).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
 }
 
 export function formatShortDay(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return new Date(ms).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 }
 
 /** 0:00-style timer, minutes can exceed 59. */
@@ -48,7 +48,7 @@ export function formatRelative(ms: number, now: number): string {
 export function isSameDay(a: number, b: number): boolean {
   const da = new Date(a);
   const db = new Date(b);
-  return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
+  return da.getUTCFullYear() === db.getUTCFullYear() && da.getUTCMonth() === db.getUTCMonth() && da.getUTCDate() === db.getUTCDate();
 }
 
 export function formatNumber(n: number): string {

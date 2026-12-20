@@ -205,7 +205,7 @@ export function CameraView({ cameraId, location, doors, now, running }: { camera
         </text>
         <rect x={W - 170} y="10" width="160" height="22" rx="4" fill="#000" opacity="0.45" />
         <text x={W - 18} y="25" fontSize="12" textAnchor="end">
-          {new Date(now).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })} {formatClock(now, true)}
+          {new Date(now).toLocaleDateString("en-US", { timeZone: "UTC", month: "2-digit", day: "2-digit", year: "numeric" })} {formatClock(now, true)}
         </text>
         <rect x="10" y={H - 30} width="118" height="20" rx="4" fill="#000" opacity="0.5" />
         <circle cx="21" cy={H - 20} r="4" fill={running ? "#f59e0b" : "#9ca3af"} className={running ? "motion-safe:animate-pulse" : undefined} />

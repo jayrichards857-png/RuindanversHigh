@@ -11,7 +11,7 @@ import { entriesInWindow, exitsInWindow } from "@/lib/facility";
 import { activeSchedule, blockAt } from "@/lib/schedule";
 import { BATHROOM_IDS, CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, getDestination, getFacility } from "@/lib/school";
 import type { ConfidenceLevel, FacilityId } from "@/lib/types";
-import { useDemo, useFacilities, useFacilityControls, useNow, type FacilityView } from "@/state/demo";
+import { useDemo, useFacilities, useFacilityControls, useNow, useSession, type FacilityView } from "@/state/demo";
 
 const MIN = 60_000;
 
@@ -35,6 +35,7 @@ export function ConfidenceBadge({ facility }: { facility: FacilityView }) {
 
 export function BathroomIntelligenceView() {
   const { state, actions } = useDemo();
+  const simulated = useSession().simMode === "simulated";
   const toast = useToast();
   const running = state.settings.cameraFeedRunning && !state.settings.simulationPaused;
   const [correcting, setCorrecting] = useState<FacilityId | null>(null);
@@ -49,17 +50,24 @@ export function BathroomIntelligenceView() {
     <>
       <PageHeader
         title="Bathrooms"
-        description="Every bathroom at a glance. Pass numbers come from pass records. Occupancy is an anonymous estimate from simulated entrance counts."
+        description={
+          simulated
+            ? "Every bathroom at a glance. Pass numbers come from pass records. Occupancy is an anonymous estimate from simulated entrance counts."
+            : "Every bathroom at a glance. Pass numbers come from pass records. Occupancy appears only for entrances with an approved doorway counter."
+        }
         actions={
-          <Button variant="secondary" icon={state.settings.cameraFeedRunning ? Pause : Play} onClick={toggleFeed}>
-            {state.settings.cameraFeedRunning ? "Pause camera feed" : "Resume camera feed"}
-          </Button>
+          simulated && (
+            <Button variant="secondary" icon={state.settings.cameraFeedRunning ? Pause : Play} onClick={toggleFeed}>
+              {state.settings.cameraFeedRunning ? "Pause camera feed" : "Resume camera feed"}
+            </Button>
+          )
         }
       />
-      <SimulationBanner />
+      {simulated && <SimulationBanner />}
 
       <BathroomTable onCorrect={setCorrecting} onManage={setManaging} />
 
+      {simulated && CAMERAS.length > 0 && (
       <section className="mt-8" aria-labelledby="cameras-h">
         <h2 id="cameras-h" className="font-display text-lg font-semibold text-ink">
           Hallway camera views
@@ -74,6 +82,7 @@ export function BathroomIntelligenceView() {
           ))}
         </div>
       </section>
+      )}
 
       <PassesByPeriod />
 
@@ -94,7 +103,9 @@ export function BathroomIntelligenceView() {
               <EyeOff className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /> Not monitored: bathroom interiors, classrooms, offices and every other area.
             </li>
           </ul>
-          <p className="mt-3 text-xs text-ink-3">All of these are simulated for this demo. No real camera or sensor is connected.</p>
+          <p className="mt-3 text-xs text-ink-3">
+            {simulated ? "All of these are simulated for this demo. No real camera or sensor is connected." : "Only entrances with an approved doorway counter are monitored. See Hallway Intelligence for what is reporting."}
+          </p>
         </Card>
         <Card title="Privacy safeguards" icon={ShieldCheck}>
           <PrivacySafeguards />
@@ -132,7 +143,7 @@ function BathroomTable({ onCorrect, onManage }: { onCorrect: (id: FacilityId) =>
   const block = blockAt(now);
   const passesOut = state.passes.filter((p) => p.status === "active" && BATHROOM_IDS.includes(p.destinationId as FacilityId)).length;
   const inside = BATHROOM_IDS.reduce((a, id) => a + facilities[id].occupancy, 0);
-  const periodStart = new Date(now).setHours(0, 0, 0, 0) + block.start * MIN;
+  const periodStart = new Date(now).setUTCHours(0, 0, 0, 0) + block.start * MIN;
 
   return (
     <section className="mt-6" aria-labelledby="now-h">
@@ -281,7 +292,7 @@ function BathroomTable({ onCorrect, onManage }: { onCorrect: (id: FacilityId) =>
 /* Camera panel                                                        */
 /* ------------------------------------------------------------------ */
 
-function CameraPanel({ cameraId, floor, location, running }: { cameraId: string; floor: 1 | 2 | 3; location: string; running: boolean }) {
+export function CameraPanel({ cameraId, floor, location, running }: { cameraId: string; floor: 1 | 2 | 3; location: string; running: boolean }) {
   const facilities = useFacilities();
   const now = useNow();
   const ids = FACILITIES.filter((f) => f.floor === floor).map((f) => f.id);
@@ -345,7 +356,7 @@ function CameraPanel({ cameraId, floor, location, running }: { cameraId: string;
 function PassesByPeriod() {
   const { state } = useDemo();
   const now = useNow();
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const midnight = new Date(now).setUTCHours(0, 0, 0, 0);
   const periods = activeSchedule().periods.filter((p) => midnight + p.start * MIN <= now);
   const rows = useMemo(
     () =>
@@ -412,6 +423,7 @@ function CorrectionDialog({ id, onClose }: { id: FacilityId; onClose: () => void
   const controls = useFacilityControls();
   const toast = useToast();
   const m = getFacility(id);
+  const simulated = useSession().simMode === "simulated";
   const [observed, setObserved] = useState<string>("");
   const [reason, setReason] = useState("Hallway walkthrough count");
   const value = Number(observed);
@@ -423,7 +435,7 @@ function CorrectionDialog({ id, onClose }: { id: FacilityId; onClose: () => void
     onClose();
   };
   return (
-    <Modal title={`Correct occupancy: ${m.name}`} description="Replace the current estimate with a number a staff member observed. This is a simulation: the walkthrough button reads the simulator's true count." onClose={onClose}>
+    <Modal title={`Correct occupancy: ${m.name}`} description={`Replace the current estimate with a number a staff member observed.${simulated ? " This is a simulation: the walkthrough button reads the simulator's true count." : ""}`} onClose={onClose}>
       <div className="grid grid-cols-2 gap-3 rounded-xl bg-canvas p-3 text-sm">
         <div>
           <div className="text-xs text-ink-3">Current estimate</div>
@@ -449,9 +461,11 @@ function CorrectionDialog({ id, onClose }: { id: FacilityId; onClose: () => void
         <Field label="Observed people inside" hint="Count from the hallway or a custodial check. Never record who.">
           <div className="flex flex-wrap gap-2">
             <TextInput type="number" min={0} max={f.capacity * 2} inputMode="numeric" value={observed} onChange={(e) => setObserved(e.target.value)} className="w-28" aria-label="Observed people inside" />
-            <Button type="button" variant="secondary" icon={Users} onClick={() => setObserved(String(controls.walkthrough(id)))}>
-              Simulate walkthrough count
-            </Button>
+            {simulated && (
+              <Button type="button" variant="secondary" icon={Users} onClick={() => setObserved(String(controls.walkthrough(id)))}>
+                Simulate walkthrough count
+              </Button>
+            )}
           </div>
         </Field>
         <Field label="Reason (required)">

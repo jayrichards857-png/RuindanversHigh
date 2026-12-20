@@ -97,7 +97,7 @@ function blockDemand(b: (typeof BLOCKS)[number]) {
 
 function generateDay(date: number, index: number): DayRecord {
   const rng = mulberry32(Math.floor(date / 86_400_000) * 7919);
-  const dow = new Date(date).getDay();
+  const dow = new Date(date).getUTCDay();
   const weekday = [1, 0.93, 1.0, 1.02, 1.04, 1.1, 1][dow];
   // gentle seasonality: activity rises slightly toward the most recent weeks
   const season = 0.94 + 0.08 * (1 - index / 120);

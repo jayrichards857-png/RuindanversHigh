@@ -33,4 +33,19 @@ function urlFor(base, path, staticExport) {
   return `${b}/${path === '/' ? 'index' : path.slice(1)}.html`;
 }
 
-module.exports = { suite, open, urlFor };
+/**
+ * Opens a demo school from the school picker. With a server (not the static
+ * preview) it also resets that demo school, so each run starts from the seed.
+ */
+async function enterDemo(page, { school = 'Ridgeline High School', role = 'student', reset = true } = {}) {
+  await page.getByRole('button', { name: `Open ${school} as ${role}` }).click();
+  await page.getByRole('button', { name: 'Switch school' }).waitFor();
+  if (reset) {
+    await page.evaluate(() => fetch('/api/commands', { method: 'POST', headers: { 'content-type': 'application/json', 'x-realpass': '1' }, body: JSON.stringify({ type: 'reset-demo' }) }));
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Switch school' }).waitFor();
+  }
+  await page.waitForTimeout(600);
+}
+
+module.exports = { suite, open, urlFor, enterDemo };

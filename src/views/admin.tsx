@@ -11,7 +11,7 @@ import { Avatar, Button, Card, EmptyState, FloorDot, PageHeader, PassStatusBadge
 import { formatClock, formatMinutes, formatTimer, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs, isUnverified } from "@/lib/passes";
 import { operationalStatus, passLimitMin } from "@/lib/policy";
-import { BATHROOM_IDS, getDestination, getStudent, getTeacher } from "@/lib/school";
+import { BATHROOM_IDS, PERSONA, getDestination, getStudent, getTeacher } from "@/lib/school";
 import type { DestinationKind, Pass, View } from "@/lib/types";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 
@@ -53,7 +53,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
 
   return (
     <div className="mx-auto max-w-5xl">
-      <Greeting name="Dr. Marsh" line={state.settings.general.schoolName} punctuation="." />
+      <Greeting name={PERSONA.admin.short} line={state.settings.general.schoolName} punctuation="." />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric label="Students out of class" value={active.length} sub={`From ${new Set(active.map((p) => p.teacherId)).size} classrooms`} icon={Users} tone="brand" onClick={() => onNavigate("active-passes")} />

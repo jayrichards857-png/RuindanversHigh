@@ -3,7 +3,7 @@
 // horizontal overflow and no console errors.
 // Usage: node tests/e2e/mobile.cjs http://localhost:3000 [--static]
 const { chromium, devices } = require('playwright');
-const { suite, urlFor } = require('./lib.cjs');
+const { suite, urlFor, enterDemo } = require('./lib.cjs');
 const BASE = process.argv[2] || 'http://localhost:3000';
 const STATIC = process.argv.includes('--static');
 const { check, finish } = suite('mobile + views');
@@ -11,7 +11,7 @@ const DEMO = urlFor(BASE, '/demo', STATIC);
 const ROLES = {
   Student: ['dashboard', 'request-pass', 'pass-history', 'guidelines', 'preferences'],
   Teacher: ['dashboard', 'active-passes', 'attention', 'chat', 'my-class', 'preferences'],
-  Administrator: ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'building', 'preferences', 'advanced', 'analytics', 'policies', 'audit-log'],
+  Administrator: ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'],
 };
 
 (async () => {
@@ -42,7 +42,7 @@ const ROLES = {
   await page.goto(DEMO + '#dashboard', { waitUntil: 'networkidle' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
-  await wait(900);
+  await enterDemo(page, { reset: !STATIC });
 
   await step('student tabs and menus', async () => {
     check('Bottom tab bar visible', await bottom().isVisible());
@@ -99,7 +99,7 @@ const ROLES = {
     await p.goto(DEMO + '#dashboard', { waitUntil: 'networkidle' });
     await p.evaluate(() => localStorage.clear());
     await p.reload({ waitUntil: 'networkidle' });
-    await p.waitForTimeout(800);
+    await enterDemo(p, { reset: false });
     const over = [];
     for (const [r, views] of Object.entries(ROLES)) {
       if (w < 640) {

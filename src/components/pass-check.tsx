@@ -22,7 +22,7 @@ export function PassCheckDialog({ onClose }: { onClose: () => void }) {
   const now = useNow();
   const [code, setCode] = useState("");
   const [checked, setChecked] = useState<string | null>(null);
-  const today = new Date(now).setHours(0, 0, 0, 0);
+  const today = new Date(now).setUTCHours(0, 0, 0, 0);
   const matches = checked ? state.passes.filter((p) => p.startedAt && p.startedAt >= today && passCode(p) === checked) : [];
   const active = matches.find((p) => p.status === "active");
   const ended = matches.filter((p) => p.status !== "active").sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0];

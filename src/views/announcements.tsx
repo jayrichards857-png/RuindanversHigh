@@ -69,7 +69,7 @@ export function AnnouncementsView() {
   const [expiry, setExpiry] = useState("60");
   const [filter, setFilter] = useState<"active" | "history">("active");
 
-  const endOfDay = new Date(now).setHours(15, 30, 0, 0);
+  const endOfDay = new Date(now).setUTCHours(15, 30, 0, 0);
   const expiresAt = expiry === "eod" ? Math.max(endOfDay, now + 15 * 60_000) : now + Number(expiry) * 60_000;
   const valid = title.trim().length >= 3 && body.trim().length >= 3;
   const active = state.announcements.filter((a) => announcementState(a, now) === "active");

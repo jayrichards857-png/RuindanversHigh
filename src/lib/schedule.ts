@@ -97,7 +97,7 @@ let active: { id: string; name: string; periods: BellPeriod[]; dismissal: number
 };
 
 export function scheduleForDate(settings: ScheduleSettings, ms: number): BellSchedule {
-  const dow = new Date(ms).getDay();
+  const dow = new Date(ms).getUTCDay();
   const key = (dow >= 1 && dow <= 5 ? String(dow) : "5") as Weekday;
   const id = settings.weekdays[key];
   return settings.schedules.find((s) => s.id === id) ?? settings.schedules[0];
@@ -123,7 +123,7 @@ export const lastBell = (periods: BellPeriod[] = active.periods) => periods[peri
 
 export function minuteOfDay(ms: number): number {
   const d = new Date(ms);
-  return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+  return d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60;
 }
 
 export function blockAt(ms: number, periods: BellPeriod[] = active.periods): Block {
@@ -149,7 +149,7 @@ export function nextBlock(ms: number, periods: BellPeriod[] = active.periods): B
   if (cur.kind === "after") return null;
   const m = cur.end + 0.001;
   const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
+  d.setUTCHours(0, 0, 0, 0);
   const nxt = blockAt(d.getTime() + m * 60_000, periods);
   if (nxt.kind === "passing") {
     // name the class after the passing time rather than "Passing time"

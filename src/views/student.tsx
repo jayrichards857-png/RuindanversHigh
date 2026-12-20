@@ -29,7 +29,7 @@ import { DESTINATIONS, FACILITIES, GENDER_LABEL, PERSONA, REASONS, getDestinatio
 import type { Destination, PeriodCategory, View } from "@/lib/types";
 import { bathroomDecision, type AutoDecision } from "@/lib/auto-approval";
 import { useCapabilities } from "@/state/capabilities";
-import { useDemo, useFacilities, useNow } from "@/state/demo";
+import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { clearPrefillDestination, peekPrefillDestination, setPrefillDestination } from "@/state/prefill";
 import { ActiveAnnouncements } from "@/views/announcements";
 import { Greeting, KIND_COLOR, SectionTitle } from "@/components/board";
@@ -53,6 +53,7 @@ function useStudentContext() {
 export function StudentDashboard({ onNavigate }: Nav) {
   const { actions } = useDemo();
   const { state, now, student, teacher } = useStudentContext();
+  const session = useSession();
   const current = currentPassFor(state, student.id);
   const latest = latestPassFor(state, student.id);
   const coverage = state.coverage.find((c) => c.teacherId === teacher.id);
@@ -76,10 +77,14 @@ export function StudentDashboard({ onNavigate }: Nav) {
         <div className="max-w-3xl">
           <PendingRequestCard
             pass={current}
-            onSwitchToTeacher={() => {
-              actions.setRole("teacher");
-              onNavigate("dashboard");
-            }}
+            onSwitchToTeacher={
+              session.canSwitchRole
+                ? () => {
+                    actions.setRole("teacher");
+                    onNavigate("dashboard");
+                  }
+                : undefined
+            }
           />
         </div>
       )}

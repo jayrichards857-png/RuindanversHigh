@@ -13,12 +13,12 @@ const DAY = 24 * 60 * 60_000;
 
 function toDateInput(ms: number) {
   const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 function fromDateInput(v: string, endOfDay = false): number | undefined {
   if (!v) return undefined;
   const [y, m, d] = v.split("-").map(Number);
-  const dt = new Date(y, m - 1, d, endOfDay ? 23 : 0, endOfDay ? 59 : 0);
+  const dt = new Date(Date.UTC(y, m - 1, d, endOfDay ? 23 : 0, endOfDay ? 59 : 0));
   return dt.getTime();
 }
 

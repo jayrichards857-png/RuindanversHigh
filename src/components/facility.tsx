@@ -235,7 +235,7 @@ export function PrivacySafeguards({ columns = 1 }: { columns?: 1 | 2 }) {
     ["No facial recognition", "The system does not detect, store or compare faces."],
     ["No biometric identification", "No gait, body, voice or other biometric signatures are collected."],
     ["Anonymous aggregate events", "The only outputs are entry and exit counts and occupancy estimates."],
-    ["Never linked to students", "Camera counts are never matched to passes, schedules or student records."],
+    ["Never linked to students", "Counts are compared only with the total number of passes. They are never matched to a pass, a schedule or a student record."],
     ["Short retention", "Designed for counts to be aggregated by minute; raw events would roll off after 24 hours."],
   ];
   return (

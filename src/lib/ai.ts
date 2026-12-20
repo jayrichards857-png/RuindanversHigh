@@ -108,7 +108,7 @@ export function aiStep(s: DemoState, now: number, rnd: () => number): Action[] {
           source: "anonymous-sensors",
           sensorId: zone.id,
           title: "Unusual hallway traffic",
-          detail: `Unusual hallway traffic detected near the ${zone.area} during ${block.label}.`,
+          detail: `Observed traffic does not match expected pass activity near the ${zone.area} during ${block.label}.`,
           why: `Anonymous counts at the ${zone.name.toLowerCase()} (${zone.id}) are about ${ratio}× what is typical this far into the period. Sensors count people passing; they don't identify anyone or link to passes.`,
         },
   });

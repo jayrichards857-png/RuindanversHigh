@@ -30,7 +30,7 @@ export const KIND_COLOR: Record<DestinationKind, { bg: string; soft: string; lab
 const OVER_COLOR = "#c42a2a";
 
 export function greetingFor(now: number) {
-  const h = new Date(now).getHours();
+  const h = new Date(now).getUTCHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
@@ -41,7 +41,7 @@ export function Greeting({ name, line, actions, punctuation = "." }: { name?: st
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         <p className="text-sm font-semibold text-ink-3">
-          {new Date(now).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })} · {block.label}
+          {new Date(now).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" })} · {block.label}
         </p>
         <h1 className="mt-1 font-display text-[28px] font-bold leading-tight tracking-tight text-navy-900 sm:text-[32px]">
           {greetingFor(now)}

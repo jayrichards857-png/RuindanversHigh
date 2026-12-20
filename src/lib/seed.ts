@@ -12,11 +12,12 @@ import {
   getDestination,
   getStudent,
   getTeacher,
+  localize,
   studentName,
 } from "./school";
 import type { ActivityEvent, Announcement, AuditEntry, ChatMessage, DemoState, OpsAlert, Pass, Settings, StudentException } from "./types";
 
-export const STATE_VERSION = 7;
+export const STATE_VERSION = 8;
 
 const MIN = 60_000;
 
@@ -68,10 +69,10 @@ export const DEFAULT_SETTINGS: Settings = {
 /** The simulated school day: today if it is a weekday, otherwise the previous Friday. */
 export function schoolDayStart(realNow: number): Date {
   const d = new Date(realNow);
-  d.setHours(0, 0, 0, 0);
-  const dow = d.getDay();
-  if (dow === 6) d.setDate(d.getDate() - 1);
-  if (dow === 0) d.setDate(d.getDate() - 2);
+  d.setUTCHours(0, 0, 0, 0);
+  const dow = d.getUTCDay();
+  if (dow === 6) d.setUTCDate(d.getUTCDate() - 1);
+  if (dow === 0) d.setUTCDate(d.getUTCDate() - 2);
   return d;
 }
 
@@ -80,8 +81,8 @@ export function previousSchoolDays(midnight: Date, count: number): Date[] {
   const out: Date[] = [];
   const d = new Date(midnight);
   while (out.length < count) {
-    d.setDate(d.getDate() - 1);
-    const dow = d.getDay();
+    d.setUTCDate(d.getUTCDate() - 1);
+    const dow = d.getUTCDay();
     if (dow !== 0 && dow !== 6) out.push(new Date(d));
   }
   return out;
@@ -102,7 +103,61 @@ interface SeedPass {
   denial?: string;
 }
 
-export function createInitialState(realNow = Date.now()): DemoState {
+export interface SeedOptions {
+  /** School-specific rules applied on top of the defaults (demo schools differ). */
+  customize?: (s: Settings) => void;
+  /** Real schools start empty: no seeded passes, alerts, chat or history. */
+  empty?: boolean;
+  /** Real schools run on real time: offset that turns UTC into the school's wall clock. */
+  clockOffset?: number;
+}
+
+export function createInitialState(realNow = Date.now(), opts: SeedOptions = {}): DemoState {
+  if (opts.empty) return emptyState(realNow, opts);
+  const state = seededState(realNow);
+  opts.customize?.(state.settings);
+  // Scripted seed text uses the template's names; rewrite them for this school.
+  return JSON.parse(localize(JSON.stringify(state))) as DemoState;
+}
+
+/** A real school's first day: settings only, no simulated people or records. */
+function emptyState(realNow: number, opts: SeedOptions): DemoState {
+  const clockOffset = opts.clockOffset ?? 0;
+  const schoolNow = realNow + clockOffset;
+  const midnight = new Date(schoolNow);
+  midnight.setUTCHours(0, 0, 0, 0);
+  const settings: Settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  settings.general.schoolName = SCHOOL.name;
+  settings.backgroundActivity = false;
+  settings.aiAlerts = false;
+  settings.cameraFeedRunning = false;
+  settings.autoDecideSeconds = 0;
+  opts.customize?.(settings);
+  return {
+    version: STATE_VERSION,
+    schoolId: SCHOOL.id,
+    sessionId: `live-${SCHOOL.id}`,
+    sessionStart: schoolNow,
+    visited: [],
+    role: "admin",
+    clockOffset,
+    dayStart: midnight.getTime() + FIRST_BELL * MIN,
+    passes: [],
+    activity: [],
+    settings,
+    alerts: [],
+    audit: [],
+    announcements: [],
+    exceptions: [],
+    coverage: [],
+    notifRead: { student: [], teacher: [], admin: [] },
+    chat: [],
+    chatReadAt: { teacher: schoolNow, admin: schoolNow },
+    seq: 1,
+  };
+}
+
+function seededState(realNow: number): DemoState {
   const midnight = schoolDayStart(realNow);
   const dayStart = midnight.getTime() + FIRST_BELL * MIN;
   const schoolNow = midnight.getTime() + DEMO_START_MINUTE * MIN;
@@ -396,7 +451,7 @@ export function createInitialState(realNow = Date.now()): DemoState {
       source: "anonymous-sensors",
       sensorId: "SEN-E1",
       title: "Unusual hallway traffic",
-      detail: "Unusual hallway traffic detected near the east stairwell during Period 3.",
+      detail: "Observed traffic does not match expected pass activity near the east stairwell during Period 3.",
       why: "Anonymous counts at the east stairwell are about 3× what is typical for mid-period. Sensors count people passing; they do not identify anyone or link to passes.",
       createdAt: aiAt,
       updatedAt: aiAt,
@@ -408,7 +463,7 @@ export function createInitialState(realNow = Date.now()): DemoState {
   return {
     version: STATE_VERSION,
     schoolId: SCHOOL.id,
-    sessionId: `demo-${realNow}`,
+    sessionId: `demo-${SCHOOL.id}-${realNow}`,
     sessionStart: schoolNow,
     visited: [],
     role: "student",
@@ -432,7 +487,7 @@ export function createInitialState(realNow = Date.now()): DemoState {
 /** Reconstruct an activity feed for today's seeded passes. */
 function buildActivity(passes: Pass[], now: number): ActivityEvent[] {
   const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
+  today.setUTCHours(0, 0, 0, 0);
   const events: ActivityEvent[] = [];
   let n = 0;
   const push = (e: Omit<ActivityEvent, "id">) => events.push({ ...e, id: `A-seed-${n++}` });

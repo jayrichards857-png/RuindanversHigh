@@ -9,10 +9,15 @@
 // runtime's chunk registration take a different path and the page never hydrates.
 // CSS already uses relative url(../media/...) paths and needs no change.
 // Verified by serving out/ from both "/" and a nested "/demo/realpass/" folder.
-import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const outDir = join(process.cwd(), "out");
+
+// Accepting an invitation needs the RealPass server, which the static preview
+// doesn't have, so its page is left out of the export.
+for (const f of ["invite", "invite.html", "invite.txt"]) rmSync(join(outDir, "app", f), { recursive: true, force: true });
+console.log("removed app/invite (invitations need the server)");
 const htmlFiles = readdirSync(outDir).filter((f) => f.endsWith(".html"));
 
 const baseScript =

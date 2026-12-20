@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { isDemoCode, type DemoCode } from "@/lib/demo-schools";
 import { currentPassFor } from "@/lib/passes";
 import { PERSONA } from "@/lib/school";
-import { DemoProvider, useDemo } from "@/state/demo";
+import type { Role } from "@/lib/types";
+import type { Snapshot } from "@/server/snapshot";
+import { api, LocalDemoProvider, ServerDemoProvider, useDemo } from "@/state/demo";
 import { useView } from "@/state/router";
 import { AdminDashboard, AdminPassesView } from "@/views/admin";
 import { AlertsView } from "@/views/alerts";
@@ -14,31 +17,144 @@ import { AuditLogView } from "@/views/audit";
 import { BathroomIntelligenceView } from "@/views/bathrooms";
 import { BuildingView } from "@/views/building";
 import { ChatView } from "@/views/chat";
+import { HallwaysView } from "@/views/hallways";
+import { PeopleView } from "@/views/people";
 import { PoliciesView } from "@/views/policies";
 import { SettingsView } from "@/views/settings";
 import { GuidelinesView, RequestPassView, StudentDashboard, StudentHistoryView } from "@/views/student";
 import { AttentionView, MyClassView, TeacherDashboard, TeacherPassesView } from "@/views/teacher";
 import { InspectorProvider } from "./inspector";
 import { OverlayProvider } from "./overlay";
+import { SchoolPicker } from "./school-picker";
 import { AppShell, BrandMark } from "./shell";
 
 const noopSubscribe = () => () => {};
 
+/** The static export has no server, so it runs demo schools in the browser. */
+const STATIC = process.env.REALPASS_LINKS === "static";
+const LAST_CHOICE = "realpass-preview:last";
+
+type Gate =
+  | { kind: "loading" }
+  | { kind: "picker"; message?: string }
+  | { kind: "server"; snapshot: Snapshot }
+  | { kind: "local"; code: DemoCode; role: Role; resume?: boolean };
+
 /**
- * The prototype runs entirely in the browser (simulated clock, storage and
- * sensors), so it renders after hydration to avoid server/client mismatches.
+ * Entry point for the app. Shows the school picker until someone opens a
+ * school, then renders that school's screens. With a server, the school's
+ * records live in the database; in the offline preview they live in this
+ * browser.
  */
 export function RealPassApp() {
   const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
   if (!isClient) return <Splash />;
+  return <Gatekeeper />;
+}
+
+function readLastChoice(): Gate {
+  try {
+    const raw = window.localStorage.getItem(LAST_CHOICE);
+    if (raw) {
+      const v = JSON.parse(raw) as { code: string; role: Role };
+      if (isDemoCode(v.code) && ["student", "teacher", "admin"].includes(v.role)) return { kind: "local", code: v.code, role: v.role, resume: true };
+    }
+  } catch {
+    /* no saved choice */
+  }
+  return { kind: "picker" };
+}
+
+function Gatekeeper() {
+  const [gate, setGate] = useState<Gate>(() => (STATIC ? readLastChoice() : { kind: "loading" }));
+
+  const loadServer = useCallback(async (message?: string): Promise<string | null> => {
+    try {
+      const r = await api<{ snapshot: Snapshot }>("/api/state");
+      if (r.ok) {
+        setGate({ kind: "server", snapshot: r.data.snapshot });
+        return null;
+      }
+      setGate({ kind: "picker", message: r.status === 401 ? message : (r.data.error ?? "Something went wrong loading your school.") });
+      return r.status === 401 ? null : (r.data.error ?? "Something went wrong.");
+    } catch {
+      setGate({ kind: "picker", message: "Couldn't reach the RealPass server. Check your connection and try again." });
+      return "Couldn't reach the RealPass server.";
+    }
+  }, []);
+
+  useEffect(() => {
+    if (STATIC) return;
+    let live = true;
+    // Ask who is signed in first, so a visitor with no session isn't an error.
+    void api<{ signedIn: boolean }>("/api/session")
+      .then(async (r) => {
+        if (!live) return;
+        if (!r.ok) return setGate({ kind: "picker", message: r.data.error ?? "Something went wrong. Please try again." });
+        if (!r.data.signedIn) return setGate({ kind: "picker" });
+        if (live) await loadServer();
+      })
+      .catch(() => live && setGate({ kind: "picker", message: "Couldn't reach the RealPass server. Check your connection and try again." }));
+    return () => {
+      live = false;
+    };
+  }, [loadServer]);
+
+  const openDemo = useCallback(
+    async (code: DemoCode, role: Role): Promise<string | null> => {
+      if (STATIC) {
+        try {
+          window.localStorage.setItem(LAST_CHOICE, JSON.stringify({ code, role }));
+        } catch {
+          /* fine: the choice just isn't remembered */
+        }
+        setGate({ kind: "local", code, role });
+        return null;
+      }
+      try {
+        const r = await api("/api/demo/enter", { code, role });
+        if (!r.ok) return r.data.error ?? "Couldn't open that demo school.";
+      } catch {
+        return "Couldn't reach the RealPass server.";
+      }
+      return loadServer();
+    },
+    [loadServer],
+  );
+
+  const exit = useCallback((message?: string) => {
+    if (STATIC) {
+      try {
+        window.localStorage.removeItem(LAST_CHOICE);
+      } catch {
+        /* ignore */
+      }
+    }
+    window.scrollTo(0, 0);
+    setGate({ kind: "picker", message });
+  }, []);
+
+  if (gate.kind === "loading") return <Splash />;
+  if (gate.kind === "picker")
+    return <SchoolPicker mode={STATIC ? "local" : "server"} message={gate.message} onDemo={openDemo} onSignedIn={() => void loadServer()} />;
+
+  const app = (
+    <OverlayProvider>
+      <InspectorProvider>
+        <Routed />
+      </InspectorProvider>
+    </OverlayProvider>
+  );
+  if (gate.kind === "local")
+    return (
+      <LocalDemoProvider key={gate.code} code={gate.code} role={gate.role} resume={gate.resume} onExit={exit}>
+        {app}
+      </LocalDemoProvider>
+    );
   return (
-    <DemoProvider>
-      <OverlayProvider>
-        <InspectorProvider>
-          <Routed />
-        </InspectorProvider>
-      </OverlayProvider>
-    </DemoProvider>
+    <ServerDemoProvider key={`${gate.snapshot.session.schoolId}:${gate.snapshot.session.email}`} initial={gate.snapshot} onExit={exit}>
+      {app}
+    </ServerDemoProvider>
   );
 }
 
@@ -49,7 +165,7 @@ function Splash() {
         <BrandMark className="size-10" />
         <div>
           <div className="font-display text-xl font-bold">RealPass</div>
-          <div className="text-xs text-navy-300">Loading the demo school…</div>
+          <div className="text-xs text-navy-300">Loading…</div>
         </div>
       </div>
     </div>
@@ -104,6 +220,8 @@ function Routed() {
       announcements: <AnnouncementsView />,
       building: <BuildingView />,
       "bathroom-intelligence": <BathroomIntelligenceView />,
+      hallways: <HallwaysView onNavigate={navigate} />,
+      people: <PeopleView />,
       chat: <ChatView />,
       analytics: <AnalyticsView />,
       advanced: <AdvancedView />,

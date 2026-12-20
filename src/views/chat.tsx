@@ -3,6 +3,7 @@
 import { Megaphone, SendHorizontal } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { initials } from "@/lib/chat-sim";
+import { PERSONA } from "@/lib/school";
 import { formatClock } from "@/lib/format";
 import { buildNotifications } from "@/lib/notifications";
 import { cx } from "@/components/ui";
@@ -30,10 +31,10 @@ export function ChatView() {
   const items = useMemo<Item[]>(() => {
     // Messages are always in the past; no clock filter, so a sent message shows instantly.
     const msgs: Item[] = state.chat.map((m) => ({ kind: "message", ...m }));
-    const dayStart = new Date(now).setHours(0, 0, 0, 0);
+    const dayStart = new Date(now).setUTCHours(0, 0, 0, 0);
     const anns: Item[] = state.announcements
       .filter((a) => a.audience !== "students" && !a.withdrawnAt && a.createdAt >= dayStart && a.createdAt <= now)
-      .map((a) => ({ kind: "announcement", id: a.id, at: a.createdAt, author: a.createdBy.replace("Dr. Elena Marsh", "Dr. Marsh"), title: a.title, text: a.body, severity: a.severity }));
+      .map((a) => ({ kind: "announcement", id: a.id, at: a.createdAt, author: a.createdBy.replace(PERSONA.admin.name, PERSONA.admin.short), title: a.title, text: a.body, severity: a.severity }));
     return [...msgs, ...anns].sort((a, b) => a.at - b.at);
   }, [state.chat, state.announcements, now]);
 

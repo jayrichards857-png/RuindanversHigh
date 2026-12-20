@@ -21,12 +21,15 @@ export const DISTRICT = {
 };
 
 export const SCHOOL = {
-  id: "rhs",
-  code: "RHS-001",
+  id: "rps-demo-1042",
+  code: "RPS-DEMO-1042",
   districtId: DISTRICT.id,
   name: "Ridgeline High School",
   district: DISTRICT.name,
   enrollment: 1180,
+  /** Demo schools hold only fictional data and offer the demo controls. */
+  demo: true,
+  timezone: "America/Chicago",
 };
 
 /** Substitute teachers available for classroom coverage (fictional). */
@@ -41,10 +44,15 @@ export const ADMIN_STAFF = [
   { name: "Dr. Lauren Kim", role: "District administrator", scope: "District", capabilities: ["Multi-school analytics", "District policies", "School onboarding"] },
 ];
 
+/**
+ * The people the current session acts as. Demo schools have one fictional
+ * account per role; a signed-in user at a real school fills the slot for their
+ * own role from their membership (see applyDirectory).
+ */
 export const PERSONA = {
   studentId: "s-jordan",
   teacherId: "t-okafor",
-  admin: { name: "Dr. Elena Marsh", title: "Assistant Principal" },
+  admin: { name: "Dr. Elena Marsh", title: "Assistant Principal", short: "Dr. Marsh" },
 };
 
 export const TEACHERS: Teacher[] = [
@@ -167,7 +175,7 @@ export const BATHROOM_IDS = DESTINATIONS.filter((d) => d.kind === "bathroom").ma
 export const GENDER_LABEL: Record<NonNullable<Destination["gender"]>, string> = { boys: "Boys'", girls: "Girls'", neutral: "Gender-neutral" };
 
 const ORIGINAL_NAMES = new Map(DESTINATIONS.map((d) => [d.id, { name: d.name, shortName: d.shortName }]));
-const ORIGINAL_SCHOOL_NAME = SCHOOL.name;
+let originalSchoolName = SCHOOL.name;
 
 /**
  * Applies administrator-edited names (destinations, school) to the shared
@@ -180,7 +188,7 @@ export function syncDirectory(policies: Record<string, DestinationPolicy>, schoo
     d.name = custom || orig.name;
     d.shortName = custom || orig.shortName;
   }
-  SCHOOL.name = schoolName.trim() || ORIGINAL_SCHOOL_NAME;
+  SCHOOL.name = schoolName.trim() || originalSchoolName;
 }
 
 const policy = (timeLimitMin: number, maxConcurrent: number, approval: DestinationPolicy["approval"] = "teacher"): DestinationPolicy => ({
@@ -245,16 +253,17 @@ export interface FacilityMeta {
 
 const fac = (id: FacilityId, baseRate: number, currentLift: number, missRate: number): FacilityMeta => {
   const d = DESTINATIONS.find((x) => x.id === id)!;
-  const cam = CAMERAS.find((c) => c.floor === d.floor)!;
+  const cam = CAMERA_TEMPLATE.find((c) => c.floor === d.floor)!;
   return { id, name: d.name, floor: d.floor, cameraId: cam.id, cameraLocation: cam.location, baseRate, currentLift, missRate };
 };
 
 /** Simulated hallway cameras: one per floor, looking down the hall at the bathroom entrances. */
-export const CAMERAS: { id: string; floor: FloorId; location: string }[] = [
+const CAMERA_TEMPLATE: { id: string; floor: FloorId; location: string }[] = [
   { id: "CAM-1E", floor: 1, location: "East hall, facing Rooms 112–114" },
   { id: "CAM-2E", floor: 2, location: "Center hall, facing Rooms 220–222" },
   { id: "CAM-3E", floor: 3, location: "West hall, facing Rooms 310–314" },
 ];
+export const CAMERAS: { id: string; floor: FloorId; location: string }[] = CAMERA_TEMPLATE.map((c) => ({ ...c }));
 
 export const FACILITIES: FacilityMeta[] = [
   fac("b1-boys", 0.5, 1.0, 0.01),
@@ -267,6 +276,7 @@ export const FACILITIES: FacilityMeta[] = [
 ];
 
 export const FACILITY_IDS: FacilityId[] = FACILITIES.map((f) => f.id);
+
 
 export const DEFAULT_CAPACITY: Record<FacilityId, number> = {
   "b1-boys": 5,
@@ -309,6 +319,116 @@ const studentIndex = new Map(STUDENTS.map((s) => [s.id, s]));
 const teacherIndex = new Map(TEACHERS.map((t) => [t.id, t]));
 const destinationIndex = new Map(DESTINATIONS.map((d) => [d.id, d]));
 const facilityIndex = new Map(FACILITIES.map((f) => [f.id, f]));
+
+/* ------------------------------------------------------------------ */
+/* Switching schools                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Everything that differs from one school to the next. It is plain JSON so the
+ * server can store it per school and send it to the browser with the school's
+ * records. Ids of destinations and bathrooms come from the shared building
+ * template, so every school has the same seven bathrooms and four other
+ * destinations (names, locations and rules are per school).
+ */
+export interface SchoolDirectory {
+  school: { id: string; code: string; name: string; district: string; districtId: string; enrollment: number; demo: boolean; timezone: string };
+  personas: { studentId: string; teacherId: string; admin: { name: string; title: string; short: string } };
+  teachers: Teacher[];
+  students: Student[];
+  substitutes: string[];
+  adminStaff: typeof ADMIN_STAFF;
+  chatStaff: { name: string; role: string }[];
+  destinations: Destination[];
+  facilities: FacilityMeta[];
+  cameras: { id: string; floor: FloorId; location: string }[];
+  sensors: { id: string; name: string; floor: FloorId; area: string }[];
+  /** Template name → this school's name, used to localize scripted demo text. Demo schools only. */
+  nameMap: [string, string][];
+}
+
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
+/** The original (template) directory: Ridgeline High School, RPS-DEMO-1042. */
+export const TEMPLATE_DIRECTORY: SchoolDirectory = clone({
+  school: SCHOOL,
+  personas: PERSONA,
+  teachers: TEACHERS,
+  students: STUDENTS,
+  substitutes: SUBSTITUTES,
+  adminStaff: ADMIN_STAFF,
+  chatStaff: CHAT_STAFF,
+  destinations: DESTINATIONS,
+  facilities: FACILITIES,
+  cameras: CAMERAS,
+  sensors: HALLWAY_SENSORS,
+  nameMap: [],
+});
+
+function replaceAll<T>(target: T[], items: T[]) {
+  target.splice(0, target.length, ...clone(items));
+}
+
+let localizer: ((text: string) => string) | null = null;
+
+/** Rewrites template names (scripted chat, seeded records) into the current school's names. */
+export function localize(text: string): string {
+  return localizer ? localizer(text) : text;
+}
+
+export function makeLocalizer(map: [string, string][]): ((text: string) => string) | null {
+  if (!map.length) return null;
+  const lookup = new Map(map);
+  const escaped = [...lookup.keys()].sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(?<![A-Za-z])(?:${escaped.join("|")})(?![A-Za-z])`, "g");
+  return (text: string) => text.replace(re, (m) => lookup.get(m) ?? m);
+}
+
+let appliedKey = "";
+
+/**
+ * Installs a school's directory into the shared lookup tables, in place, so
+ * every module that imported them sees the new school. On the server this runs
+ * synchronously inside each request (no await in between), so two requests for
+ * different schools can never interleave. Database queries are always scoped
+ * by school id as well; this only swaps names and building details.
+ */
+export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDirectory["personas"]>) {
+  const key = `${dir.school.id}:${dir.teachers.length}:${dir.students.length}:${JSON.stringify(personas ?? null)}:${dir.school.name}`;
+  Object.assign(PERSONA, clone(dir.personas), personas ? clone(personas) : {});
+  if (key === appliedKey) return;
+  appliedKey = key;
+  Object.assign(SCHOOL, clone(dir.school));
+  DISTRICT.id = dir.school.districtId;
+  DISTRICT.name = dir.school.district;
+  DISTRICT.schools = [{ id: dir.school.id, name: dir.school.name, configured: true }];
+  replaceAll(TEACHERS, dir.teachers);
+  replaceAll(STUDENTS, dir.students);
+  replaceAll(SUBSTITUTES, dir.substitutes);
+  replaceAll(ADMIN_STAFF, dir.adminStaff);
+  replaceAll(CHAT_STAFF, dir.chatStaff);
+  replaceAll(DESTINATIONS, dir.destinations);
+  replaceAll(CAMERAS, dir.cameras);
+  replaceAll(HALLWAY_SENSORS, dir.sensors);
+  replaceAll(FACILITIES, dir.facilities);
+  ORIGINAL_NAMES.clear();
+  for (const d of DESTINATIONS) ORIGINAL_NAMES.set(d.id, { name: d.name, shortName: d.shortName });
+  originalSchoolName = SCHOOL.name;
+  studentIndex.clear();
+  for (const x of STUDENTS) studentIndex.set(x.id, x);
+  teacherIndex.clear();
+  for (const x of TEACHERS) teacherIndex.set(x.id, x);
+  destinationIndex.clear();
+  for (const x of DESTINATIONS) destinationIndex.set(x.id, x);
+  facilityIndex.clear();
+  for (const x of FACILITIES) facilityIndex.set(x.id, x);
+  localizer = makeLocalizer(dir.nameMap);
+}
+
+/** The directory currently installed (for the server to store, or tests). */
+export function currentDirectory(): SchoolDirectory {
+  return clone({ school: SCHOOL, personas: PERSONA, teachers: TEACHERS, students: STUDENTS, substitutes: SUBSTITUTES, adminStaff: ADMIN_STAFF, chatStaff: CHAT_STAFF, destinations: DESTINATIONS, facilities: FACILITIES, cameras: CAMERAS, sensors: HALLWAY_SENSORS, nameMap: [] });
+}
 
 export const getStudent = (id: string) => studentIndex.get(id)!;
 /** Bathrooms a simulated student would use (gender-neutral is open to everyone). */

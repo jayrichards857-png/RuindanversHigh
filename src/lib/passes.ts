@@ -38,7 +38,7 @@ export function pendingPasses(state: DemoState): Pass[] {
 
 export function passesToday(state: DemoState, now: number): Pass[] {
   const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
+  start.setUTCHours(0, 0, 0, 0);
   return state.passes.filter((p) => p.requestedAt >= start.getTime() && p.requestedAt <= now);
 }
 

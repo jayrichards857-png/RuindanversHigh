@@ -317,7 +317,7 @@ function ReviewCard({ alert: a }: { alert: OpsAlert }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="text-[15px] font-semibold text-ink">{a.title}</h3>
-            <Badge tone="muted">Pattern, not a violation</Badge>
+            <Badge tone="muted">{a.type === "occupancy-unreliable" ? "Count check, not about anyone" : "Pattern, not a violation"}</Badge>
             {asked && <Badge tone="brand">Staff asked to check</Badge>}
           </div>
           <p className="mt-1 text-sm text-ink">{a.detail}</p>

@@ -4,6 +4,7 @@ import {
   DEFAULT_CAPACITY,
   DEFAULT_POLICIES,
   DESTINATIONS,
+  HALLWAY_SENSORS,
   PERSONA,
   REASONS,
   SCHOOL,
@@ -441,18 +442,19 @@ function seededState(realNow: number): DemoState {
 
   /* --- One simulated AI alert already waiting (anonymous hallway counts) --- */
   const aiAt = schoolNow - 4 * MIN;
+  const zone = HALLWAY_SENSORS[0];
   const alerts: OpsAlert[] = [
     {
       id: "AL-seed-1",
-      key: "hallway:SEN-E1",
+      key: `hallway:${zone.id}`,
       type: "hallway-activity",
       severity: "warning",
       scope: "admin",
       source: "anonymous-sensors",
-      sensorId: "SEN-E1",
+      sensorId: zone.id,
       title: "Unusual hallway traffic",
-      detail: "Observed traffic does not match expected pass activity near the east stairwell during Period 3.",
-      why: "Anonymous counts at the east stairwell are about 3× what is typical for mid-period. Sensors count people passing; they do not identify anyone or link to passes.",
+      detail: `Observed traffic does not match expected pass activity near the ${zone.area} during Period 3.`,
+      why: `Anonymous counts at the ${zone.area} are about 3× what is typical for mid-period. Sensors count people passing; they do not identify anyone or link to passes.`,
       createdAt: aiAt,
       updatedAt: aiAt,
       status: "open",

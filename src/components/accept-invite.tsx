@@ -16,7 +16,6 @@ interface Preview {
   email: string;
   role: "student" | "teacher" | "admin";
   name: string;
-  hasAccount: boolean;
 }
 
 const ROLE_LABEL = { student: "student", teacher: "teacher", admin: "administrator" } as const;
@@ -63,6 +62,8 @@ function InviteForm({ token }: { token: string }) {
   const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The server doesn't tell us whether this email already has an account, so the person does.
+  const [existing, setExisting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -85,7 +86,7 @@ function InviteForm({ token }: { token: string }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!preview.hasAccount && password !== again) return setError("The two passwords don't match.");
+    if (!existing && password !== again) return setError("The two passwords don't match.");
     setBusy(true);
     setError(null);
     try {
@@ -94,6 +95,7 @@ function InviteForm({ token }: { token: string }) {
         window.location.replace("/app");
         return;
       }
+      if (r.status === 401) setExisting(true);
       setError(r.data.error ?? "Couldn't accept the invitation.");
     } catch {
       setError("Couldn't reach the RealPass server.");
@@ -106,17 +108,17 @@ function InviteForm({ token }: { token: string }) {
       <h1 className="font-display text-xl font-bold text-ink">Join {preview.schoolName}</h1>
       <p className="text-sm text-ink-2">
         You&apos;ve been invited as {preview.role === "admin" ? "an" : "a"} {ROLE_LABEL[preview.role]} ({preview.email}).{" "}
-        {preview.hasAccount ? "You already have a RealPass account. Enter its password to add this school." : "Choose a password to finish setting up your account."}
+        {existing ? "Enter the password of your RealPass account to add this school." : "Choose a password to finish setting up your account."}
       </p>
-      {!preview.hasAccount && (
+      {!existing && (
         <Field label="Your name">
           <TextInput value={name} onChange={(e) => setName(e.target.value)} required minLength={2} className="h-11 w-full" autoComplete="name" />
         </Field>
       )}
-      <Field label="Password" hint={preview.hasAccount ? undefined : "At least 10 characters, with a letter and a number."}>
-        <TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="h-11 w-full" autoComplete={preview.hasAccount ? "current-password" : "new-password"} />
+      <Field label="Password" hint={existing ? undefined : "At least 10 characters, with a letter and a number."}>
+        <TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="h-11 w-full" autoComplete={existing ? "current-password" : "new-password"} />
       </Field>
-      {!preview.hasAccount && (
+      {!existing && (
         <Field label="Password again">
           <TextInput type="password" value={again} onChange={(e) => setAgain(e.target.value)} required className="h-11 w-full" autoComplete="new-password" />
         </Field>
@@ -127,8 +129,18 @@ function InviteForm({ token }: { token: string }) {
         </p>
       )}
       <Button type="submit" className="h-11" disabled={busy}>
-        {busy ? "Setting up…" : preview.hasAccount ? "Add this school" : "Create my account"}
+        {busy ? "Setting up…" : existing ? "Add this school" : "Create my account"}
       </Button>
+      <button
+        type="button"
+        className="text-sm font-semibold text-brand-700 hover:underline"
+        onClick={() => {
+          setExisting(!existing);
+          setError(null);
+        }}
+      >
+        {existing ? "I don't have a RealPass account yet" : "I already have a RealPass account at another school"}
+      </button>
     </form>
   );
 }

@@ -342,3 +342,43 @@ describe("sessions and permissions", () => {
   });
 });
 
+describe("smaller fixes", () => {
+  test("an invitation does not say whether that email already has an account elsewhere", async () => {
+    const known = await A.invite({ email: B.email("teacher"), role: "admin", name: "Known Person" });
+    const unknown = await A.invite({ email: "never-seen@aaa-1.test", role: "admin", name: "Known Person" });
+    const [a, b] = [await call(r.preview, { body: { token: known } }), await call(r.preview, { body: { token: unknown } })];
+    assert.deepEqual({ ...a.data, email: "" }, { ...b.data, email: "" });
+    const weak = (token) => call(r.accept, { body: { token, name: "Known Person", password: "weak" }, headers: { "x-forwarded-for": newAddress() } });
+    assert.deepEqual((await weak(known)).data, (await weak(unknown)).data);
+  });
+
+  test("unknown fields in pass rules and settings are refused", async () => {
+    const s = await settingsOf(A.admin);
+    const cmd = (body) => call(r.command, { cookie: A.admin, body });
+    assert.equal((await cmd({ type: "update-policy", destinationId: "nurse", patch: { evil: "x" } })).status, 400);
+    assert.equal((await cmd({ type: "update-settings", patch: { permissions: { ...s.permissions, evil: true } } })).status, 400);
+    assert.equal((await cmd({ type: "update-settings", patch: { policies: { ...s.policies, "not-a-place": s.policies.nurse } } })).status, 400);
+    assert.equal((await cmd({ type: "update-settings", patch: { classLimits: { ...s.classLimits, "not-a-teacher": 3 } } })).status, 400);
+    assert.ok(!JSON.stringify(await settingsOf(A.admin)).includes("evil"));
+  });
+
+  test("a damaged cookie means signed out, not a server error", async () => {
+    const res = await call(r.session, { method: "GET", cookie: "rp_session=%E0%A4%A" });
+    assert.deepEqual([res.status, res.data], [200, { signedIn: false }]);
+  });
+
+  test("the public health check reveals nothing but its status", async () => {
+    assert.deepEqual((await call(r.health, { method: "GET" })).data, { ok: true });
+  });
+
+  test("demo schools are off by default in production", async () => {
+    const { NODE_ENV, REALPASS_DEMO_SCHOOLS } = process.env;
+    process.env.NODE_ENV = "production";
+    delete process.env.REALPASS_DEMO_SCHOOLS;
+    try {
+      assert.equal((await call(r.enter, { url: "https://pass.school.test/", body: { code: "RPS-DEMO-1042", role: "admin" } })).status, 404);
+    } finally {
+      Object.assign(process.env, { NODE_ENV: NODE_ENV ?? "", REALPASS_DEMO_SCHOOLS });
+    }
+  });
+});

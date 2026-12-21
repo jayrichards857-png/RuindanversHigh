@@ -44,7 +44,12 @@ export function readCookie(req: Request, name: string): string | null {
   if (!header) return null;
   for (const part of header.split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
+    if (k !== name) continue;
+    try {
+      return decodeURIComponent(v.join("="));
+    } catch {
+      return null; // damaged: treat it as no cookie
+    }
   }
   return null;
 }
@@ -77,7 +82,8 @@ export function clearCookie(req: Request) {
 }
 
 export function currentSession(req: Request): Session | null {
-  return readSession(getDb(), readCookie(req, SESSION_COOKIE));
+  const s = readSession(getDb(), readCookie(req, SESSION_COOKIE));
+  return s?.demo && !demoEnabled() ? null : s;
 }
 
 export function requireSession(req: Request): Session {
@@ -139,5 +145,11 @@ export function clientAddress(req: Request): string {
   return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::/64`.slice(0, 60);
 }
 
-/** Demo schools are on unless REALPASS_DEMO_SCHOOLS=off (recommended for a real pilot server). */
-export const demoEnabled = () => (process.env.REALPASS_DEMO_SCHOOLS ?? "on").toLowerCase() !== "off";
+/**
+ * Demo schools let anyone in without a password, so a production server only
+ * has them when REALPASS_DEMO_SCHOOLS=on says so. In development they are on.
+ */
+export function demoEnabled(): boolean {
+  const v = process.env.REALPASS_DEMO_SCHOOLS?.trim().toLowerCase();
+  return v ? v === "on" : process.env.NODE_ENV !== "production";
+}

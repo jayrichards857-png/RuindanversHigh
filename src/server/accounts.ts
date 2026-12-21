@@ -128,8 +128,8 @@ export function previewInvitation(db: Db, token: string, address: string) {
   const inv = openInvitation(db, token, address);
   const school = getSchool(db, inv.school_id)!;
   const details = JSON.parse(inv.details_json) as InvitationInput["details"];
-  const hasAccount = Boolean(db.prepare("SELECT 1 FROM users WHERE lower(email) = ? AND password_hash IS NOT NULL").get(inv.email));
-  return { schoolName: school.name, schoolCode: school.code, email: inv.email, role: inv.role, name: details.name ?? "", hasAccount };
+  // Doesn't say whether this email already has an account: an administrator could otherwise invite any address to find out.
+  return { schoolName: school.name, schoolCode: school.code, email: inv.email, role: inv.role, name: details.name ?? "" };
 }
 
 type Account = { id: string; password_hash: string | null };

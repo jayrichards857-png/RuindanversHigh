@@ -33,7 +33,7 @@ import { reducer, type Action, type Actor } from "@/lib/reducer";
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { PERSONA, applyDirectory, syncDirectory, type SchoolDirectory } from "@/lib/school";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
-import type { Announcement, AuditEntry, DemoState, DestinationPolicy, FacilityId, Role, Settings, StudentException, ZoneState } from "@/lib/types";
+import type { Announcement, DemoState, DestinationPolicy, FacilityId, Role, Settings, StudentException, ZoneState } from "@/lib/types";
 import type { Snapshot } from "@/server/snapshot";
 
 export { actorFor, chatIdentity };
@@ -45,7 +45,6 @@ const MIN = 60_000;
 /* Contexts                                                            */
 /* ------------------------------------------------------------------ */
 
-export type AuditInput = Omit<AuditEntry, "id" | "at" | "actor" | "actorRole">;
 
 export interface DemoActions {
   setRole: (role: Role) => void;
@@ -62,7 +61,8 @@ export interface DemoActions {
   verify: (passId: string) => void;
   extend: (passId: string, minutes: number, reason?: string) => void;
   holdEscalation: (passId: string, reason: string) => void;
-  updateSettings: (patch: Partial<Settings>, audit?: AuditInput) => void;
+  /** Saves the change. The change history entry is worked out from what actually changed. */
+  updateSettings: (patch: Partial<Settings>, reason?: string) => void;
   updatePolicy: (destinationId: string, patch: Partial<DestinationPolicy>, reason?: string) => void;
   alertAction: (alertId: string, op: "acknowledge" | "assign" | "resolve" | "reopen" | "note", opts?: { assignee?: string; note?: string }) => void;
   publishAnnouncement: (a: Omit<Announcement, "id" | "createdAt" | "createdBy">) => void;
@@ -355,18 +355,18 @@ function buildActions(ref: DepsHolder): DemoActions {
         ],
         { type: "hold", passId, reason },
       ),
-    updateSettings: (patch, audit) =>
+    updateSettings: (patch, reason) =>
       d.exec(
         [
           {
             type: "UPDATE_SETTINGS",
-            patch,
-            actor: audit ? actor() : undefined,
-            audit,
             now: d.now(),
+            patch,
+            actor: actor(),
+            reason,
           },
         ],
-        { type: "update-settings", patch, audit },
+        { type: "update-settings", patch, reason },
       ),
     updatePolicy: (destinationId, patch, reason) =>
       d.exec(
@@ -511,15 +511,9 @@ function buildActions(ref: DepsHolder): DemoActions {
         [
           {
             type: "UPDATE_SETTINGS",
+            now: d.now(),
             patch: { simulationPaused: paused },
             actor: actor(),
-            audit: {
-              action: "settings.changed",
-              target: "Demo simulation",
-              prev: paused ? "Running" : "Paused",
-              next: paused ? "Paused" : "Running",
-            },
-            now: d.now(),
           },
         ],
         { type: "set-paused", paused },

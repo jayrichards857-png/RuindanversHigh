@@ -56,7 +56,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
   const lingeringAreas = inClass ? zones.filter((z) => lingering(watch?.[z.id], limit).length > 0) : [];
 
   const toggleFeed = () => {
-    actions.updateSettings({ cameraFeedRunning: !feedOn }, { action: "settings.changed", target: "Simulated camera feed", prev: feedOn ? "Running" : "Paused", next: feedOn ? "Paused" : "Running" });
+    actions.updateSettings({ cameraFeedRunning: !feedOn });
     toast(feedOn ? "Simulated camera feed paused." : "Simulated camera feed resumed.", "info");
   };
 
@@ -448,7 +448,7 @@ export function LingerLimit() {
         value={value}
         onChange={(e) => {
           const next = Number(e.target.value);
-          actions.updateSettings({ lingerMinutes: next }, { action: "settings.changed", target: "Hallway camera lingering limit", prev: `${value} minutes`, next: `${next} minutes` });
+          actions.updateSettings({ lingerMinutes: next });
           toast(`People staying ${next}+ minutes during class will be flagged.`, "good");
         }}
       >

@@ -2,15 +2,17 @@
 
 import { Building, CalendarClock, Cctv, CircleCheck, ClipboardList, FlaskConical, GraduationCap, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { ChangeList } from "@/components/change-list";
 import { PrivacySafeguards } from "@/components/facility";
 import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
 import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DESTINATIONS, DISTRICT, FACILITIES, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, getStudent, getTeacher } from "@/lib/school";
+import { PERMISSION_GROUPS, describeSettingsChange } from "@/lib/settings-history";
 import { lingerMinutes } from "@/lib/zones";
 import { LingerLimit } from "./hallways";
-import { WEEKDAY_LABEL, formatMinuteOfDay, fromTimeInput, scheduleForDate, toTimeInput, validatePeriods } from "@/lib/schedule";
-import type { AuditAction, AutoApprovalSettings, BellPeriod, BellSchedule, Permissions, Settings, Weekday } from "@/lib/types";
+import { WEEKDAY_LABEL, fromTimeInput, scheduleForDate, toTimeInput, validatePeriods } from "@/lib/schedule";
+import type { BellPeriod, BellSchedule, Permissions, Settings, Weekday } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useNow, useSession } from "@/state/demo";
 import { takeSection } from "@/state/prefill";
@@ -44,20 +46,16 @@ function Row({ label, description, children }: { label: string; description?: Re
 
 /** Confirm with before/after and a required reason, then save and record the change. */
 function useAuditedSave() {
-  const { actions } = useDemo();
+  const { state, actions } = useDemo();
   const confirm = useConfirm();
   const toast = useToast();
-  return async (opts: { title: string; patch: Partial<Settings>; action: AuditAction; target: string; prev: string; next: string }) => {
+  /** `saved` names what was changed, for the message shown afterwards. */
+  return async (opts: { title: string; patch: Partial<Settings>; saved: string }) => {
     const r = await confirm({
       title: opts.title,
       body: (
         <>
-          <p>
-            <span className="font-semibold text-ink">Before:</span> {opts.prev}
-          </p>
-          <p className="mt-1">
-            <span className="font-semibold text-ink">After:</span> {opts.next}
-          </p>
+          <ChangeList entries={describeSettingsChange(state.settings, { ...state.settings, ...opts.patch })} />
           <p className="mt-2">Applies immediately to every role and is saved in the change history.</p>
         </>
       ),
@@ -65,8 +63,8 @@ function useAuditedSave() {
       reason: { label: "Reason for the change", required: true, suggestions: ["Admin team decision", "Requested by the principal", "Correcting a mistake"] },
     });
     if (!r.ok) return false;
-    actions.updateSettings(opts.patch, { action: opts.action, target: opts.target, prev: opts.prev, next: opts.next, reason: r.reason });
-    toast(`${opts.target} saved`);
+    actions.updateSettings(opts.patch, r.reason);
+    toast(`${opts.saved} saved`);
     return true;
   };
 }
@@ -99,7 +97,6 @@ function SchoolInfo() {
   const [d, setD] = useState(g);
   const dirty = JSON.stringify(d) !== JSON.stringify(g);
   const error = !d.schoolName.trim() ? "School name is required." : d.operatingEnd <= d.operatingStart ? "Operating hours must end after they start." : null;
-  const describe = (x: typeof g) => `${x.schoolName}; ${x.timezone}; ${formatMinuteOfDay(x.operatingStart)}–${formatMinuteOfDay(x.operatingEnd)}; ${x.academicYear}`;
   return (
     <Card title="School" subtitle="Name, time zone, building hours and identifiers" icon={Building}>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -148,17 +145,11 @@ function SchoolInfo() {
         dirty={dirty}
         error={error}
         onDiscard={() => setD(g)}
-        onSave={() => save({ title: "Save school information?", patch: { general: d }, action: "settings.changed", target: "School information", prev: describe(g), next: describe(d) })}
+        onSave={() => save({ title: "Save school information?", patch: { general: d }, saved: "School information" })}
       />
     </Card>
   );
 }
-
-const describeSchedule = (s: BellSchedule) =>
-  `${s.name}: ${[...s.periods]
-    .sort((a, b) => a.start - b.start)
-    .map((p) => `${p.short} ${formatMinuteOfDay(p.start)}–${formatMinuteOfDay(p.end)}`)
-    .join(", ")}`;
 
 function BellSchedules() {
   const { state, actions } = useDemo();
@@ -190,7 +181,7 @@ function BellSchedules() {
   };
   const duplicate = () => {
     const copy: BellSchedule = { ...current, id: `sched-${Date.now().toString(36)}`, name: `${current.name} (copy)`, periods: current.periods.map((p) => ({ ...p })) };
-    actions.updateSettings({ schedule: { ...sched, schedules: [...sched.schedules, copy] } }, { action: "schedule.changed", target: `Bell schedule: ${copy.name}`, prev: "—", next: `Created from ${current.name}` });
+    actions.updateSettings({ schedule: { ...sched, schedules: [...sched.schedules, copy] } }, `Copied from ${current.name}`);
     setSelected(copy.id);
     toast(`Created “${copy.name}”`);
   };
@@ -204,7 +195,7 @@ function BellSchedules() {
     });
     if (!r.ok) return;
     const schedules = sched.schedules.filter((s) => s.id !== current.id);
-    actions.updateSettings({ schedule: { ...sched, schedules } }, { action: "schedule.changed", target: `Bell schedule: ${current.name}`, prev: describeSchedule(current), next: "Deleted", reason: r.reason });
+    actions.updateSettings({ schedule: { ...sched, schedules } }, r.reason);
     setSelected(schedules[0].id);
     toast(`Deleted “${current.name}”`);
   };
@@ -309,10 +300,7 @@ function BellSchedules() {
           save({
             title: `Save “${draft.name}”?`,
             patch: { schedule: { ...sched, schedules: sched.schedules.map((s) => (s.id === current.id ? { ...draft, periods: [...draft.periods].sort((a, b) => a.start - b.start) } : s)) } },
-            action: "schedule.changed",
-            target: `Bell schedule: ${draft.name}`,
-            prev: describeSchedule(current),
-            next: describeSchedule(draft),
+            saved: `Bell schedule: ${draft.name}`,
           })
         }
       />
@@ -327,9 +315,6 @@ function WeekdayAssignment() {
   const base = { weekdays: sched.weekdays, dismissal: sched.dismissalWindowMin };
   const [d, setD] = useState(base);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
-  const name = (id: string) => sched.schedules.find((s) => s.id === id)?.name ?? "—";
-  const describe = (x: typeof base) =>
-    `${(Object.keys(x.weekdays) as Weekday[]).map((w) => `${WEEKDAY_LABEL[w].slice(0, 3)} ${name(x.weekdays[w])}`).join(", ")}; dismissal window ${x.dismissal} min`;
   return (
     <Card title="Schedule by weekday" subtitle="Different days can run different bell schedules" icon={CalendarClock}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -355,10 +340,7 @@ function WeekdayAssignment() {
           save({
             title: "Save weekday schedules?",
             patch: { schedule: { ...sched, weekdays: d.weekdays, dismissalWindowMin: d.dismissal } },
-            action: "schedule.changed",
-            target: "Weekday schedule assignment",
-            prev: describe(base),
-            next: describe(d),
+            saved: "Weekday schedule assignment",
           })
         }
       />
@@ -440,17 +422,12 @@ function RulesCategory() {
 
 /* --------------------------- Automatic approval --------------------------- */
 
-const describeAuto = (a: AutoApprovalSettings) =>
-  !a.enabled
-    ? "Off: every bathroom request goes to a teacher"
-    : `On; when full: ${a.whenFull === "wait" ? "student waits" : "teacher decides"}; sensor unsure: ${a.whenSensorUnreliable === "teacher" ? "teacher decides" : "pass limits only"}; needs ${a.minAccuracy} accuracy; staff ${a.staffCanApproveFull ? "can" : "cannot"} approve when full`;
-
 /** Occupancy-based automatic bathroom approval: the central rule of the request flow. */
 export function AutoApprovalCard() {
   const { state } = useDemo();
   const save = useAuditedSave();
   const base = state.settings.autoApproval;
-  const [d, setD] = useState<AutoApprovalSettings>(base);
+  const [d, setD] = useState(base);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
   return (
     <Card
@@ -526,10 +503,7 @@ export function AutoApprovalCard() {
           save({
             title: "Save automatic approval settings?",
             patch: { autoApproval: d },
-            action: "settings.changed",
-            target: "Automatic bathroom approval",
-            prev: describeAuto(base),
-            next: describeAuto(d),
+            saved: "Automatic bathroom approval",
           })
         }
       />
@@ -563,7 +537,6 @@ function FacilitiesCategory() {
   const base = { cap: s.facilityCapacity, busy: s.busyThresholdPct, congested: s.congestedThresholdPct };
   const [d, setD] = useState(base);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
-  const describe = (x: typeof base) => `${FACILITIES.map((f) => `${f.floor}F ${x.cap[f.id]}`).join(", ")}; busy ${x.busy}%, congested ${x.congested}%`;
   return (
     <div className="space-y-6">
       <Card title="Bathroom capacity and congestion" subtitle="Used by the anonymous occupancy estimates, alerts and availability levels" icon={Cctv}>
@@ -590,10 +563,7 @@ function FacilitiesCategory() {
             save({
               title: "Save facility thresholds?",
               patch: { facilityCapacity: d.cap, busyThresholdPct: d.busy, congestedThresholdPct: d.congested },
-              action: "settings.changed",
-              target: "Facility capacity and thresholds",
-              prev: describe(base),
-              next: describe(d),
+              saved: "Facility capacity and thresholds",
             })
           }
         />
@@ -631,35 +601,6 @@ function FacilitiesCategory() {
 
 /* ------------------------------- Permissions ------------------------------- */
 
-const PERMISSION_GROUPS: { title: string; icon: typeof Users; items: { key: keyof Permissions; label: string; description: string }[] }[] = [
-  {
-    title: "Teachers",
-    icon: Users,
-    items: [
-      { key: "teacherSetClassLimit", label: "Set their class limit", description: "Change how many students from their class can be out at once." },
-      { key: "teacherGrantExtensions", label: "Extend passes", description: "Add time to an active pass." },
-      { key: "teacherEndPasses", label: "End passes", description: "End a student's active pass from the classroom." },
-      { key: "teacherSeeOccupancy", label: "See bathroom occupancy", description: "Show anonymous occupancy numbers, not just availability." },
-    ],
-  },
-  {
-    title: "Substitutes",
-    icon: Users,
-    items: [
-      { key: "substituteApprove", label: "Approve requests", description: "When off, requests during coverage wait for an administrator." },
-      { key: "substituteViewHistory", label: "See class pass history", description: "Earlier passes for the covered class." },
-    ],
-  },
-  {
-    title: "Students",
-    icon: GraduationCap,
-    items: [
-      { key: "studentSelfReturn", label: "End their own pass", description: "Students tap “I'm back”; the teacher confirms the return." },
-      { key: "studentSeeOccupancy", label: "See how busy places are", description: "Show availability levels on the request screen." },
-    ],
-  },
-];
-
 function PermissionsCategory() {
   const { state, actions } = useDemo();
   const confirm = useConfirm();
@@ -674,10 +615,7 @@ function PermissionsCategory() {
       reason: { label: "Reason", required: true, suggestions: ["Admin team decision", "Pilot program", "Requested by staff"] },
     });
     if (!r.ok) return;
-    actions.updateSettings(
-      { permissions: { ...perms, [key]: value } },
-      { action: "permissions.changed", target: `${group}: ${label}`, prev: value ? "Not allowed" : "Allowed", next: value ? "Allowed" : "Not allowed", reason: r.reason },
-    );
+    actions.updateSettings({ permissions: { ...perms, [key]: value } }, r.reason);
     toast(`${group}: ${label} ${value ? "allowed" : "removed"}`);
   };
   return (
@@ -717,7 +655,7 @@ function PermissionsCategory() {
         </p>
       </Card>
       {PERMISSION_GROUPS.map((g) => (
-        <Card key={g.title} title={g.title} icon={g.icon} subtitle={g.title === "Substitutes" ? `Applies during coverage mode (${SUBSTITUTES.join(", ")})` : undefined}>
+        <Card key={g.title} title={g.title} icon={g.title === "Students" ? GraduationCap : Users} subtitle={g.title === "Substitutes" ? `Applies during coverage mode (${SUBSTITUTES.join(", ")})` : undefined}>
           <div className="divide-y divide-line">
             {g.items.map((it) => (
               <Toggle key={it.key} label={it.label} description={it.description} checked={perms[it.key]} onChange={(v) => toggle(it.key, it.label, g.title, v)} />
@@ -741,7 +679,6 @@ function PrivacyCategory() {
   const base = { pass: p.passRecordRetentionDays, events: p.anonymousEventRetentionHours, audit: p.auditRetentionYears };
   const [d, setD] = useState(base);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
-  const describe = (x: typeof base) => `pass records ${x.pass} days; anonymous events ${x.events} hours; change history ${x.audit} years`;
   const setDetail = async (v: "level" | "percent") => {
     if (v === p.studentOccupancyDetail) return;
     const r = await confirm({
@@ -751,10 +688,7 @@ function PrivacyCategory() {
       reason: { label: "Reason", required: true },
     });
     if (!r.ok) return;
-    actions.updateSettings(
-      { privacy: { ...p, studentOccupancyDetail: v } },
-      { action: "settings.changed", target: "Student occupancy detail", prev: p.studentOccupancyDetail === "level" ? "Level only" : "Percent", next: v === "level" ? "Level only" : "Percent", reason: r.reason },
-    );
+    actions.updateSettings({ privacy: { ...p, studentOccupancyDetail: v } }, r.reason);
     toast("Student occupancy detail saved");
   };
   const access: [string, string, string, string][] = [
@@ -791,10 +725,7 @@ function PrivacyCategory() {
             save({
               title: "Save retention periods?",
               patch: { privacy: { ...p, passRecordRetentionDays: d.pass, anonymousEventRetentionHours: d.events, auditRetentionYears: d.audit } },
-              action: "settings.changed",
-              target: "Data retention",
-              prev: describe(base),
-              next: describe(d),
+              saved: "Data retention",
             })
           }
         />
@@ -866,7 +797,7 @@ function DemoControls() {
           <Segmented<string>
             label="Simulated teacher response"
             value={String(s.autoDecideSeconds)}
-            onChange={(v) => actions.updateSettings({ autoDecideSeconds: Number(v) })}
+            onChange={(v) => actions.updateSettings({ autoDecideSeconds: Number(v) }, "Changed from demo controls")}
             options={[
               { value: "0", label: "Off" },
               { value: "15", label: "15 s" },
@@ -881,10 +812,7 @@ function DemoControls() {
               label="Request expiration"
               value={String(s.pendingExpiryMinutes)}
               onChange={(v) =>
-                actions.updateSettings(
-                  { pendingExpiryMinutes: Number(v) },
-                  { action: "settings.changed", target: "Request expiration", prev: `${s.pendingExpiryMinutes} min`, next: `${v} min`, reason: "Changed from demo controls" },
-                )
+                actions.updateSettings({ pendingExpiryMinutes: Number(v) }, "Changed from demo controls")
               }
               options={[1, 2, 5, 10, 15].map((m) => ({ value: String(m), label: `${m} min` }))}
             />
@@ -901,16 +829,16 @@ function DemoControls() {
           description="Lets RealPass raise simulated pattern alerts from pass requests and anonymous hallway counts. Overdue and return alerts from pass records always stay on."
           checked={s.aiAlerts}
           onChange={(v) =>
-            actions.updateSettings({ aiAlerts: v }, { action: "settings.changed", target: "Simulated AI alerts", prev: v ? "Off" : "On", next: v ? "On" : "Off", reason: "Changed from demo controls" })
+            actions.updateSettings({ aiAlerts: v }, "Changed from demo controls")
           }
         />
-        <Toggle label="Background school activity" description="Other classes request, receive and return passes on their own." checked={s.backgroundActivity} onChange={(v) => actions.updateSettings({ backgroundActivity: v })} />
+        <Toggle label="Background school activity" description="Other classes request, receive and return passes on their own." checked={s.backgroundActivity} onChange={(v) => actions.updateSettings({ backgroundActivity: v }, "Changed from demo controls")} />
         <Toggle
           label="Simulated camera analytics feed"
           description={`Generates anonymous entry and exit counts for the simulated hallway cameras (${CAMERAS.map((c) => c.id).join(", ")}).`}
           checked={s.cameraFeedRunning}
           onChange={(v) =>
-            actions.updateSettings({ cameraFeedRunning: v }, { action: "settings.changed", target: "Simulated camera feed", prev: v ? "Paused" : "Running", next: v ? "Running" : "Paused", reason: "Changed from demo controls" })
+            actions.updateSettings({ cameraFeedRunning: v }, "Changed from demo controls")
           }
         />
         <Row label="Reset demo data" description="Restore all passes, alerts, audit history and settings, and restart the school clock at 10:02 AM.">

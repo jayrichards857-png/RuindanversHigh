@@ -242,7 +242,7 @@ export function saveWorld(db: Db, schoolId: string, before: World | null, after:
       "INSERT INTO announcements (school_id, id, audience, created_at, expires_at, data_json) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO UPDATE SET expires_at = excluded.expires_at, data_json = excluded.data_json",
     );
     for (const a of changed(b?.announcements, s.announcements)) annStmt.run(schoolId, a.id, a.audience, a.createdAt, a.expiresAt, JSON.stringify(a));
-    const auditStmt = db.prepare("INSERT INTO audit_events (school_id, id, at, actor, action, target, data_json) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO NOTHING");
+    const auditStmt = db.prepare("INSERT INTO audit_events (school_id, id, at, actor, action, target, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)");
     for (const e of changed(b?.audit, s.audit)) auditStmt.run(schoolId, e.id, e.at, e.actor, e.action, e.target, JSON.stringify(e));
     const actStmt = db.prepare("INSERT INTO activity_events (school_id, id, at, kind, data_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO NOTHING");
     for (const e of changed(b?.activity, s.activity)) actStmt.run(schoolId, e.id, e.at, e.kind, JSON.stringify(e));

@@ -2,6 +2,7 @@
 
 import { ArrowRight, FlaskConical, GitBranch, Layers, Pencil, Plus, Save, Scale, UserCheck } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ChangeList } from "@/components/change-list";
 import { ExceptionForm } from "@/components/exception-form";
 import { InheritanceStack, useInspector } from "@/components/inspector";
 import { Field, Select, Tabs, useConfirm, useToast } from "@/components/overlay";
@@ -9,6 +10,7 @@ import { Badge, Button, Card, EmptyState, FloorDot, NumberStepper, PageHeader, S
 import { historyBefore } from "@/lib/analytics";
 import { formatShortDay } from "@/lib/format";
 import { EXCEPTION_META, exceptionState, exceptionSummary, resolvePolicy, thresholds } from "@/lib/policy";
+import { describeSettingsChange } from "@/lib/settings-history";
 import { PERIOD_CATEGORY_LABEL, activeSchedule, formatMinuteOfDay } from "@/lib/schedule";
 import { DESTINATIONS, STUDENTS, getDestination, getStudent, studentName } from "@/lib/school";
 import { currentProposal, simulate, type Proposal, type SimResult } from "@/lib/simulator";
@@ -69,20 +71,15 @@ function SaveBar({ dirty, onSave, onReset, label = "Save changes" }: { dirty: bo
 }
 
 function useAuditedSave() {
-  const { actions } = useDemo();
+  const { state, actions } = useDemo();
   const confirm = useConfirm();
   const toast = useToast();
-  return async (title: string, patch: Partial<Settings>, target: string, prev: string, next: string) => {
+  return async (title: string, patch: Partial<Settings>, saved: string) => {
     const r = await confirm({
       title,
       body: (
         <>
-          <p>
-            <span className="font-semibold text-ink">Before:</span> {prev}
-          </p>
-          <p className="mt-1">
-            <span className="font-semibold text-ink">After:</span> {next}
-          </p>
+          <ChangeList entries={describeSettingsChange(state.settings, { ...state.settings, ...patch })} />
           <p className="mt-2">Applies immediately to every role and is recorded in the change history.</p>
         </>
       ),
@@ -90,8 +87,8 @@ function useAuditedSave() {
       reason: { label: "Reason for the change", required: true, suggestions: ["Admin team decision", "Pilot for two weeks", "Feedback from teachers"] },
     });
     if (!r.ok) return false;
-    actions.updateSettings(patch, { action: "policy.changed", target, prev, next, reason: r.reason });
-    toast(`${target} updated`);
+    actions.updateSettings(patch, r.reason);
+    toast(`${saved} updated`);
     return true;
   };
 }
@@ -107,8 +104,6 @@ function SchoolRules() {
   const [editing, setEditing] = useState<string | null>(null);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
   const t = thresholds(15, d);
-  const describe = (x: typeof base) =>
-    `expire after ${x.expiry} min; ${x.school} school-wide; ${x.classLimit} per class; reminder ${x.reminderBeforeMin} min before, grace ${x.overdueGraceMin} min, unresolved ${x.unresolvedAfterMin} min after, return confirmation ${x.returnConfirmMin} min`;
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -151,8 +146,6 @@ function SchoolRules() {
               "Publish school-wide rules?",
               { pendingExpiryMinutes: d.expiry, maxSchoolwidePasses: d.school, classPassLimit: d.classLimit, escalation: { reminderBeforeMin: d.reminderBeforeMin, overdueGraceMin: d.overdueGraceMin, unresolvedAfterMin: d.unresolvedAfterMin, returnConfirmMin: d.returnConfirmMin } },
               "School-wide pass rules",
-              describe(base),
-              describe(d),
             );
             if (!ok) setD(d);
           }}
@@ -223,8 +216,6 @@ function PeriodRules() {
   const [d, setD] = useState<Record<PeriodCategory, PeriodRule>>(base);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
   const set = (c: PeriodCategory, patch: Partial<PeriodRule>) => setD({ ...d, [c]: { ...d[c], ...patch } });
-  const describe = (r: Record<PeriodCategory, PeriodRule>) =>
-    CATS.map((c) => `${PERIOD_CATEGORY_LABEL[c]}: ${r[c].mode}${r[c].noPassFirstMin ? `, first ${r[c].noPassFirstMin}m` : ""}${r[c].noPassLastMin ? `, last ${r[c].noPassLastMin}m` : ""}${r[c].classLimit != null ? `, class ${r[c].classLimit}` : ""}`).join("; ");
 
   return (
     <Card title={`Period rules · ${activeSchedule().name}`} subtitle="Rules follow the bell schedule. Change the schedule in Settings → General.">
@@ -280,7 +271,7 @@ function PeriodRules() {
         </table>
       </div>
       <p className="mt-3 text-xs text-ink-3">“No passes” windows and “urgent only” apply to routine requests. Urgent requests and approved accommodations always go through.</p>
-      <SaveBar dirty={dirty} onReset={() => setD(base)} onSave={() => save("Publish period rules?", { periodRules: d }, "Period rules", describe(base), describe(d))} />
+      <SaveBar dirty={dirty} onReset={() => setD(base)} onSave={() => save("Publish period rules?", { periodRules: d }, "Period rules")} />
     </Card>
   );
 }
@@ -296,7 +287,6 @@ function GradeRules() {
   const [d, setD] = useState<Record<GradeKey, GradeRule>>(base);
   const dirty = JSON.stringify(d) !== JSON.stringify(base);
   const set = (g: GradeKey, patch: Partial<GradeRule>) => setD({ ...d, [g]: { ...d[g], ...patch } });
-  const describe = (r: Record<GradeKey, GradeRule>) => GRADES.map((g) => `Grade ${g}: ${r[g].dailyLimit ?? "no"} daily, ${r[g].extraMinutes >= 0 ? "+" : ""}${r[g].extraMinutes} min, ${r[g].approval}`).join("; ");
   return (
     <Card title="Grade-level rules" subtitle="Override school defaults for a whole grade">
       <div className="scroll-thin overflow-x-auto">
@@ -339,7 +329,7 @@ function GradeRules() {
           </tbody>
         </table>
       </div>
-      <SaveBar dirty={dirty} onReset={() => setD(base)} onSave={() => save("Publish grade rules?", { gradeRules: d }, "Grade-level rules", describe(base), describe(d))} />
+      <SaveBar dirty={dirty} onReset={() => setD(base)} onSave={() => save("Publish grade rules?", { gradeRules: d }, "Grade-level rules")} />
     </Card>
   );
 }
@@ -570,7 +560,7 @@ function Simulator() {
     });
     if (!r.ok) return;
     for (const [id] of bathPolicies) actions.updatePolicy(id, { maxConcurrent: p.bathMax, timeLimitMin: p.bathLimit, approval: p.bathApproval }, `${r.reason} (Preview changes)`);
-    if (p.classLimit !== current.classLimit) actions.updateSettings({ classPassLimit: p.classLimit }, { action: "policy.changed", target: "Default class limit", prev: `${current.classLimit} at once`, next: `${p.classLimit} at once`, reason: `${r.reason} (Preview changes)` });
+    if (p.classLimit !== current.classLimit) actions.updateSettings({ classPassLimit: p.classLimit }, `${r.reason} (Preview changes)`);
     toast("Policy published to every role");
   };
 

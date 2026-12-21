@@ -1,5 +1,7 @@
 import { bathroomDecision, type OccupancyReading } from "./auto-approval";
 import { STAGE_RANK, controllingLabel, isClosureBlock, passLimitMin, resolvePolicy, stageFor, thresholds, type PolicyBlock } from "./policy";
+import { formatClock } from "./format";
+import { describeSettingsChange, same, type HistoryEntry } from "./settings-history";
 import { PERSONA, SCHOOL, getDestination, getFacility, getStudent, getTeacher, studentName } from "./school";
 import type {
   ActivityEvent,
@@ -57,7 +59,7 @@ export type Action =
   | { type: "EXTEND"; now: number; passId: string; minutes: number; actor: Actor; reason?: string }
   | { type: "HOLD_ESCALATION"; now: number; passId: string; actor: Actor; reason: string }
   | { type: "TICK"; now: number }
-  | { type: "UPDATE_SETTINGS"; patch: Partial<Settings>; actor?: Actor; audit?: Omit<AuditEntry, "id" | "at" | "actor" | "actorRole">; now?: number }
+  | { type: "UPDATE_SETTINGS"; now: number; patch: Partial<Settings>; actor: Actor; reason?: string }
   | { type: "UPDATE_POLICY"; now: number; destinationId: string; patch: Partial<DestinationPolicy>; actor: Actor; reason?: string }
   | { type: "ALERT_ACTION"; now: number; alertId: string; op: "acknowledge" | "assign" | "resolve" | "reopen" | "note"; actor: Actor; assignee?: string; note?: string }
   | { type: "UPSERT_ALERT"; now: number; spec: AlertSpec }
@@ -72,7 +74,7 @@ export type Action =
   | { type: "MARK_READ"; role: Role; ids: string[] }
   | { type: "CHAT_SEND"; now: number; author: string; authorRole: string; text: string; simulated?: boolean }
   | { type: "CHAT_READ"; role: "teacher" | "admin"; at: number }
-  | { type: "AUDIT"; now: number; actor: Actor; entry: Omit<AuditEntry, "id" | "at" | "actor" | "actorRole"> }
+  | { type: "AUDIT"; now: number; actor: Actor; entry: HistoryEntry }
   | { type: "LOG"; event: Omit<ActivityEvent, "id"> }
   | { type: "VISIT"; key: string }
   | { type: "REPLACE"; state: DemoState };
@@ -84,7 +86,7 @@ function log(state: DemoState, event: Omit<ActivityEvent, "id">): DemoState {
   return { ...state, seq: state.seq + 1, activity: [entry, ...state.activity].slice(0, MAX_ACTIVITY) };
 }
 
-function audit(state: DemoState, now: number, actor: Actor, entry: Omit<AuditEntry, "id" | "at" | "actor" | "actorRole">): DemoState {
+function audit(state: DemoState, now: number, actor: Actor, entry: HistoryEntry): DemoState {
   const row: AuditEntry = { ...entry, id: `AU-${state.seq}`, at: now, actor: actor.name, actorRole: actor.role };
   return { ...state, seq: state.seq + 1, audit: [row, ...state.audit].slice(0, MAX_AUDIT) };
 }
@@ -204,13 +206,20 @@ function teacherActor(teacherId: string, simulated = false): Actor {
   return { name: simulated ? `${t.displayName} (simulated)` : t.displayName, role: "Teacher" };
 }
 
-function summarizePolicyPatch(prev: DestinationPolicy, patch: Partial<DestinationPolicy>): { prev: string; next: string } {
+/** What changed in a place's pass rules. An open/closed change has its own history entry, which carries the closure reason. */
+function summarizePolicyChange(prev: DestinationPolicy, next: DestinationPolicy): { prev: string; next: string } {
   const parts: [string, string][] = [];
-  if (patch.name !== undefined && patch.name !== prev.name) parts.push([`name "${prev.name ?? "default"}"`, `name "${patch.name || "default"}"`]);
-  if (patch.timeLimitMin !== undefined && patch.timeLimitMin !== prev.timeLimitMin) parts.push([`${prev.timeLimitMin} min`, `${patch.timeLimitMin} min`]);
-  if (patch.maxConcurrent !== undefined && patch.maxConcurrent !== prev.maxConcurrent) parts.push([`max ${prev.maxConcurrent}`, `max ${patch.maxConcurrent}`]);
-  if (patch.approval !== undefined && patch.approval !== prev.approval) parts.push([`${prev.approval} approval`, `${patch.approval} approval`]);
-  if (patch.enabled !== undefined && patch.enabled !== prev.enabled) parts.push([prev.enabled ? "offered" : "not offered", patch.enabled ? "offered" : "not offered"]);
+  if ((next.name || "") !== (prev.name || "")) parts.push([`name "${prev.name || "default"}"`, `name "${next.name || "default"}"`]);
+  if (next.timeLimitMin !== prev.timeLimitMin) parts.push([`${prev.timeLimitMin} min`, `${next.timeLimitMin} min`]);
+  if (next.maxConcurrent !== prev.maxConcurrent) parts.push([`max ${prev.maxConcurrent}`, `max ${next.maxConcurrent}`]);
+  if (next.approval !== prev.approval) parts.push([`${prev.approval} approval`, `${next.approval} approval`]);
+  if (next.enabled !== prev.enabled) parts.push([prev.enabled ? "offered" : "not offered", next.enabled ? "offered" : "not offered"]);
+  if (next.status === prev.status) {
+    const reason = (p: DestinationPolicy) => `closure reason "${p.statusReason || "none"}"`;
+    const until = (p: DestinationPolicy) => (p.statusUntil ? `reopens ${formatClock(p.statusUntil)}` : "no reopening time");
+    if ((next.statusReason || "") !== (prev.statusReason || "")) parts.push([reason(prev), reason(next)]);
+    if (next.statusUntil !== prev.statusUntil) parts.push([until(prev), until(next)]);
+  }
   return { prev: parts.map((p) => p[0]).join(", "), next: parts.map((p) => p[1]).join(", ") };
 }
 
@@ -426,8 +435,18 @@ export function reducer(state: DemoState, action: Action): DemoState {
       return tick(state, action.now);
 
     case "UPDATE_SETTINGS": {
-      let next: DemoState = { ...state, settings: { ...state.settings, ...action.patch } };
-      if (action.actor && action.audit) next = audit(next, action.now ?? 0, action.actor, action.audit);
+      const { now, actor, reason } = action;
+      const { policies, ...patch } = action.patch;
+      const settings: Settings = { ...state.settings, ...patch };
+      let next: DemoState = { ...state, settings };
+      for (const entry of describeSettingsChange(state.settings, settings)) next = audit(next, now, actor, { ...entry, reason });
+      // Pass rules for a place always go through UPDATE_POLICY, so closures raise the same alerts and history.
+      for (const [destinationId, policy] of Object.entries(policies ?? {})) {
+        const prev = state.settings.policies[destinationId];
+        if (!prev || same(prev, policy)) continue;
+        const cleared = Object.fromEntries(Object.keys(prev).map((k) => [k, undefined]));
+        next = reducer(next, { type: "UPDATE_POLICY", now, destinationId, patch: { ...cleared, ...policy }, actor, reason });
+      }
       return next;
     }
 
@@ -474,11 +493,10 @@ export function reducer(state: DemoState, action: Action): DemoState {
           );
           next = log(next, { at: now, kind: "admin", text: `${dest.name} marked ${STATUS_LABEL[merged.status].toLowerCase()} by ${action.actor.name}${merged.statusReason ? ` — ${merged.statusReason}` : ""}` });
         }
-      } else {
-        const diff = summarizePolicyPatch(prev, action.patch);
-        if (diff.next) {
-          next = audit(next, now, action.actor, { action: "destination.updated", target: dest.name, destinationId: dest.id, prev: diff.prev, next: diff.next, reason: action.reason });
-        }
+      }
+      const diff = summarizePolicyChange(prev, merged);
+      if (diff.next) {
+        next = audit(next, now, action.actor, { action: "destination.updated", target: dest.name, destinationId: dest.id, prev: diff.prev, next: diff.next, reason: action.reason });
       }
       return next;
     }

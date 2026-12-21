@@ -386,11 +386,7 @@ export function MyClassView() {
   const schoolDefault = state.settings.classPassLimit;
 
   const setLimit = (v: number) => {
-    const prev = limit;
-    actions.updateSettings(
-      { classLimits: { ...state.settings.classLimits, [teacher.id]: v } },
-      { action: "policy.changed", target: `${teacher.room} class limit`, prev: `${prev} at once`, next: `${v} at once`, reason: "Set by teacher" },
-    );
+    actions.updateSettings({ classLimits: { ...state.settings.classLimits, [teacher.id]: v } }, "Set by teacher");
   };
 
   return (
@@ -481,7 +477,7 @@ export function MyClassView() {
                   onClick={() => {
                     const rest = { ...state.settings.classLimits };
                     delete rest[teacher.id];
-                    actions.updateSettings({ classLimits: rest }, { action: "policy.changed", target: `${teacher.room} class limit`, prev: `${limit} at once`, next: `School default (${schoolDefault})`, reason: "Reset by teacher" });
+                    actions.updateSettings({ classLimits: rest }, "Reset by teacher");
                   }}
                 >
                   Use school default ({schoolDefault})

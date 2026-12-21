@@ -134,7 +134,7 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
         if ([...changedKeys].some((k) => k !== myTeacher)) forbid("Teachers can only change their own class limit.");
       }
       validateSettings({ ...settings, ...patch });
-      act({ type: "UPDATE_SETTINGS", patch: patch as Partial<Settings>, actor: cmd.audit ? actor : undefined, audit: cmd.audit, now });
+      act({ type: "UPDATE_SETTINGS", now, patch: patch as Partial<Settings>, actor, reason: cmd.reason });
       return { world };
     }
     case "update-policy": {
@@ -215,13 +215,7 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
       world = correctOccupancy(world, cmd.facilityId, cmd.observed, cmd.reason, actor, now);
       return { world };
     case "set-paused":
-      act({
-        type: "UPDATE_SETTINGS",
-        patch: { simulationPaused: cmd.paused },
-        actor,
-        audit: { action: "settings.changed", target: "Demo simulation", prev: cmd.paused ? "Running" : "Paused", next: cmd.paused ? "Paused" : "Running" },
-        now,
-      });
+      act({ type: "UPDATE_SETTINGS", now, patch: { simulationPaused: cmd.paused }, actor });
       return { world };
     case "reset-demo":
       return { world, reset: true };

@@ -53,10 +53,7 @@ export function BathroomControls({ id, onClose, onCorrect }: { id: FacilityId; o
     if (d.auto !== base.auto) patch.approval = d.auto ? "auto" : "teacher";
     if (Object.keys(patch).length) actions.updatePolicy(id, patch, why);
     if (d.capacity !== base.capacity) {
-      actions.updateSettings(
-        { facilityCapacity: { ...state.settings.facilityCapacity, [id]: d.capacity } },
-        { action: "settings.changed", target: `${dest.name} capacity`, prev: `${base.capacity} people`, next: `${d.capacity} people`, reason: why },
-      );
+      actions.updateSettings({ facilityCapacity: { ...state.settings.facilityCapacity, [id]: d.capacity } }, why);
     }
     toast(`${dest.name} updated. Saved in the change history.`, "good");
     onClose();

@@ -263,4 +263,31 @@ CREATE TABLE known_browsers (
 CREATE INDEX known_browsers_expiry ON known_browsers (expires_at);
 `,
   },
+  {
+    // The change history can be added to, never edited. The database itself
+    // refuses, so a mistake in the app's code cannot rewrite it either.
+    // Clearing is allowed for demo schools (reset) and for entries older than
+    // a year, the shortest retention a school can choose (purgeExpired in
+    // repo.ts applies the school's own setting). 364 days leaves room for time zones.
+    id: "003_protect_change_history",
+    sql: `
+CREATE TRIGGER audit_events_no_edit BEFORE UPDATE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'The change history cannot be edited');
+END;
+
+CREATE TRIGGER audit_events_no_replace BEFORE INSERT ON audit_events
+WHEN EXISTS (SELECT 1 FROM audit_events WHERE school_id = NEW.school_id AND id = NEW.id)
+BEGIN
+  SELECT RAISE(ABORT, 'A change history entry with this id already exists');
+END;
+
+CREATE TRIGGER audit_events_no_early_delete BEFORE DELETE ON audit_events
+WHEN OLD.at > (CAST(strftime('%s', 'now') AS INTEGER) - 364 * 86400) * 1000
+  AND NOT EXISTS (SELECT 1 FROM schools WHERE id = OLD.school_id AND is_demo = 1)
+BEGIN
+  SELECT RAISE(ABORT, 'The change history cannot be deleted before its retention period ends');
+END;
+`,
+  },
 ];

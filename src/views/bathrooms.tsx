@@ -43,7 +43,7 @@ export function BathroomIntelligenceView() {
   const [managing, setManaging] = useState<FacilityId | null>(null);
   const toggleFeed = () => {
     const on = state.settings.cameraFeedRunning;
-    actions.updateSettings({ cameraFeedRunning: !on }, { action: "settings.changed", target: "Simulated camera feed", prev: on ? "Running" : "Paused", next: on ? "Paused" : "Running" });
+    actions.updateSettings({ cameraFeedRunning: !on });
     toast(on ? "Simulated camera feed paused." : "Simulated camera feed resumed.", "info");
   };
 

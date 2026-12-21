@@ -97,6 +97,97 @@ describe("a school joining together", () => {
   });
 });
 
+describe("change history", () => {
+  test("nobody can write their own history entry", async () => {
+    const s = await settingsOf(A.teacher);
+    const res = await call(r.command, { cookie: A.teacher, body: { type: "update-settings", patch: { classLimits: { ...s.classLimits, [A.teacherId]: 2 } }, audit: { action: "pass.denied", target: "Pass P-9999 · Maya Chen", prev: "FORGED", next: "FORGED" } } });
+    assert.equal(res.status, 200);
+    const e = lastAudit(A);
+    assert.ok(!JSON.stringify(all("SELECT data_json FROM audit_events WHERE school_id = ?", A.schoolId)).match(/FORGED|Maya Chen/), JSON.stringify(e));
+    assert.equal(e.action, "policy.changed");
+    assert.equal(e.target, "Room 101 class limit");
+    assert.equal(e.next, "2 at once");
+    assert.equal(e.actorRole, "Teacher");
+  });
+
+  test("a settings change is always recorded, even when the request leaves that out", async () => {
+    const s = await settingsOf(A.admin);
+    const before = auditCount(A);
+    await call(r.command, { cookie: A.admin, body: { type: "update-settings", patch: { permissions: { ...s.permissions, studentSelfReturn: !s.permissions.studentSelfReturn } } } });
+    assert.equal(auditCount(A), before + 1);
+    const e = lastAudit(A);
+    assert.equal(e.action, "permissions.changed");
+    assert.equal(e.target, "Students: End their own pass");
+    assert.deepEqual([e.prev, e.next], [s.permissions.studentSelfReturn ? "Allowed" : "Not allowed", s.permissions.studentSelfReturn ? "Not allowed" : "Allowed"]);
+  });
+
+  test("several changes in one request are each recorded; no change records nothing", async () => {
+    const s = await settingsOf(A.admin);
+    let before = auditCount(A);
+    await call(r.command, { cookie: A.admin, body: { type: "update-settings", patch: { classPassLimit: s.classPassLimit + 1, policies: { ...s.policies, nurse: { ...s.policies.nurse, timeLimitMin: s.policies.nurse.timeLimitMin + 1 } } }, reason: "Trying it out" } });
+    const added = all("SELECT data_json FROM audit_events WHERE school_id = ? ORDER BY rowid DESC LIMIT ?", A.schoolId, auditCount(A) - before).map((x) => JSON.parse(x.data_json));
+    assert.deepEqual(added.map((e) => e.action).sort(), ["destination.updated", "policy.changed"]);
+    assert.ok(added.every((e) => e.reason === "Trying it out"));
+    before = auditCount(A);
+    await call(r.command, { cookie: A.admin, body: { type: "update-settings", patch: { classPassLimit: s.classPassLimit + 1 } } });
+    assert.equal(auditCount(A), before);
+  });
+
+  test("closing a place and changing its rules in one save records both; editing the closure reason is recorded", async () => {
+    const policy = (patch, reason) => call(r.command, { cookie: A.admin, body: { type: "update-policy", destinationId: "library", patch, reason } });
+    let before = auditCount(A);
+    assert.equal((await policy({ status: "closed", statusReason: "Water leak", timeLimitMin: 33 }, "Emergency")).status, 200);
+    const added = all("SELECT data_json FROM audit_events WHERE school_id = ? ORDER BY rowid DESC LIMIT ?", A.schoolId, auditCount(A) - before).map((x) => JSON.parse(x.data_json));
+    assert.deepEqual(added.map((e) => e.action).sort(), ["destination.status", "destination.updated"]);
+    assert.match(added.find((e) => e.action === "destination.updated").next, /33 min/);
+    before = auditCount(A);
+    await policy({ status: "closed", statusReason: "Being painted" }, "New reason");
+    assert.equal(auditCount(A), before + 1);
+    assert.match(lastAudit(A).next, /Being painted/);
+  });
+
+  test("every setting has a history entry, including ones added later without a description", async () => {
+    const { describeSettingsChange } = await import("@/lib/settings-history");
+    const s = await settingsOf(A.admin);
+    const other = { whenFull: "wait", whenSensorUnreliable: "passes-only", minAccuracy: "high", mode: "urgent-only", approval: "auto", studentOccupancyDetail: "percent", kind: "lunch" };
+    const tweak = (v, k) => (other[k] ? (v === other[k] ? "standard" : other[k]) : typeof v === "boolean" ? !v : typeof v === "string" ? `${v} (new)` : (v ?? 0) + 1);
+    // Every version of v that differs in exactly one field, however deep.
+    const deep = (v, k) =>
+      typeof v !== "object" || v === null ? [tweak(v, k)]
+      : Array.isArray(v) ? [v.slice(1), ...v.flatMap((x, i) => deep(x).map((y) => v.with(i, y)))]
+      : Object.keys(v).flatMap((key) => deep(v[key], key).map((x) => ({ ...v, [key]: x })));
+    let checkedFields = 0;
+    for (const key of Object.keys(s)) {
+      if (key === "policies") continue; // goes through UPDATE_POLICY, tested above
+      for (const v of key === "classLimits" ? [{ [A.teacherId]: 5 }] : deep(s[key], key)) {
+        const entries = describeSettingsChange(s, { ...s, [key]: v });
+        assert.ok(entries.length >= 1, `${key} changed without a history entry`);
+        assert.ok(entries.every((e) => e.prev !== e.next && e.target), `${key} to ${JSON.stringify(v).slice(0, 300)}: ${JSON.stringify(entries)}`);
+        checkedFields += 1;
+      }
+    }
+    assert.ok(checkedFields > 60, `only ${checkedFields} fields`);
+    assert.equal(describeSettingsChange(s, { ...s, somethingNew: { a: 1 } })[0].target, "Setting: somethingNew");
+    assert.deepEqual(describeSettingsChange(s, structuredClone(s)), []);
+  });
+
+  test("the database refuses to edit history, or to delete it early", () => {
+    const id = one("SELECT id FROM audit_events WHERE school_id = ? LIMIT 1", A.schoolId).id;
+    assert.throws(() => getDb().prepare("UPDATE audit_events SET actor = 'Someone else' WHERE school_id = ? AND id = ?").run(A.schoolId, id), /history/i);
+    assert.throws(() => getDb().prepare("INSERT OR REPLACE INTO audit_events SELECT school_id, id, at, 'Someone else', action, target, data_json FROM audit_events WHERE school_id = ? AND id = ?").run(A.schoolId, id), /history/i);
+    assert.throws(() => getDb().prepare("DELETE FROM audit_events WHERE school_id = ? AND id = ?").run(A.schoolId, id), /history/i);
+  });
+
+  test("entries older than the school's retention period can still be cleared", async () => {
+    const { purgeExpired } = await import("@/server/repo");
+    const settings = await settingsOf(A.admin);
+    const old = Date.now() - (settings.privacy.auditRetentionYears * 365 + 2) * 86_400_000;
+    getDb().prepare("INSERT INTO audit_events (school_id, id, at, actor, action, target, data_json) VALUES (?, 'AU-old', ?, 'x', 'settings.changed', 'x', '{}')").run(A.schoolId, old);
+    purgeExpired(getDb(), A.schoolId, settings, Date.now());
+    assert.equal(one("SELECT count(*) AS n FROM audit_events WHERE id = 'AU-old'").n, 0);
+  });
+});
+
 describe("schools stay separate", () => {
   test("an administrator of one school cannot touch another school's records", async () => {
     await call(r.command, { cookie: B.student, body: { type: "request-pass", destinationId: "nurse", reason: "Not feeling well", urgent: true } });

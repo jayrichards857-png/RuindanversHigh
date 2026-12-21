@@ -116,7 +116,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
         toast("Posted in Teacher Chat. Someone nearby will check.");
         break;
       case "resume":
-        actions.updateSettings({ cameraFeedRunning: true }, { action: "settings.changed", target: "Simulated camera feed", prev: "Paused", next: "Running" });
+        actions.updateSettings({ cameraFeedRunning: true });
         toast("Simulated feed resumed");
         break;
       case "view":

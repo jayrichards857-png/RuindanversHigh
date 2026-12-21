@@ -4,10 +4,9 @@
  * builds the reducer action itself (actor, student, time) and saves the result.
  * The browser never chooses who it is acting as.
  */
-import type { Announcement, AuditEntry, DestinationPolicy, ExceptionKind, FacilityId, Role, Settings, StudentException } from "./types";
+import type { Announcement, DestinationPolicy, ExceptionKind, FacilityId, Role, Settings, StudentException } from "./types";
 
 export type AlertOp = "acknowledge" | "assign" | "resolve" | "reopen" | "note";
-export type AuditInput = Omit<AuditEntry, "id" | "at" | "actor" | "actorRole">;
 
 export type Command =
   | { type: "request-pass"; destinationId: string; reason: string; note?: string; urgent?: boolean }
@@ -21,7 +20,7 @@ export type Command =
   | { type: "verify"; passId: string }
   | { type: "extend"; passId: string; minutes: number; reason?: string }
   | { type: "hold"; passId: string; reason: string }
-  | { type: "update-settings"; patch: Partial<Settings>; audit?: AuditInput }
+  | { type: "update-settings"; patch: Partial<Settings>; reason?: string }
   | { type: "update-policy"; destinationId: string; patch: Partial<DestinationPolicy>; reason?: string }
   | { type: "alert"; alertId: string; op: AlertOp; assignee?: string; note?: string }
   | { type: "publish-announcement"; announcement: Omit<Announcement, "id" | "createdAt" | "createdBy"> }
@@ -145,27 +144,6 @@ const id = (o: Obj, key: string) => str(o, key, { max: 80, pattern: ID })!;
 const text = (o: Obj, key: string, max = 500) => str(o, key, { max })!;
 const optText = (o: Obj, key: string, max = 500) => str(o, key, { max, optional: true });
 
-const AUDIT_ACTIONS: AuditEntry["action"][] = [
-  "pass.approved", "pass.denied", "pass.override", "pass.ended", "pass.extended", "pass.info-requested", "pass.return-confirmed",
-  "escalation.hold", "policy.changed", "destination.status", "destination.updated", "occupancy.corrected", "coverage.changed",
-  "schedule.changed", "settings.changed", "permissions.changed", "announcement.published", "announcement.withdrawn",
-  "exception.created", "exception.revoked", "alert.updated",
-];
-
-function auditInput(v: unknown): AuditInput | undefined {
-  if (v === undefined || v === null) return undefined;
-  if (!isObj(v)) return fail("audit must be an object");
-  return {
-    action: oneOf(v, "action", AUDIT_ACTIONS)!,
-    target: text(v, "target", 200),
-    prev: optText(v, "prev", 300),
-    next: optText(v, "next", 300),
-    reason: optText(v, "reason", 500),
-    destinationId: str(v, "destinationId", { max: 80, pattern: ID, optional: true }),
-    studentId: str(v, "studentId", { max: 80, pattern: ID, optional: true }),
-  };
-}
-
 const EXCEPTION_KINDS: ExceptionKind[] = ["accommodation", "extended-time", "limit-exempt", "auto-approve", "daily-limit"];
 const FACILITY_IDS: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"];
 
@@ -197,7 +175,7 @@ export function parseCommand(input: unknown): Command {
       return { type, passId: id(o, "passId"), reason: text(o, "reason", 300) };
     case "update-settings": {
       if (!isObj(o.patch)) return fail("patch must be an object");
-      return { type, patch: o.patch as Partial<Settings>, audit: auditInput(o.audit) };
+      return { type, patch: o.patch as Partial<Settings>, reason: optText(o, "reason") };
     }
     case "update-policy": {
       if (!isObj(o.patch)) return fail("patch must be an object");

@@ -13,9 +13,9 @@ import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
 import { syncDirectory } from "@/lib/school";
 import type { Role } from "@/lib/types";
-import { hashPassword, newId, newToken, sha256, type Session } from "./auth";
+import { hashPassword, newId, newToken, refreshSession, sha256, type Session } from "./auth";
 import { tx, type Db } from "./db";
-import { clearSchoolRecords, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, purgeExpired, saveUserState, saveWorld, withUserState } from "./repo";
+import { clearSchoolRecords, currentRev, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, purgeExpired, saveUserState, saveWorld, withUserState } from "./repo";
 import { buildSnapshot, type Snapshot } from "./snapshot";
 
 const MIN = 60_000;
@@ -64,6 +64,7 @@ export function seedDemoSchools(db: Db, realNow = Date.now()): string[] {
     if (findSchoolByCode(db, code)) continue;
     const dir = demoDirectory(code);
     tx(db, () => {
+      if (findSchoolByCode(db, code)) return; // another server created it while this one waited
       insertSchool(db, dir, "simulated", realNow);
       for (const a of DEMO_ACCOUNTS) {
         const userId = `demo_${dir.school.id}_${a.label}`;
@@ -83,8 +84,8 @@ export function seedDemoSchools(db: Db, realNow = Date.now()): string[] {
         );
       }
       saveWorld(db, dir.school.id, null, freshDemoWorld(dir, code, realNow), 0);
+      created.push(code);
     });
-    created.push(code);
   }
   return created;
 }
@@ -96,8 +97,10 @@ export function resetDemoSchool(db: Db, schoolId: string, realNow = Date.now()) 
   const dir = loadDirectory(db, schoolId);
   const world = freshDemoWorld(dir, school.code as DemoCode, realNow);
   tx(db, () => {
+    // Keep counting up: another server may still remember the old numbers.
+    const rev = currentRev(db, schoolId) ?? 0;
     clearSchoolRecords(db, schoolId);
-    saveWorld(db, schoolId, null, world, 0);
+    saveWorld(db, schoolId, null, world, rev);
   });
 }
 
@@ -220,8 +223,20 @@ export interface UnitContext {
 /**
  * Runs `fn` against the session's school and saves the result.
  * `fn` returns the new world (or the same one for read-only requests).
+ *
+ * Loading, changing and saving are one transaction that holds the write lock
+ * from the start. Two servers can therefore never both load the same copy and
+ * overwrite each other's change.
  */
 export function withSchool<T = undefined>(db: Db, session: Session, fn?: (ctx: UnitContext) => { world: World; result?: T }): { snapshot: Snapshot; result?: T } {
+  return tx(db, () => {
+    const live = refreshSession(db, session);
+    if (!live) throw new HttpError(401, "Please sign in again.");
+    return runWithSchool(db, live, fn);
+  });
+}
+
+function runWithSchool<T>(db: Db, session: Session, fn?: (ctx: UnitContext) => { world: World; result?: T }): { snapshot: Snapshot; result?: T } {
   const school = getSchool(db, session.schoolId);
   if (!school) throw new HttpError(404, "School not found.");
   if (session.demo && !school.is_demo) throw new HttpError(403, "Demo access cannot open a real school.");
@@ -263,13 +278,11 @@ export function withSchool<T = undefined>(db: Db, session: Session, fn?: (ctx: U
     syncDirectory(world.state.settings.policies, world.state.settings.general.schoolName);
   }
 
-  tx(db, () => {
-    saveWorld(db, school.id, base, world, rev);
-    const nextUser = extractUserState(world.state, session.role);
-    if (JSON.stringify(nextUser) !== JSON.stringify(user)) saveUserState(db, school.id, session.userId, nextUser);
-    db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(realNow, session.tokenHash);
-    if (Math.random() < 0.02) purgeExpired(db, school.id, world.state.settings, realNow + world.state.clockOffset);
-  });
+  saveWorld(db, school.id, base, world, rev);
+  const nextUser = extractUserState(world.state, session.role);
+  if (JSON.stringify(nextUser) !== JSON.stringify(user)) saveUserState(db, school.id, session.userId, nextUser);
+  db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(realNow, session.tokenHash);
+  if (Math.random() < 0.02) purgeExpired(db, school.id, world.state.settings, realNow + world.state.clockOffset);
 
   return { snapshot: buildSnapshot(world, session, { ...dir, personas: personasFor(session, dir) }, school, realNow), result };
 }
@@ -277,6 +290,7 @@ export function withSchool<T = undefined>(db: Db, session: Session, fn?: (ctx: U
 /**
  * Unit of work with no signed-in person (approved hardware reporting counts).
  * Real schools only; nothing here can read or return private records.
+ * Call it inside tx(), like ingestHardware does.
  */
 export function updateSchoolAsSystem(db: Db, schoolId: string, fn: (world: World, now: number, realNow: number) => World) {
   const school = getSchool(db, schoolId);

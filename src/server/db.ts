@@ -6,8 +6,9 @@
  *
  * All calls are synchronous. A request loads, changes and saves a school
  * inside one transaction without awaiting anything, so requests in the same
- * process never interleave, and BEGIN IMMEDIATE serializes writers across
- * processes.
+ * process never interleave. BEGIN IMMEDIATE takes the write lock before the
+ * load, so a second server process waits its turn and then loads the result
+ * of the first (see withSchool in schools.ts).
  */
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -48,32 +49,57 @@ export function setDb(db: DatabaseSync, path = ":test:") {
   process.env.DATABASE_PATH = path;
 }
 
+/** Applies pending migrations. Everything happens under the write lock, so servers starting together don't apply one twice. */
 export function migrate(db: DatabaseSync): string[] {
-  db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);");
-  const done = new Set((db.prepare("SELECT id FROM schema_migrations").all() as { id: string }[]).map((r) => r.id));
-  const applied: string[] = [];
-  for (const m of MIGRATIONS) {
-    if (done.has(m.id)) continue;
-    tx(db, () => {
+  return tx(db, () => {
+    db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);");
+    const done = new Set((db.prepare("SELECT id FROM schema_migrations").all() as { id: string }[]).map((r) => r.id));
+    const applied: string[] = [];
+    for (const m of MIGRATIONS) {
+      if (done.has(m.id)) continue;
       db.exec(m.sql);
       db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(m.id, Date.now());
-    });
-    applied.push(m.id);
-  }
-  return applied;
+      applied.push(m.id);
+    }
+    return applied;
+  });
 }
 
-/** Runs fn in a write transaction. fn must be synchronous. */
+const waiting = new WeakMap<DatabaseSync, (() => void)[]>();
+
+/**
+ * Runs fn in a write transaction: everything in it is saved, or nothing is.
+ * Calls inside another tx join it. fn must be synchronous.
+ */
 export function tx<T>(db: DatabaseSync, fn: () => T): T {
   if (db.isTransaction) return fn();
   db.exec("BEGIN IMMEDIATE");
+  const after: (() => void)[] = [];
+  waiting.set(db, after);
+  let out: T;
   try {
-    const out = fn();
+    out = fn();
     if (out instanceof Promise) throw new Error("Transactions must be synchronous");
     db.exec("COMMIT");
-    return out;
   } catch (e) {
-    db.exec("ROLLBACK");
+    if (db.isTransaction) db.exec("ROLLBACK");
     throw e;
+  } finally {
+    waiting.delete(db);
   }
+  for (const f of after) f();
+  return out;
+}
+
+/** Runs f once the current transaction is really saved (now, if there is none). Dropped if it fails. */
+export function afterCommit(db: DatabaseSync, f: () => void) {
+  const list = waiting.get(db);
+  if (list) list.push(f);
+  else f();
+}
+
+/** True when another process held the database for longer than busy_timeout. */
+export function isBusy(e: unknown): boolean {
+  const code = (e as { errcode?: unknown } | null)?.errcode;
+  return typeof code === "number" && (code & 0xff) === 5;
 }

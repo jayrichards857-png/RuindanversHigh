@@ -13,7 +13,7 @@ import { demoDirectory, isDemoCode } from "@/lib/demo-schools";
 import type { SchoolDirectory } from "@/lib/school";
 import type { SimState, World } from "@/lib/engine";
 import type { Announcement, AuditEntry, ChatMessage, Coverage, DemoState, Destination, OpsAlert, Pass, Role, Settings, Student, StudentException, Teacher, ActivityEvent } from "@/lib/types";
-import { tx, type Db } from "./db";
+import { afterCommit, tx, type Db } from "./db";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -180,7 +180,7 @@ export function loadWorld(db: Db, schoolId: string): { world: World; rev: number
     chatReadAt: { teacher: 0, admin: 0 },
   };
   const world = { state, sim };
-  cache.set(schoolId, { rev: rt.rev, world });
+  afterCommit(db, () => cache.set(schoolId, { rev: rt.rev, world }));
   return { world, rev: rt.rev };
 }
 
@@ -196,9 +196,17 @@ function changed<T extends { id: string }>(before: T[] | undefined, after: T[]):
   return out;
 }
 
+/** Another request saved this school after this one loaded it. Saving anyway would erase that change. */
+export class StaleSaveError extends Error {
+  constructor() {
+    super("The school's records changed while this was being saved. Please try again.");
+  }
+}
+
 /**
  * Writes what changed between `before` and `after` and bumps the revision.
- * Pass `before = null` to write everything (seeding a school).
+ * `rev` is the revision `before` was loaded at: if the stored one has moved
+ * on, nothing is written. Pass `before = null` to write everything (seeding).
  */
 export function saveWorld(db: Db, schoolId: string, before: World | null, after: World, rev: number): number {
   const s = after.state;
@@ -208,9 +216,12 @@ export function saveWorld(db: Db, schoolId: string, before: World | null, after:
   tx(db, () => {
     const meta: Meta = { version: s.version, schoolId: s.schoolId, sessionId: s.sessionId, sessionStart: s.sessionStart, clockOffset: s.clockOffset, dayStart: s.dayStart, seq: s.seq };
     const t = Date.now();
-    db.prepare(
-      "INSERT INTO school_runtime (school_id, rev, meta_json, sim_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (school_id) DO UPDATE SET rev = excluded.rev, meta_json = excluded.meta_json, sim_json = excluded.sim_json, updated_at = excluded.updated_at",
-    ).run(schoolId, next, JSON.stringify(meta), JSON.stringify(after.sim), t);
+    if (b) {
+      const r = db.prepare("UPDATE school_runtime SET rev = ?, meta_json = ?, sim_json = ?, updated_at = ? WHERE school_id = ? AND rev = ?").run(next, JSON.stringify(meta), JSON.stringify(after.sim), t, schoolId, rev);
+      if (!r.changes) throw new StaleSaveError();
+    } else {
+      db.prepare("INSERT INTO school_runtime (school_id, rev, meta_json, sim_json, updated_at) VALUES (?, ?, ?, ?, ?)").run(schoolId, next, JSON.stringify(meta), JSON.stringify(after.sim), t);
+    }
     if (!b || b.settings !== s.settings) {
       db.prepare("INSERT INTO school_settings (school_id, settings_json, updated_at) VALUES (?, ?, ?) ON CONFLICT (school_id) DO UPDATE SET settings_json = excluded.settings_json, updated_at = excluded.updated_at").run(
         schoolId,
@@ -258,8 +269,8 @@ export function saveWorld(db: Db, schoolId: string, before: World | null, after:
         evStmt.run(schoolId, `${e.id}@${e.at}`, fid, e.at, e.direction, e.occupancyAfter, source);
       }
     }
+    afterCommit(db, () => cache.set(schoolId, { rev: next, world: after }));
   });
-  cache.set(schoolId, { rev: next, world: after });
   return next;
 }
 

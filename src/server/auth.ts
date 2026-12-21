@@ -118,6 +118,15 @@ export function switchDemoMembership(db: Db, session: Session, membershipId: str
   return readSessionByHash(db, session.tokenHash)!;
 }
 
+/**
+ * Looks the session up again. A request's body can arrive long after its
+ * cookie was checked; by then the person may have been removed or signed out.
+ * Call this inside the transaction that makes the change.
+ */
+export function refreshSession(db: Db, session: Session): Session | null {
+  return readSessionByHash(db, session.tokenHash);
+}
+
 function readSessionByHash(db: Db, tokenHash: string): Session | null {
   const row = db
     .prepare(

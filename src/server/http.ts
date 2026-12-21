@@ -4,7 +4,8 @@
  */
 import { ValidationError } from "@/lib/commands";
 import { SESSION_COOKIE, readSession, type Session } from "./auth";
-import { getDb } from "./db";
+import { getDb, isBusy } from "./db";
+import { StaleSaveError } from "./repo";
 import { HttpError } from "./schools";
 
 const MAX_BODY = 64 * 1024;
@@ -16,6 +17,8 @@ export function json(data: unknown, status = 200, headers: Record<string, string
 export function errorResponse(e: unknown) {
   if (e instanceof HttpError) return json({ error: e.message }, e.status);
   if (e instanceof ValidationError) return json({ error: e.message }, 400);
+  if (e instanceof StaleSaveError) return json({ error: e.message }, 409);
+  if (isBusy(e)) return json({ error: "The server is busy. Please try again in a moment." }, 503, { "retry-after": "2" });
   if (e instanceof SyntaxError) return json({ error: "Request body is not valid JSON." }, 400);
   console.error("[realpass] unexpected error", e);
   return json({ error: "Something went wrong on the server. Please try again." }, 500);

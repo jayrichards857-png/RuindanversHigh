@@ -5,7 +5,7 @@
 import { bool, isObj, num, oneOf, str, ValidationError } from "@/lib/commands";
 import { ingestCount } from "@/lib/engine";
 import type { FacilityId, Role, Student, Teacher } from "@/lib/types";
-import { hashPassword, newId, newToken, passwordProblem, sha256, verifyPassword, type Session } from "./auth";
+import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256, verifyPassword, type Session } from "./auth";
 import { tx, type Db } from "./db";
 import { getSchool, loadDirectory, upsertStudent, upsertTeacher } from "./repo";
 import { HttpError, createInvitation, updateSchoolAsSystem, type InvitationInput } from "./schools";
@@ -15,6 +15,16 @@ const FACILITIES: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", 
 
 function requireAdmin(session: Session) {
   if (session.role !== "admin") throw new HttpError(403, "Only administrators can manage people and devices.");
+}
+
+/** Runs a change as an administrator, checking inside the transaction that they still are one. */
+function asAdmin<T>(db: Db, session: Session, fn: () => T): T {
+  return tx(db, () => {
+    const live = refreshSession(db, session);
+    if (!live) throw new HttpError(401, "Please sign in again.");
+    requireAdmin(live);
+    return fn();
+  });
 }
 
 function requireRealSchool(db: Db, session: Session) {
@@ -47,15 +57,16 @@ export function parseInvitation(db: Db, schoolId: string, body: unknown): Invita
 }
 
 export function inviteMember(db: Db, session: Session, body: unknown) {
-  requireAdmin(session);
-  requireRealSchool(db, session);
-  const input = parseInvitation(db, session.schoolId, body);
-  const existing = db
-    .prepare("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = ? AND lower(u.email) = ? AND m.status = 'active'")
-    .get(session.schoolId, input.email);
-  if (existing) throw new HttpError(409, "That person is already a member of this school.");
-  const token = createInvitation(db, session.schoolId, input, session.userId);
-  return { token, email: input.email, role: input.role };
+  return asAdmin(db, session, () => {
+    requireRealSchool(db, session);
+    const input = parseInvitation(db, session.schoolId, body);
+    const existing = db
+      .prepare("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = ? AND lower(u.email) = ? AND m.status = 'active'")
+      .get(session.schoolId, input.email);
+    if (existing) throw new HttpError(409, "That person is already a member of this school.");
+    const token = createInvitation(db, session.schoolId, input, session.userId);
+    return { token, email: input.email, role: input.role };
+  });
 }
 
 export function listInvitations(db: Db, session: Session) {
@@ -66,9 +77,10 @@ export function listInvitations(db: Db, session: Session) {
 }
 
 export function revokeInvitation(db: Db, session: Session, id: string) {
-  requireAdmin(session);
-  const r = db.prepare("UPDATE invitations SET revoked_at = ? WHERE id = ? AND school_id = ? AND accepted_at IS NULL").run(Date.now(), id, session.schoolId);
-  if (!r.changes) throw new HttpError(404, "Invitation not found.");
+  asAdmin(db, session, () => {
+    const r = db.prepare("UPDATE invitations SET revoked_at = ? WHERE id = ? AND school_id = ? AND accepted_at IS NULL AND revoked_at IS NULL").run(Date.now(), id, session.schoolId);
+    if (!r.changes) throw new HttpError(404, "Invitation not found.");
+  });
 }
 
 interface InvitationRow {
@@ -161,10 +173,9 @@ export function listMembers(db: Db, session: Session) {
 }
 
 export function removeMember(db: Db, session: Session, membershipId: string) {
-  requireAdmin(session);
-  requireRealSchool(db, session);
-  if (membershipId === session.membershipId) throw new HttpError(400, "You can't remove yourself. Ask another administrator.");
-  tx(db, () => {
+  asAdmin(db, session, () => {
+    requireRealSchool(db, session);
+    if (membershipId === session.membershipId) throw new HttpError(400, "You can't remove yourself. Ask another administrator.");
     const r = db.prepare("UPDATE memberships SET status = 'removed' WHERE id = ? AND school_id = ? AND status = 'active'").run(membershipId, session.schoolId);
     if (!r.changes) throw new HttpError(404, "Member not found.");
     db.prepare("DELETE FROM sessions WHERE membership_id = ?").run(membershipId);
@@ -174,7 +185,10 @@ export function removeMember(db: Db, session: Session, membershipId: string) {
 /* --------------------------- Hardware devices --------------------------- */
 
 export function createDevice(db: Db, session: Session, body: unknown) {
-  requireAdmin(session);
+  return asAdmin(db, session, () => addDevice(db, session, body));
+}
+
+function addDevice(db: Db, session: Session, body: unknown) {
   const school = requireRealSchool(db, session);
   if (school.sim_mode !== "hardware") throw new HttpError(400, "This school does not accept hardware counts.");
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
@@ -200,9 +214,10 @@ export function listDevices(db: Db, session: Session) {
 }
 
 export function revokeDevice(db: Db, session: Session, id: string) {
-  requireAdmin(session);
-  const r = db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND school_id = ? AND revoked_at IS NULL").run(Date.now(), id, session.schoolId);
-  if (!r.changes) throw new HttpError(404, "Device not found.");
+  asAdmin(db, session, () => {
+    const r = db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND school_id = ? AND revoked_at IS NULL").run(Date.now(), id, session.schoolId);
+    if (!r.changes) throw new HttpError(404, "Device not found.");
+  });
 }
 
 /**

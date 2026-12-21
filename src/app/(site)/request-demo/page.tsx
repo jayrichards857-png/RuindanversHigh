@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Phone } from "lucide-react";
+import { DEMO_PHONE } from "@/site/contact";
 import { DemoRequestForm } from "@/site/demo-request-form";
 import { SiteHeader } from "@/site/header";
 import { siteHref } from "@/site/links";
@@ -29,6 +31,13 @@ export default function RequestDemoPage() {
               />
             </div>
             <div className="mt-8 rounded-2xl border border-line bg-white p-5">
+              <h2 className="font-semibold text-ink">Prefer to talk?</h2>
+              <p className="mt-1 text-[15px] text-ink-2">Call us to set up a demo.</p>
+              <a href={DEMO_PHONE.href} className="mt-3 inline-flex min-h-11 items-center gap-2 text-lg font-bold text-brand-700 hover:text-brand-800">
+                <Phone className="size-5" aria-hidden /> {DEMO_PHONE.display}
+              </a>
+            </div>
+            <div className="mt-4 rounded-2xl border border-line bg-white p-5">
               <h2 className="font-semibold text-ink">Can&apos;t wait?</h2>
               <p className="mt-1 text-[15px] text-ink-2">The interactive demo lets you try every role right now, with a fictional school and simulated data.</p>
               <ButtonLink href={siteHref("/demo")} variant="secondary" className="mt-4">

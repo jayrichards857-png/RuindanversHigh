@@ -1,4 +1,5 @@
 import { BrandMark } from "@/components/brand";
+import { DEMO_PHONE } from "./contact";
 import { siteHref } from "./links";
 
 export function SiteFooter() {
@@ -30,6 +31,7 @@ export function SiteFooter() {
           <h2 className="text-xs font-semibold uppercase tracking-wider text-white">Get started</h2>
           <ul className={`mt-3 ${col}`}>
             <li><a className={link} href={siteHref("/request-demo")}>Request a demo</a></li>
+            <li><a className={link} href={DEMO_PHONE.href}>Call {DEMO_PHONE.display}</a></li>
             <li><a className={link} href={siteHref("/pricing", "faq")}>Pricing questions</a></li>
             <li><a className={link} href={siteHref("/", "privacy")}>Privacy approach</a></li>
           </ul>

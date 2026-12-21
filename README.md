@@ -179,6 +179,8 @@ One interpretation to confirm: because sensor integrations start at the School p
 
 ### Connecting the request-a-demo form
 
+The phone number shown for demos is set in `src/site/contact.ts`.
+
 Without configuration the form **does not send anything**. It validates the fields, keeps the request in the visitor's browser (`localStorage`, key `realpass-demo-requests`) and tells the visitor plainly that it was not sent, with a button to copy the details.
 
 To deliver requests, set an endpoint that accepts a JSON `POST` at build time:
@@ -297,7 +299,7 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 | `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only | 53/53 |
 | `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_PATH` in the environment | 73/73 |
 | `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 57/57 server, 57/57 static |
-| `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, no overflow | 71/71 |
+| `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, demo phone number, no overflow | 74/74 |
 | `node tests/e2e/mobile.cjs <url> [--static]` | Phone navigation and menus, request and approve on a phone, every view of every role at 320–1440 px | 21/21 |
 
 E2E results above were run against `next start` (production build) and the static export.

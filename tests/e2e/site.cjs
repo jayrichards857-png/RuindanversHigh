@@ -71,6 +71,8 @@ const PAGES = ['/', '/platform', '/how-it-works', '/pricing', '/request-demo'];
 
   // Demo-request form: validation and honest result.
   await page.goto(urlFor(BASE, '/request-demo', STATIC), { waitUntil: 'networkidle' });
+  check('Request-demo page shows the phone number as a call link', (await page.locator('main a[href="tel:+16039312434"]').filter({ hasText: '603-931-2434' }).count()) === 1);
+  check('Footer shows the demo phone number', (await page.locator('footer a[href="tel:+16039312434"]').count()) === 1);
   await page.getByRole('button', { name: 'Request a demo' }).last().click();
   check('Empty form shows errors', (await page.locator('[aria-invalid="true"]').count()) === 4);
   await page.getByLabel('School or district name').fill('Test High School');
@@ -84,6 +86,7 @@ const PAGES = ['/', '/platform', '/how-it-works', '/pricing', '/request-demo'];
   await page.waitForTimeout(400);
   const after = await text();
   check('Without a backend the form says it was not sent', /not sent|not delivered/i.test(after) && !/Request sent/.test(after));
+  check('Unsent request offers the phone number', /call 603-931-2434/i.test(after));
   check('Request kept locally', (await page.evaluate(() => JSON.parse(localStorage.getItem('realpass-demo-requests') || '[]').length)) === 1);
 
   // Widths and mobile menu.

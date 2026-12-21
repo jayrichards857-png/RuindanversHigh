@@ -2,6 +2,7 @@
 
 import { CircleAlert, CircleCheck, Copy } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { DEMO_PHONE } from "./contact";
 
 const ROLES = ["Principal or assistant principal", "District administrator", "Dean or student services", "Teacher", "IT or technology staff", "Other"];
 const SIZES = ["Under 500 students", "500 – 1,000 students", "1,000 – 2,500 students", "More than 2,500 students", "Several schools or a district"];
@@ -104,6 +105,9 @@ export function DemoRequestForm() {
           {result.kind === "saved"
             ? "This website is a preview and isn't connected to a sales inbox yet, so your request was not delivered to anyone. It's saved in this browser only. You can copy the details below to send them another way."
             : "Something went wrong while sending, so your request was not delivered. Please try again later, or copy the details below."}
+        </p>
+        <p className="mt-2 text-[15px] font-semibold text-ink">
+          To set up a demo now, call <a href={DEMO_PHONE.href} className="text-brand-700 underline hover:text-brand-800">{DEMO_PHONE.display}</a>.
         </p>
         <pre className="mt-4 whitespace-pre-wrap rounded-xl bg-white p-4 font-sans text-sm text-ink ring-1 ring-line">{result.text}</pre>
         <div className="mt-4 flex flex-wrap gap-2">

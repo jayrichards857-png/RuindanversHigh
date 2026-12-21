@@ -1,7 +1,8 @@
 import { isObj, str } from "@/lib/commands";
-import { clearThrottle, createSession, deleteSession, throttle, verifyPassword } from "@/server/auth";
+import { createSession, deleteSession, verifyPassword } from "@/server/auth";
 import { getDb } from "@/server/db";
-import { checkSameSite, clientKey, currentSession, handle, json, readJson, sessionCookie } from "@/server/http";
+import { browserCookie, checkSameSite, clientAddress, currentSession, handle, json, readCookie, readJson, sessionCookie } from "@/server/http";
+import { BROWSER_COOKIE, limitGuesses, rememberBrowser } from "@/server/limits";
 import { findSchoolByCode } from "@/server/repo";
 import { HttpError } from "@/server/schools";
 
@@ -17,21 +18,19 @@ export const POST = handle(async (req) => {
   const code = str(body, "code", { max: 40 })!.toUpperCase();
   const email = str(body, "email", { max: 254 })!.toLowerCase();
   const password = typeof body.password === "string" ? body.password.slice(0, 200) : "";
-  const key = `${clientKey(req)}|${email}`;
-  if (!throttle(key)) throw new HttpError(429, "Too many sign-in attempts. Wait 15 minutes and try again.");
   const db = getDb();
   const school = findSchoolByCode(db, code);
-  if (!school || school.is_demo) {
-    verifyPassword(password, null);
-    throw new HttpError(school?.is_demo ? 400 : 401, school?.is_demo ? "Demo schools don't use passwords. Choose a role on the demo screen." : WRONG);
-  }
-  const row = db
-    .prepare("SELECT u.password_hash, m.id AS membership_id FROM users u JOIN memberships m ON m.user_id = u.id AND m.school_id = ? AND m.status = 'active' WHERE lower(u.email) = ? AND u.is_demo = 0")
-    .get(school.id, email) as { password_hash: string | null; membership_id: string } | undefined;
-  if (!verifyPassword(password, row?.password_hash) || !row) throw new HttpError(401, WRONG);
-  clearThrottle(key);
+  if (school?.is_demo) throw new HttpError(400, "Demo schools don't use passwords. Choose a role on the demo screen.");
+  const row = school
+    ? (db
+        .prepare("SELECT u.id AS user_id, u.password_hash, m.id AS membership_id FROM users u JOIN memberships m ON m.user_id = u.id AND m.school_id = ? AND m.status = 'active' WHERE lower(u.email) = ? AND u.is_demo = 0")
+        .get(school.id, email) as { user_id: string; password_hash: string | null; membership_id: string } | undefined)
+    : undefined;
+  const browser = readCookie(req, BROWSER_COOKIE);
+  const ok = limitGuesses(db, { email, address: clientAddress(req), browser }, () => verifyPassword(password, row?.password_hash));
+  if (!ok || !row || !school) throw new HttpError(401, WRONG);
   const old = currentSession(req);
   if (old) deleteSession(db, old.tokenHash);
   const { token, expiresAt } = createSession(db, row.membership_id, false);
-  return json({ ok: true, school: school.name }, 200, { "set-cookie": sessionCookie(req, token, expiresAt) });
+  return json({ ok: true, school: school.name }, 200, {}, [sessionCookie(req, token, expiresAt), browserCookie(req, rememberBrowser(db, browser, row.user_id))]);
 });

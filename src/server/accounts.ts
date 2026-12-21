@@ -7,6 +7,7 @@ import { ingestCount } from "@/lib/engine";
 import type { FacilityId, Role, Student, Teacher } from "@/lib/types";
 import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256, verifyPassword, type Session } from "./auth";
 import { tx, type Db } from "./db";
+import { limitGuesses, takeByAddress, type Guess } from "./limits";
 import { getSchool, loadDirectory, upsertStudent, upsertTeacher } from "./repo";
 import { HttpError, createInvitation, updateSchoolAsSystem, type InvitationInput } from "./schools";
 
@@ -103,19 +104,47 @@ function findInvitation(db: Db, token: string): InvitationRow {
   return inv;
 }
 
-export function previewInvitation(db: Db, token: string) {
-  const inv = findInvitation(db, token);
+/**
+ * Finds an invitation for someone who is not signed in. Only links that don't
+ * exist are counted against the address: a whole school may join from one
+ * network, and a real link always works however many wrong ones came before.
+ */
+function openInvitation(db: Db, token: string, address: string): InvitationRow {
+  try {
+    return findInvitation(db, token);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) takeByAddress(db, "invitation", address, "Too many invitation links that don't exist were tried from this network.");
+    throw e;
+  }
+}
+
+export function previewInvitation(db: Db, token: string, address: string) {
+  const inv = openInvitation(db, token, address);
   const school = getSchool(db, inv.school_id)!;
   const details = JSON.parse(inv.details_json) as InvitationInput["details"];
   const hasAccount = Boolean(db.prepare("SELECT 1 FROM users WHERE lower(email) = ? AND password_hash IS NOT NULL").get(inv.email));
   return { schoolName: school.name, schoolCode: school.code, email: inv.email, role: inv.role, name: details.name ?? "", hasAccount };
 }
 
-/** Creates (or links) the account, the school record and the membership. Returns the membership id. */
-export function acceptInvitation(db: Db, body: unknown): string {
+type Account = { id: string; password_hash: string | null };
+const findAccount = (db: Db, email: string) => db.prepare("SELECT id, password_hash FROM users WHERE lower(email) = ?").get(email) as Account | undefined;
+
+/** Creates (or links) the account, the school record and the membership. */
+export function acceptInvitation(db: Db, body: unknown, from: Omit<Guess, "email">): { membershipId: string; userId: string } {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const token = str(body, "token", { max: 200 })!;
   const password = typeof body.password === "string" ? body.password : "";
+
+  // The password is checked before the transaction below, so that a wrong guess stays counted when nothing is saved.
+  const { email } = openInvitation(db, token, from.address);
+  const known = findAccount(db, email);
+  const problem = passwordProblem(password);
+  if (problem) throw new ValidationError(problem);
+  if (known?.password_hash && !limitGuesses(db, { ...from, email }, () => verifyPassword(password, known.password_hash))) {
+    throw new HttpError(401, "This email already has a RealPass account. Enter that account's password to join this school.");
+  }
+  const passwordHash = known?.password_hash ? null : hashPassword(password);
+
   return tx(db, () => {
     const inv = findInvitation(db, token);
     const school = getSchool(db, inv.school_id)!;
@@ -124,18 +153,16 @@ export function acceptInvitation(db: Db, body: unknown): string {
     const name = (str(body, "name", { max: 80, min: 2, optional: true }) ?? details.name ?? "").trim();
     if (name.length < 2) throw new ValidationError("Please enter your name");
     const now = Date.now();
-    let user = db.prepare("SELECT id, password_hash FROM users WHERE lower(email) = ?").get(inv.email) as { id: string; password_hash: string | null } | undefined;
-    if (user?.password_hash) {
-      if (!verifyPassword(password, user.password_hash)) throw new HttpError(401, "You already have a RealPass account. Enter its password to join this school.");
-    } else {
-      const problem = passwordProblem(password);
-      if (problem) throw new ValidationError(problem);
-      if (user) db.prepare("UPDATE users SET password_hash = ?, name = ? WHERE id = ?").run(hashPassword(password), name, user.id);
+    let user = findAccount(db, inv.email);
+    if ((user?.password_hash ?? null) !== (known?.password_hash ?? null)) throw new HttpError(409, "This account just changed. Please try again.");
+    if (passwordHash) {
+      if (user) db.prepare("UPDATE users SET password_hash = ?, name = ? WHERE id = ?").run(passwordHash, name, user.id);
       else {
-        user = { id: newId("usr"), password_hash: null };
-        db.prepare("INSERT INTO users (id, email, name, password_hash, is_demo, created_at) VALUES (?, ?, ?, ?, 0, ?)").run(user.id, inv.email, name, hashPassword(password), now);
+        user = { id: newId("usr"), password_hash: passwordHash };
+        db.prepare("INSERT INTO users (id, email, name, password_hash, is_demo, created_at) VALUES (?, ?, ?, ?, 0, ?)").run(user.id, inv.email, name, passwordHash, now);
       }
     }
+    const userId = user!.id;
     let studentId: string | null = null;
     let teacherId: string | null = null;
     const [first, ...rest] = name.split(/\s+/);
@@ -149,17 +176,17 @@ export function acceptInvitation(db: Db, body: unknown): string {
       const t: Teacher = { id: teacherId, name, displayName: `${details.title ?? "Mx."} ${last}`, subject: details.subject ?? "", room: details.room ?? "", floor: (details.floor ?? 1) as Teacher["floor"] };
       upsertTeacher(db, school.id, t);
     }
-    const existing = db.prepare("SELECT id FROM memberships WHERE school_id = ? AND user_id = ?").get(school.id, user.id) as { id: string } | undefined;
+    const existing = db.prepare("SELECT id FROM memberships WHERE school_id = ? AND user_id = ?").get(school.id, userId) as { id: string } | undefined;
     let membershipId: string;
     if (existing) {
       membershipId = existing.id;
       db.prepare("UPDATE memberships SET role = ?, student_id = ?, teacher_id = ?, status = 'active' WHERE id = ?").run(inv.role, studentId, teacherId, membershipId);
     } else {
       membershipId = newId("m");
-      db.prepare("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)").run(membershipId, school.id, user.id, inv.role, studentId, teacherId, now);
+      db.prepare("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)").run(membershipId, school.id, userId, inv.role, studentId, teacherId, now);
     }
     db.prepare("UPDATE invitations SET accepted_at = ? WHERE id = ?").run(now, inv.id);
-    return membershipId;
+    return { membershipId, userId };
   });
 }
 

@@ -79,6 +79,7 @@ export interface Session {
 export function createSession(db: Db, membershipId: string, demo: boolean): { token: string; expiresAt: number } {
   const m = db.prepare("SELECT id, user_id, school_id FROM memberships WHERE id = ? AND status = 'active'").get(membershipId) as { id: string; user_id: string; school_id: string } | undefined;
   if (!m) throw new Error("Membership not active");
+  purgeSessions(db);
   const token = newToken();
   const now = Date.now();
   const expiresAt = now + (demo ? SESSION_HOURS.demo : SESSION_HOURS.real) * HOUR;
@@ -170,26 +171,4 @@ export function deleteSession(db: Db, tokenHash: string) {
 
 export function purgeSessions(db: Db) {
   db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
-}
-
-/* --------------------------- Sign-in throttle --------------------------- */
-
-const attempts = new Map<string, { n: number; first: number }>();
-const WINDOW = 15 * 60_000;
-const MAX_ATTEMPTS = 8;
-
-/** Simple in-process limiter for password sign-in and invitation acceptance. */
-export function throttle(key: string): boolean {
-  const now = Date.now();
-  const a = attempts.get(key);
-  if (!a || now - a.first > WINDOW) {
-    attempts.set(key, { n: 1, first: now });
-    return true;
-  }
-  a.n += 1;
-  return a.n <= MAX_ATTEMPTS;
-}
-
-export function clearThrottle(key: string) {
-  attempts.delete(key);
 }

@@ -41,6 +41,12 @@ describe("several servers on one database", () => {
     assert.equal(one("SELECT count(*) AS n FROM audit_events WHERE school_id = ? AND action = 'announcement.published'", S.schoolId).n, 100, "history entries kept");
   });
 
+  test("password guesses are counted across servers", async () => {
+    const results = (await together(4, { kind: "calls", route: "login", count: 10, body: { code: S.code, email: S.email("teacher"), password: "wrong-#" } })).flat();
+    const checked = results.filter((x) => x === 401).length;
+    assert.ok(checked <= 8, `${checked} of 40 guesses were checked`);
+  });
+
   test("a one-time invitation works exactly once", async () => {
     const token = await S.invite({ email: "once@rac-1.test", role: "student", name: "Only Once", grade: 9, teacherId: S.teacherId });
     const results = (await together(5, { kind: "calls", route: "accept", count: 1, body: { token, name: "Only Once", password: PASSWORD } })).flat();

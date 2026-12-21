@@ -31,7 +31,7 @@ export function openDb(path = databasePath()): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
-  if (path !== ":memory:") useWal(db);
+  if (path !== ":memory:") switchToWal(db);
   migrate(db);
   return db;
 }
@@ -41,7 +41,7 @@ export function openDb(path = databasePath()): DatabaseSync {
  * does not apply busy_timeout to this switch, so when several servers open a
  * new database together the later ones have to try again themselves.
  */
-function useWal(db: DatabaseSync) {
+function switchToWal(db: DatabaseSync) {
   const giveUpAt = Date.now() + 5000;
   for (;;) {
     try {

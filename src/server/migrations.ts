@@ -242,4 +242,25 @@ CREATE TABLE devices (
 CREATE INDEX devices_school ON devices (school_id);
 `,
   },
+  {
+    // Sign-in limits (src/server/limits.ts). Keys and tokens are stored hashed.
+    id: "002_sign_in_limits",
+    sql: `
+CREATE TABLE rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  window_start INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX rate_limits_expiry ON rate_limits (expires_at);
+
+CREATE TABLE known_browsers (
+  token_hash TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (token_hash, user_id)
+);
+CREATE INDEX known_browsers_expiry ON known_browsers (expires_at);
+`,
+  },
 ];

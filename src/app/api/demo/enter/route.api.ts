@@ -2,7 +2,8 @@ import { isObj, oneOf, str } from "@/lib/commands";
 import { isDemoCode } from "@/lib/demo-schools";
 import { createSession } from "@/server/auth";
 import { getDb } from "@/server/db";
-import { checkSameSite, currentSession, demoEnabled, handle, json, readJson, sessionCookie } from "@/server/http";
+import { checkSameSite, clientAddress, currentSession, demoEnabled, handle, json, readJson, sessionCookie } from "@/server/http";
+import { takeByAddress } from "@/server/limits";
 import { findSchoolByCode } from "@/server/repo";
 import { HttpError, seedDemoSchools } from "@/server/schools";
 import { deleteSession } from "@/server/auth";
@@ -22,6 +23,7 @@ export const POST = handle(async (req) => {
   const role = oneOf(body, "role", ["student", "teacher", "admin"] as const)!;
   if (!isDemoCode(code)) throw new HttpError(403, "That is not a demo code. Real schools sign in with email and password.");
   const db = getDb();
+  takeByAddress(db, "demo", clientAddress(req), "Too many demo sessions were opened from this network.");
   seedDemoSchools(db);
   const school = findSchoolByCode(db, code);
   if (!school || !school.is_demo) throw new HttpError(403, "That is not a demo school.");

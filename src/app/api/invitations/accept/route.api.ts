@@ -1,16 +1,17 @@
 import { acceptInvitation } from "@/server/accounts";
-import { createSession, throttle } from "@/server/auth";
+import { createSession } from "@/server/auth";
 import { getDb } from "@/server/db";
-import { checkSameSite, clientKey, handle, json, readJson, sessionCookie } from "@/server/http";
-import { HttpError } from "@/server/schools";
+import { browserCookie, checkSameSite, clientAddress, handle, json, readCookie, readJson, sessionCookie } from "@/server/http";
+import { BROWSER_COOKIE, rememberBrowser } from "@/server/limits";
 
 export const runtime = "nodejs";
 
 export const POST = handle(async (req) => {
   checkSameSite(req);
-  if (!throttle(`accept|${clientKey(req)}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes and try again.");
+  const body = await readJson(req);
   const db = getDb();
-  const membershipId = acceptInvitation(db, await readJson(req));
+  const browser = readCookie(req, BROWSER_COOKIE);
+  const { membershipId, userId } = acceptInvitation(db, body, { address: clientAddress(req), browser });
   const { token, expiresAt } = createSession(db, membershipId, false);
-  return json({ ok: true }, 200, { "set-cookie": sessionCookie(req, token, expiresAt) });
+  return json({ ok: true }, 200, {}, [sessionCookie(req, token, expiresAt), browserCookie(req, rememberBrowser(db, browser, userId))]);
 });

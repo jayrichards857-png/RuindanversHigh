@@ -6,15 +6,19 @@ import { ValidationError } from "@/lib/commands";
 import { SESSION_COOKIE, readSession, type Session } from "./auth";
 import { getDb, isBusy } from "./db";
 import { StaleSaveError } from "./repo";
+import { BROWSER_COOKIE, BROWSER_DAYS, LimitError } from "./limits";
 import { HttpError } from "./schools";
 
 const MAX_BODY = 64 * 1024;
 
-export function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+export function json(data: unknown, status = 200, headers: Record<string, string> = {}, cookies: string[] = []) {
+  const res = new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+  for (const c of cookies) res.headers.append("set-cookie", c);
+  return res;
 }
 
 export function errorResponse(e: unknown) {
+  if (e instanceof LimitError) return json({ error: e.message }, e.status, { "retry-after": String(e.retryAfter) });
   if (e instanceof HttpError) return json({ error: e.message }, e.status);
   if (e instanceof ValidationError) return json({ error: e.message }, 400);
   if (e instanceof StaleSaveError) return json({ error: e.message }, 409);
@@ -52,6 +56,11 @@ function isHttps(req: Request) {
 export function sessionCookie(req: Request, token: string, expiresAt: number) {
   const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps(req) ? "; Secure" : ""}`;
+}
+
+/** Marks this browser as one the account has used (see limits.ts). It does not sign anyone in. */
+export function browserCookie(req: Request, token: string) {
+  return `${BROWSER_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${BROWSER_DAYS * 86_400}${isHttps(req) ? "; Secure" : ""}`;
 }
 
 export function clearCookie(req: Request) {
@@ -96,8 +105,29 @@ export async function readJson(req: Request): Promise<unknown> {
   return text ? JSON.parse(text) : {};
 }
 
-export function clientKey(req: Request) {
-  return req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
+/**
+ * The address a request came from. Each proxy adds the address it saw to the
+ * END of X-Forwarded-For, so only the last entries, written by our own
+ * proxies, can be trusted. Anything before them was sent by the client.
+ *
+ * REALPASS_TRUSTED_PROXIES says how many proxies are in front of the app
+ * (default 1). If it is wrong, address limits get weaker or too broad, but
+ * the per-account limit still holds.
+ */
+export function clientAddress(req: Request): string {
+  const hops = Math.max(1, Math.floor(Number(process.env.REALPASS_TRUSTED_PROXIES) || 1));
+  const list = (req.headers.get("x-forwarded-for") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const raw = list[Math.max(0, list.length - hops)];
+  if (!raw) return "unknown";
+  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/i.exec(raw);
+  if (v4) return v4[1];
+  // One IPv6 customer controls a whole /64, so count that as one address.
+  const v6 = raw.replace(/^\[|\](:\d+)?$/g, "").toLowerCase();
+  const [head, tail] = v6.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const full = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::/64`.slice(0, 60);
 }
 
 /** Demo schools are on unless REALPASS_DEMO_SCHOOLS=off (recommended for a real pilot server). */

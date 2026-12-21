@@ -345,11 +345,12 @@ function WatchAreas({ zones, states, running, limit, inClass }: { zones: WatchZo
         <h2 id="watch-h" className="font-display text-lg font-semibold text-ink">
           Hallway and stairwell cameras
         </h2>
+        <Badge tone="muted">{zones.length} cameras</Badge>
         <Badge tone="warn">Simulated</Badge>
         {!running && <Badge tone="muted">Paused</Badge>}
       </div>
       <p className="mb-3 max-w-3xl text-[13px] text-ink-3">
-        Drawn by RealPass, not video. Each fictional camera watches a public hallway or the space under a stairwell and times how long anonymous figures stay. It can&apos;t tell who anyone is, or whether
+        Drawn by RealPass, not video. Each floor has fictional cameras on the main hallway, both stairwells and a quiet back hallway. Each one times how long anonymous figures stay. It can&apos;t tell who anyone is, or whether
         someone is a student, a teacher or a visitor. During class, anyone staying past the limit raises an alert so a staff member can walk by and ask for a pass code.
       </p>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -362,10 +363,26 @@ function WatchAreas({ zones, states, running, limit, inClass }: { zones: WatchZo
         />
         <LingerLimit />
       </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {shown.map((z) => (
-          <WatchPanel key={z.id} zone={z} state={states[z.id]} running={running} limit={limit} inClass={inClass} />
-        ))}
+      <div className="space-y-6">
+        {floors
+          .filter((f) => floor === "all" || String(f) === floor)
+          .map((f) => {
+            const onFloor = shown.filter((z) => z.floor === f);
+            const flagged = inClass ? onFloor.filter((z) => lingering(states[z.id], limit).length > 0).length : 0;
+            return (
+              <div key={f} role="group" aria-label={`${FLOOR_LABEL[f]} cameras`}>
+                <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
+                  {FLOOR_LABEL[f]} <span className="font-normal text-ink-3">· {onFloor.length} cameras</span>
+                  {flagged > 0 && <Badge tone="warn">{flagged} flagged</Badge>}
+                </h3>
+                <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
+                  {onFloor.map((z) => (
+                    <WatchPanel key={z.id} zone={z} state={states[z.id]} running={running} limit={limit} inClass={inClass} />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
       </div>
     </section>
   );
@@ -384,7 +401,7 @@ function WatchPanel({ zone, state, running, limit, inClass }: { zone: WatchZone;
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-ink">{zone.name}</h3>
           <span className="text-xs text-ink-3">
-            {FLOOR_LABEL[zone.floor]} · {zone.kind === "stairwell" ? "Stairwell" : "Hallway"}
+            {zone.id} · {zone.kind === "stairwell" ? "Stairwell" : zone.kind === "back-hallway" ? "Back hallway" : "Main hallway"}
           </span>
         </div>
         <dl className="mt-2 grid grid-cols-3 gap-2 text-[13px]">

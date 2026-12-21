@@ -218,7 +218,7 @@ describe("role permissions", () => {
   test("hallway camera watch areas reach administrators only; only they set the lingering limit", async () => {
     const admin = await enterDemo("RPS-DEMO-3016", "admin");
     const snap = await getState(admin);
-    assert.equal(Object.keys(snap.sim.zones).length, 6);
+    assert.equal(Object.keys(snap.sim.zones).length, 12);
     assert.equal(snap.directory.zones[1].name, "Under the harbor stairwell");
     const linger = snap.state.alerts.find((a) => a.type === "area-lingering" && a.status !== "resolved");
     assert.ok(linger, "the demo opens with people staying under a stairwell during class");

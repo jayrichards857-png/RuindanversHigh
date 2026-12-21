@@ -35,7 +35,7 @@ interface DemoSchoolSpec {
   students?: [string, string][];
   cameraNames?: [string, string, string];
   sensorNames?: [string, string, string];
-  /** Hallway camera watch areas in template order (two per floor): [name, area, view]. */
+  /** Hallway camera watch areas in template order (four per floor): [name, area, view]. */
   zoneNames?: [string, string, string][];
   /** Simulated demand per bathroom relative to normal (drives the camera simulation). */
   lift?: Partial<Record<FacilityId, number>>;
@@ -94,10 +94,16 @@ const SPECS: DemoSchoolSpec[] = [
     zoneNames: [
       ["Gym hallway", "in the gym hallway", "Looking down the first-floor hall toward the gym doors"],
       ["Under the north stairwell", "under the north stairwell", "Alcove beneath the north stairs, by Room 102"],
+      ["Under the south stairwell", "under the south stairwell", "Alcove beneath the south stairs, by Room 115"],
+      ["Back hallway by the auditorium", "in the back hallway by the auditorium", "Dead-end hall toward the auditorium's side doors"],
       ["Science wing hallway", "in the science wing hallway", "Looking down the second-floor science wing"],
       ["Under the main stairwell", "under the main stairwell", "Alcove beneath the main stairs to the third floor"],
+      ["North stairwell, second floor", "at the second-floor north stairwell", "Landing and alcove of the north stairs"],
+      ["Art wing back hallway", "in the art wing back hallway", "Short hall past the art rooms to the fire exit"],
       ["South wing hallway", "in the third-floor south wing hallway", "Looking down the south wing from Room 302"],
-      ["Third-floor stairwell landing", "on the third-floor stairwell landing", "Top landing of the north stairs"],
+      ["Third-floor north stairwell landing", "on the third-floor north stairwell landing", "Top landing of the north stairs"],
+      ["Third-floor main stairwell landing", "on the third-floor main stairwell landing", "Top landing of the main stairs"],
+      ["Media center back hallway", "in the media center back hallway", "Quiet hall behind the media center, toward the fire exit"],
     ],
     lift: { "b1-girls": 1.1, "b2-girls": 1.3, "b3-boys": 2.2, "b3-girls": 1.0 },
     settings: (s) => {
@@ -152,10 +158,16 @@ const SPECS: DemoSchoolSpec[] = [
     zoneNames: [
       ["Atrium hallway", "in the atrium hallway", "Looking across the first-floor atrium hall"],
       ["Under the harbor stairwell", "under the harbor stairwell", "Alcove beneath the harbor-side stairs, by Room 106"],
+      ["Under the courtyard stairwell", "under the courtyard stairwell", "Alcove beneath the courtyard-side stairs, by Room 119"],
+      ["Back hallway by the cafeteria", "in the back hallway by the cafeteria", "Dead-end hall behind the cafeteria toward the loading door"],
       ["Commons hallway", "in the second-floor commons hallway", "Looking down the hall past the student commons"],
       ["Under the atrium stairwell", "under the atrium stairwell", "Alcove beneath the atrium stairs to the third floor"],
+      ["Harbor stairwell, second floor", "at the second-floor harbor stairwell", "Landing and alcove of the harbor-side stairs"],
+      ["Music wing back hallway", "in the music wing back hallway", "Short hall past the practice rooms to the fire exit"],
       ["Upper west hallway", "in the upper west hallway", "Looking down the third-floor west hall"],
-      ["Third-floor stairwell landing", "on the third-floor stairwell landing", "Top landing of the harbor-side stairs"],
+      ["Third-floor harbor stairwell landing", "on the third-floor harbor stairwell landing", "Top landing of the harbor-side stairs"],
+      ["Third-floor atrium stairwell landing", "on the third-floor atrium stairwell landing", "Top landing of the atrium stairs"],
+      ["Library wing back hallway", "in the library wing back hallway", "Quiet hall behind the library, toward the fire exit"],
     ],
     lift: { "b1-girls": 1.0, "b2-boys": 1.6, "b2-girls": 1.2, "b3-neutral": 1.4 },
     settings: (s) => {

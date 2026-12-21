@@ -113,8 +113,9 @@ export function loadDirectory(db: Db, schoolId: string): SchoolDirectory {
       ...(r.facility_id ? { facilityId: r.facility_id as Destination["facilityId"] } : {}),
     }),
   );
-  // Demo schools stored before hallway watch areas existed pick them up from the demo template.
-  const zones = rest.zones ?? (school.is_demo && isDemoCode(school.code) ? demoDirectory(school.code).zones : []);
+  // Demo schools always use the current demo cameras (they are not editable), so a
+  // database made by an older version picks up cameras added since.
+  const zones = school.is_demo && isDemoCode(school.code) ? demoDirectory(school.code).zones : (rest.zones ?? []);
   return { ...rest, zones, school: { ...rest.school, name: school.name }, teachers, students, destinations };
 }
 

@@ -137,7 +137,7 @@ const SCHOOLS = [
     check('Bathrooms page labels its 3 cameras as bathroom entrance cameras', (await a.getByRole('heading', { name: 'Bathroom entrance cameras' }).count()) === 1);
     await a.getByRole('button', { name: 'Open hallway cameras' }).click();
     await a.waitForTimeout(600);
-    check('Bathrooms page links to the hallway and stairwell cameras', (await a.locator('section[aria-labelledby="watch-h"] article').count()) === 6);
+    check('Bathrooms page links to the hallway and stairwell cameras', (await a.locator('section[aria-labelledby="watch-h"] article').count()) === 12);
     const text = await body(a);
     check('Page opens under Bathrooms and Locations', (await a.getByRole('heading', { name: 'Hallway Intelligence' }).count()) === 1);
     check('Simulated banner', text.includes('SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.'));
@@ -160,14 +160,14 @@ const SCHOOLS = [
     } else check('Review queue empty state', text.includes('Nothing needs review'));
     // Hallway and stairwell cameras with watch areas.
     const watch = a.locator('section[aria-labelledby="watch-h"]');
-    check('Six hallway and stairwell cameras', (await watch.locator('article').count()) === 6);
+    check('Twelve hallway and stairwell cameras, grouped by floor', (await watch.locator('article').count()) === 12 && (await watch.getByRole('group').count()) === 3);
     const wt = await watch.innerText();
-    check('Watch areas include under-stairwell spaces', wt.includes('Under the east stairwell') && wt.includes('Under the west stairwell'));
-    check('Camera wall says it is drawn, not video', wt.includes('Drawn by RealPass, not video') && (await watch.locator('svg[aria-label*="not video"]').count()) === 6);
+    check('Watch areas include under-stairwell spaces', wt.includes('Under the east stairwell') && wt.includes('Under the west stairwell') && wt.includes('Back hallway by the gym'));
+    check('Camera wall says it is drawn, not video', wt.includes('Drawn by RealPass, not video') && (await watch.locator('svg[aria-label*="not video"]').count()) === 12);
     check('Staying-during-class tile', /Staying during class\s*[1-6]/.test(text));
     check('Stairwell group flagged for a walk-by', wt.includes('Flagged for a staff walk-by. A pattern, not a violation.'));
     await watch.getByRole('radio', { name: 'Second floor' }).click();
-    check('Floor filter shows that floor only', (await watch.locator('article').count()) === 2 && !(await watch.innerText()).includes('Under the east stairwell'));
+    check('Floor filter shows that floor only', (await watch.locator('article').count()) === 4 && !(await watch.innerText()).includes('Under the east stairwell'));
     await watch.getByRole('radio', { name: 'All floors' }).click();
     const lingerCard = a.locator('section[aria-labelledby="review-h"] article', { hasText: 'People staying in an area during class' });
     check('Lingering alert in the review queue', (await lingerCard.count()) === 1);

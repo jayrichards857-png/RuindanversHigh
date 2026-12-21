@@ -21,11 +21,18 @@ function world(mode = "simulated", realNow = REAL_NOW) {
 const lingerAlerts = (w) => w.state.alerts.filter((a) => a.type === "area-lingering");
 const openLinger = (w) => lingerAlerts(w).filter((a) => a.status !== "resolved");
 
-test("two cameras per floor: main hallways and stairwell areas, never a bathroom", () => {
-  assert.equal(HALLWAY_ZONES.length, 6);
+test("four cameras per floor: main hallway, both stairwells, a back hallway; never a bathroom", () => {
+  assert.equal(HALLWAY_ZONES.length, 12);
+  assert.equal(new Set(HALLWAY_ZONES.map((z) => z.id)).size, 12);
+  assert.equal(new Set(HALLWAY_ZONES.map((z) => z.name)).size, 12);
   for (const floor of [1, 2, 3]) {
     const kinds = HALLWAY_ZONES.filter((z) => z.floor === floor).map((z) => z.kind).sort();
-    assert.deepEqual(kinds, ["hallway", "stairwell"]);
+    assert.deepEqual(kinds, ["back-hallway", "hallway", "stairwell", "stairwell"]);
+  }
+  for (const code of ["RPS-DEMO-2085", "RPS-DEMO-3016"]) {
+    const zones = demoDirectory(code).zones;
+    assert.equal(new Set(zones.map((z) => z.name)).size, 12, code);
+    zones.forEach((z, i) => assert.equal(z.kind, HALLWAY_ZONES[i].kind, `${code} ${z.id}`));
   }
   for (const z of HALLWAY_ZONES) assert.doesNotMatch(`${z.name} ${z.area} ${z.view}`, /bathroom|restroom|locker room/i);
   // Each demo school names its own areas.
@@ -65,7 +72,7 @@ test("ask staff to check names the place, not a person", () => {
   const w = step(world(), REAL_NOW + 2000, mulberry32(3));
   const r = checkRequest(w.state, openLinger(w)[0].id);
   assert.equal(r.floor, 1);
-  assert.match(r.text, /under the east stairwell/);
+  assert.match(r.text, /Under the east stairwell \(CAM-1U\)/);
   assert.match(r.text, /nobody identified/);
   for (const s of STUDENTS) assert.ok(!r.text.includes(s.firstName + " " + s.lastName));
   for (const t of TEACHERS) assert.ok(!r.text.includes(t.name));
@@ -131,7 +138,19 @@ test("a demo saved before watch areas existed opens with the usual starting pict
   const w0 = world();
   const { zones: _dropped, ...old } = w0.sim;
   const w = step({ state: w0.state, sim: old }, REAL_NOW + 2000, mulberry32(3));
-  assert.equal(Object.keys(w.sim.zones).length, 6);
+  assert.equal(Object.keys(w.sim.zones).length, 12);
   assert.equal(lingering(w.sim.zones["CAM-1U"], 5).length, 2);
   assert.equal(openLinger(w).length, 1);
+});
+
+test("over a class period, new groups appear now and then, not constantly", () => {
+  // Simulate 40 minutes of class in 5-second steps and count lingering alerts raised.
+  let w = world();
+  const t0 = REAL_NOW + w.state.clockOffset;
+  let minutes = 0;
+  while (blockAt(t0 + (minutes + 1) * MIN).kind === "class" && minutes < 40) minutes++;
+  const rnd = mulberry32(11);
+  for (let s = 5; s <= minutes * 60; s += 5) w = step(w, REAL_NOW + s * 1000, rnd);
+  const raised = lingerAlerts(w).length;
+  assert.ok(raised >= 1 && raised <= 12, `raised ${raised} lingering alerts in ${minutes} minutes`);
 });

@@ -301,18 +301,25 @@ export const HALLWAY_SENSORS: { id: string; name: string; floor: FloorId; area: 
 ];
 
 /**
- * Simulated hallway cameras with a watch area: main hallways and the spaces
- * under or beside stairwells, two per floor. They count anonymous people and
- * time how long each stays in view; they never identify anyone and never look
- * into a bathroom. Areas not listed here are not monitored.
+ * Simulated hallway cameras with a watch area: four per floor, covering the
+ * main hallway, the spaces under or beside both stairwells, and a quiet back
+ * hallway. They count anonymous people and time how long each stays in view;
+ * they never identify anyone and never look into a bathroom, locker room or
+ * any other private space. Areas not listed here are not monitored.
  */
 export const HALLWAY_ZONES: WatchZone[] = [
   { id: "CAM-1M", floor: 1, kind: "hallway", name: "First-floor main hallway", area: "in the first-floor main hallway", view: "Looking down the main hall from the front office" },
   { id: "CAM-1U", floor: 1, kind: "stairwell", name: "Under the east stairwell", area: "under the east stairwell", view: "Alcove beneath the east stairs, by Room 108" },
+  { id: "CAM-1W", floor: 1, kind: "stairwell", name: "Under the west stairwell", area: "under the west stairwell", view: "Alcove beneath the west stairs, by Room 101" },
+  { id: "CAM-1G", floor: 1, kind: "back-hallway", name: "Back hallway by the gym", area: "in the back hallway by the gym", view: "Dead-end hall toward the gym's side doors" },
   { id: "CAM-2M", floor: 2, kind: "hallway", name: "Second-floor main hallway", area: "in the second-floor main hallway", view: "Looking down the center hall toward Room 230" },
-  { id: "CAM-2U", floor: 2, kind: "stairwell", name: "Under the west stairwell", area: "under the west stairwell", view: "Alcove beneath the west stairs to the third floor" },
+  { id: "CAM-2U", floor: 2, kind: "stairwell", name: "Under the west stairwell, second floor", area: "under the west stairwell on the second floor", view: "Alcove beneath the west stairs to the third floor" },
+  { id: "CAM-2E", floor: 2, kind: "stairwell", name: "East stairwell, second floor", area: "at the second-floor east stairwell", view: "Landing and alcove of the east stairs" },
+  { id: "CAM-2S", floor: 2, kind: "back-hallway", name: "Science wing back hallway", area: "in the science wing back hallway", view: "Short hall past the science labs to the fire exit" },
   { id: "CAM-3M", floor: 3, kind: "hallway", name: "Third-floor main hallway", area: "in the third-floor main hallway", view: "Looking down the west hall from Room 301" },
-  { id: "CAM-3L", floor: 3, kind: "stairwell", name: "Third-floor stairwell landing", area: "on the third-floor stairwell landing", view: "Top landing of the east stairs" },
+  { id: "CAM-3L", floor: 3, kind: "stairwell", name: "Third-floor east stairwell landing", area: "on the third-floor east stairwell landing", view: "Top landing of the east stairs" },
+  { id: "CAM-3W", floor: 3, kind: "stairwell", name: "Third-floor west stairwell landing", area: "on the third-floor west stairwell landing", view: "Top landing of the west stairs" },
+  { id: "CAM-3B", floor: 3, kind: "back-hallway", name: "Library wing back hallway", area: "in the library wing back hallway", view: "Quiet hall behind the library, toward the fire exit" },
 ];
 
 /** Staff who appear in Teacher Chat (fictional). */

@@ -47,10 +47,10 @@ function progress(p: ZonePerson, t: number) {
   return p.dir === 1 ? k : 1 - k;
 }
 
-function placeHallway(people: ZonePerson[], t: number, limit: number): Placed[] {
+function placeHallway(people: ZonePerson[], t: number, limit: number, depth = 4.6): Placed[] {
   return people.map((p) => {
     const k = progress(p, t);
-    const z = 1.9 + k * 4.6;
+    const z = 1.9 + k * depth;
     const lateral = (p.y - 0.75) * 4.4; // -0.66 … 0.66
     const [sx, sy] = P(lateral, 0, z);
     const minutes = (t - p.since) / MIN;
@@ -98,11 +98,15 @@ export function WatchAreaView({ zone, state, now, running, limit, flagging }: { 
   // Between updates, walkers keep moving for a few seconds; a paused feed freezes.
   const t = running ? Math.min(now, asOf + 4000) : asOf;
   const people = (state?.people ?? []).filter((p) => p.since <= t && p.leaveAt > t);
-  const placed = zone.kind === "hallway" ? placeHallway(people, t, limit) : placeStairwell(people, t, limit);
+  const corridor = zone.kind !== "stairwell";
+  const back = zone.kind === "back-hallway";
+  // A back hallway is short: it ends at a fire exit a few meters away.
+  const end = back ? 5.4 : Z_FAR;
+  const placed = corridor ? placeHallway(people, t, limit, back ? 2.9 : 4.6) : placeStairwell(people, t, limit);
   placed.sort((a, b) => a.sy - b.sy);
   const longCount = placed.filter((f) => f.long).length;
   const longest = Math.max(0, ...placed.map((f) => f.minutes));
-  const tag: [number, number] = zone.kind === "hallway" ? [W / 2 - 75, 60] : [ALCOVE.x0 + 25, FLOOR_Y - 120];
+  const tag: [number, number] = corridor ? [W / 2 - 75, 60] : [ALCOVE.x0 + 25, FLOOR_Y - 120];
   const label = `Simulated camera ${zone.id}, ${zone.name}: ${people.length} anonymous ${people.length === 1 ? "figure" : "figures"} in view${longCount ? `, ${longCount} staying ${limit}+ minutes` : ""}. Drawn by RealPass, not video.`;
 
   return (
@@ -115,21 +119,14 @@ export function WatchAreaView({ zone, state, now, running, limit, flagging }: { 
           <stop offset="0.55" stopColor="#000" stopOpacity="0" />
           <stop offset="1" stopColor="#000" stopOpacity="0.55" />
         </radialGradient>
-        <filter id={`noise${uid}`}>
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" />
-          <feColorMatrix type="saturate" values="0" />
-        </filter>
-        <filter id={`cctv${uid}`}>
-          <feColorMatrix type="saturate" values={running ? "0.4" : "0"} />
-        </filter>
       </defs>
 
-      <g filter={`url(#cctv${uid})`}>{zone.kind === "hallway" ? <HallwayScene /> : <StairwellScene />}</g>
+      <g opacity={running ? 1 : 0.75}>{corridor ? <HallwayScene end={end} back={back} /> : <StairwellScene />}</g>
 
       {/* Watch area outline */}
-      {zone.kind === "hallway" ? (
+      {corridor ? (
         <polygon
-          points={poly([P(-0.85, 0, 1.3), P(0.85, 0, 1.3), P(0.85, 0, 6.5), P(-0.85, 0, 6.5)])}
+          points={poly([P(-0.85, 0, 1.3), P(0.85, 0, 1.3), P(0.85, 0, end - 0.6), P(-0.85, 0, end - 0.6)])}
           fill={flagging ? "#f59e0b" : "#38bdf8"}
           fillOpacity="0.08"
           stroke={flagging ? "#f59e0b" : "#38bdf8"}
@@ -149,8 +146,8 @@ export function WatchAreaView({ zone, state, now, running, limit, flagging }: { 
         />
       )}
       <text
-        x={zone.kind === "hallway" ? P(-0.8, 0, 1.45)[0] + 4 : ALCOVE.x0 + 6}
-        y={zone.kind === "hallway" ? P(-0.8, 0, 1.45)[1] - 6 : FLOOR_Y - 78}
+        x={corridor ? P(-0.8, 0, 1.45)[0] + 4 : ALCOVE.x0 + 6}
+        y={corridor ? P(-0.8, 0, 1.45)[1] - 6 : FLOOR_Y - 78}
         fontSize="10"
         fontWeight="700"
         fill={flagging ? "#fbbf24" : "#7dd3fc"}
@@ -171,7 +168,6 @@ export function WatchAreaView({ zone, state, now, running, limit, flagging }: { 
         </g>
       )}
 
-      <rect width={W} height={H} filter={`url(#noise${uid})`} opacity="0.07" />
       <rect width={W} height={H} fill={`url(#scan${uid})`} />
       <rect width={W} height={H} fill={`url(#vig${uid})`} />
 
@@ -209,39 +205,54 @@ export function WatchAreaView({ zone, state, now, running, limit, flagging }: { 
   );
 }
 
-function HallwayScene() {
+function HallwayScene({ end, back }: { end: number; back: boolean }) {
   const lockers: number[] = [];
-  for (let z = 1.1; z < 6.4; z += 0.32) lockers.push(z);
+  for (let z = 1.1; z < end - 1.6; z += 0.32) lockers.push(z);
   const floorLines: number[] = [];
-  for (let z = 1; z < Z_FAR; z *= 1.22) floorLines.push(z);
+  for (let z = 1; z < end; z *= 1.22) floorLines.push(z);
+  const lights = back ? [1.6, 3.6] : [1.4, 2.7, 4.0, 5.3, 6.6];
   return (
     <g>
-      <polygon points={poly([P(-1, CEIL, Z_NEAR), P(1, CEIL, Z_NEAR), P(1, CEIL, Z_FAR), P(-1, CEIL, Z_FAR)])} fill="#d6d5cd" />
-      <polygon points={poly([P(-1, 0, Z_NEAR), P(1, 0, Z_NEAR), P(1, 0, Z_FAR), P(-1, 0, Z_FAR)])} fill="#a3a49c" />
-      <polygon points={poly([P(-1, 0, Z_NEAR), P(-1, CEIL, Z_NEAR), P(-1, CEIL, Z_FAR), P(-1, 0, Z_FAR)])} fill="#c4c3ba" />
-      <polygon points={poly([P(1, 0, Z_NEAR), P(1, CEIL, Z_NEAR), P(1, CEIL, Z_FAR), P(1, 0, Z_FAR)])} fill="#c7c6bd" />
-      <polygon points={poly([P(-1, 0, Z_FAR), P(1, 0, Z_FAR), P(1, CEIL, Z_FAR), P(-1, CEIL, Z_FAR)])} fill="#9c9c93" />
-      <polygon points={poly([P(-0.3, 0, Z_FAR), P(0.3, 0, Z_FAR), P(0.3, 0.95, Z_FAR), P(-0.3, 0.95, Z_FAR)])} fill="#6f757b" />
+      <polygon points={poly([P(-1, CEIL, Z_NEAR), P(1, CEIL, Z_NEAR), P(1, CEIL, end), P(-1, CEIL, end)])} fill={back ? "#c9c8c0" : "#d6d5cd"} />
+      <polygon points={poly([P(-1, 0, Z_NEAR), P(1, 0, Z_NEAR), P(1, 0, end), P(-1, 0, end)])} fill={back ? "#96978f" : "#a3a49c"} />
+      <polygon points={poly([P(-1, 0, Z_NEAR), P(-1, CEIL, Z_NEAR), P(-1, CEIL, end), P(-1, 0, end)])} fill={back ? "#b8b7ae" : "#c4c3ba"} />
+      <polygon points={poly([P(1, 0, Z_NEAR), P(1, CEIL, Z_NEAR), P(1, CEIL, end), P(1, 0, end)])} fill={back ? "#bbbab1" : "#c7c6bd"} />
+      <polygon points={poly([P(-1, 0, end), P(1, 0, end), P(1, CEIL, end), P(-1, CEIL, end)])} fill="#9c9c93" />
+      {back ? (
+        <g>
+          {/* Fire exit at the dead end */}
+          <polygon points={poly([P(-0.35, 0, end), P(0.35, 0, end), P(0.35, 0.95, end), P(-0.35, 0.95, end)])} fill="#8b3a33" />
+          <line x1={P(-0.3, 0.45, end)[0]} y1={P(0, 0.45, end)[1]} x2={P(0.3, 0.45, end)[0]} y2={P(0, 0.45, end)[1]} stroke="#d1d5db" strokeWidth="3" />
+          <rect x={P(-0.14, 1.1, end)[0]} y={P(0, 1.1, end)[1]} width={(0.28 * F) / end} height={(0.08 * F) / end} fill="#3fae5a" />
+        </g>
+      ) : (
+        <polygon points={poly([P(-0.3, 0, end), P(0.3, 0, end), P(0.3, 0.95, end), P(-0.3, 0.95, end)])} fill="#6f757b" />
+      )}
       {floorLines.map((z) => (
         <line key={z} x1={P(-1, 0, z)[0]} y1={P(-1, 0, z)[1]} x2={P(1, 0, z)[0]} y2={P(1, 0, z)[1]} stroke="#7d7e78" strokeOpacity="0.45" strokeWidth={Math.max(0.5, 1.6 / z)} />
       ))}
-      {[1.4, 2.7, 4.0, 5.3, 6.6].map((z) => (
-        <polygon key={z} points={poly([P(-0.22, CEIL, z), P(0.22, CEIL, z), P(0.22, CEIL, z + 0.5), P(-0.22, CEIL, z + 0.5)])} fill="#fffdf0" opacity="0.9" />
+      {lights.map((z) => (
+        <polygon key={z} points={poly([P(-0.22, CEIL, z), P(0.22, CEIL, z), P(0.22, CEIL, z + 0.5), P(-0.22, CEIL, z + 0.5)])} fill="#fffdf0" opacity={back ? 0.7 : 0.9} />
       ))}
-      {/* Lockers on both walls */}
-      {[-1, 1].map((side) => (
+      {/* Lockers: both walls in a main hallway, one wall in a back hallway */}
+      {(back ? [-1] : [-1, 1]).map((side) => (
         <g key={side}>
-          <polygon points={poly([P(side, 0.05, 1.1), P(side, 0.86, 1.1), P(side, 0.86, 6.4), P(side, 0.05, 6.4)])} fill="#6e8196" />
+          <polygon points={poly([P(side, 0.05, 1.1), P(side, 0.86, 1.1), P(side, 0.86, end - 1.6), P(side, 0.05, end - 1.6)])} fill="#6e8196" />
           {lockers.map((z) => (
             <line key={z} x1={P(side, 0.05, z)[0]} y1={P(side, 0.05, z)[1]} x2={P(side, 0.86, z)[0]} y2={P(side, 0.86, z)[1]} stroke="#4f5f71" strokeWidth={Math.max(0.6, 2 / z)} />
           ))}
         </g>
       ))}
-      {/* Classroom doors */}
-      {[2.4, 4.6].map((z) => (
-        <polygon key={z} points={poly([P(1, 0, z), P(1, 0.95, z), P(1, 0.95, z + 0.45), P(1, 0, z + 0.45)])} fill="#8a6a4a" />
-      ))}
-      <polygon points={poly([P(-1, 0, 6.9), P(-1, 0.95, 6.9), P(-1, 0.95, 7.4), P(-1, 0, 7.4)])} fill="#8a6a4a" />
+      {back ? (
+        <polygon points={poly([P(1, 0, 2.2), P(1, 0.95, 2.2), P(1, 0.95, 2.65), P(1, 0, 2.65)])} fill="#8a6a4a" />
+      ) : (
+        <>
+          {[2.4, 4.6].map((z) => (
+            <polygon key={z} points={poly([P(1, 0, z), P(1, 0.95, z), P(1, 0.95, z + 0.45), P(1, 0, z + 0.45)])} fill="#8a6a4a" />
+          ))}
+          <polygon points={poly([P(-1, 0, 6.9), P(-1, 0.95, 6.9), P(-1, 0.95, 7.4), P(-1, 0, 7.4)])} fill="#8a6a4a" />
+        </>
+      )}
     </g>
   );
 }

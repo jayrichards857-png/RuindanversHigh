@@ -25,26 +25,28 @@ export const lingerMinutes = (s: Settings) => s.lingerMinutes ?? DEFAULT_LINGER_
 
 /** People coming into view per minute, by time of day and kind of area. */
 function arrivalRate(kind: Block["kind"], zone: WatchZone): number {
-  const hall = zone.kind === "hallway";
+  // Main hallways are busiest; back hallways are quiet, which is why people gather there.
+  const scale = zone.kind === "hallway" ? 1 : zone.kind === "stairwell" ? 0.5 : 0.2;
   switch (kind) {
     case "passing":
-      return hall ? 22 : 11;
+      return 22 * scale;
     case "lunch":
-      return hall ? 5 : 3;
+      return 5 * scale;
     case "class":
-      return hall ? 0.9 : 0.4;
+      return 0.9 * scale;
     default:
-      return hall ? 1.6 : 0.8;
+      return 1.6 * scale;
   }
 }
 
 /** Chance per minute that a small group settles in the area (stays several minutes). */
 function groupRate(kind: Block["kind"], zone: WatchZone): number {
-  const stair = zone.kind === "stairwell";
-  if (kind === "class") return stair ? 0.022 : 0.006;
-  if (kind === "passing") return stair ? 0.03 : 0.01; // stays on after the bell
-  if (kind === "lunch") return stair ? 0.05 : 0.02; // ordinary at lunch; never alerted
-  return 0.01;
+  // With twelve cameras this works out to about one new group every eight minutes of class.
+  const w = zone.kind === "stairwell" ? 1 : zone.kind === "back-hallway" ? 1.25 : 0.3;
+  if (kind === "class") return 0.012 * w;
+  if (kind === "passing") return 0.018 * w; // stays on after the bell
+  if (kind === "lunch") return 0.04 * w; // ordinary at lunch; never alerted
+  return 0.008 * w;
 }
 
 const count = (expected: number, rnd: () => number) => {
@@ -87,10 +89,11 @@ function walker(zone: WatchZone, z: ZoneState, at: number, rnd: () => number, ki
 }
 
 function group(zone: WatchZone, z: ZoneState, at: number, rnd: () => number, minutes?: number, size?: number): ZonePerson[] {
-  const n = size ?? (zone.kind === "stairwell" ? 2 + (rnd() < 0.35 ? 1 : 0) : 1 + (rnd() < 0.4 ? 1 : 0));
+  const n = size ?? (zone.kind === "hallway" ? 1 + (rnd() < 0.4 ? 1 : 0) : 2 + (rnd() < 0.35 ? 1 : 0));
   const stay = minutes ?? 6 + rnd() * 8;
   // Under the stairs the group gathers in the alcove (right side of the view).
-  const cx = zone.kind === "stairwell" ? 0.66 + rnd() * 0.12 : 0.25 + rnd() * 0.5;
+  // Under the stairs a group gathers in the alcove; in a back hallway, toward the dead end.
+  const cx = zone.kind === "stairwell" ? 0.66 + rnd() * 0.12 : zone.kind === "back-hallway" ? 0.55 + rnd() * 0.3 : 0.25 + rnd() * 0.5;
   const out: ZonePerson[] = [];
   for (let i = 0; i < n; i++) {
     out.push({

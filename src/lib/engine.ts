@@ -28,6 +28,8 @@ import { advanceZones, createZones, lingerMinutes, lingering } from "./zones";
 
 const MIN = 60_000;
 const MAX_EVENTS = 60;
+/** Seed for a demo school's simulated morning before the demo opens. */
+const DEMO_DAY_SEED = 1048;
 
 export type SimMode = "simulated" | "hardware";
 
@@ -77,7 +79,9 @@ export function createSim(state: DemoState, mode: SimMode, realNow: number, rnd:
   let runtime: Record<FacilityId, FacilityRuntime> | null = null;
   if (mode === "simulated") {
     runtime = {} as Record<FacilityId, FacilityRuntime>;
-    const rng = mulberry32(Math.floor(state.dayStart / 1000));
+    // The same fictional morning every day, so the demo behaves the same on any date
+    // (a seed taken from the date made some days show no unmatched-traffic alert).
+    const rng = mulberry32(DEMO_DAY_SEED);
     for (const meta of FACILITIES) {
       const built = buildFacilityDay(meta, state.settings.facilityCapacity[meta.id], state.dayStart, start, rng);
       // Counters are zeroed at the start of each day.
@@ -348,7 +352,7 @@ export function checkRequest(state: DemoState, alertId: string): { text: string;
   const watch = HALLWAY_ZONES.find((z) => z.id === a.zoneId);
   if (watch) {
     return {
-      text: `Can someone near ${watch.name.toLowerCase()} (${FLOOR_LABEL[watch.floor].toLowerCase()}) take a quick walk by? A simulated hallway camera shows people have stayed ${watch.area} for a while during class (anonymous count, nobody identified). Please ask anyone there for their pass code.`,
+      text: `Can someone on the ${FLOOR_LABEL[watch.floor].toLowerCase()} take a quick walk by this spot: ${watch.name} (${watch.id})? A simulated hallway camera shows people have stayed ${watch.area} for a while during class (anonymous count, nobody identified). Please ask anyone there for their pass code.`,
       floor: watch.floor,
     };
   }

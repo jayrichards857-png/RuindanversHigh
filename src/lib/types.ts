@@ -34,7 +34,8 @@ export type FloorId = 1 | 2 | 3;
 export interface WatchZone {
   id: string;
   floor: FloorId;
-  kind: "hallway" | "stairwell";
+  /** Main hallway, the space under or beside a stairwell, or a quiet back hallway (dead end, side exit). */
+  kind: "hallway" | "stairwell" | "back-hallway";
   /** Short name, e.g. "Under the east stairwell". */
   name: string;
   /** Used in sentences: "2 people have stayed {area}", e.g. "under the east stairwell". */

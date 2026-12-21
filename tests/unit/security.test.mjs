@@ -297,3 +297,48 @@ describe("schools stay separate", () => {
   });
 });
 
+describe("sessions and permissions", () => {
+  test("someone removed while their request is still arriving cannot finish it", async () => {
+    const token = await A.invite({ email: "second@aaa-1.test", role: "admin", name: "Second Admin" });
+    const second = (await call(r.accept, { body: { token, name: "Second Admin", password: PASSWORD }, headers: { "x-forwarded-for": newAddress() } })).cookie;
+    let release;
+    const stream = new ReadableStream({ start: (c) => { release = () => { c.enqueue(new TextEncoder().encode(JSON.stringify({ type: "chat-send", text: "sent after removal" }))); c.close(); }; } });
+    const slow = call(r.command, { cookie: second, stream });
+    await new Promise((ok) => setTimeout(ok, 20));
+    const id = one("SELECT m.id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = 'second@aaa-1.test'").id;
+    assert.equal((await call(r.removeMember, { cookie: A.admin, body: { id } })).status, 200);
+    release();
+    assert.equal((await slow).status, 401);
+    assert.equal(one("SELECT count(*) AS n FROM chat_messages WHERE data_json LIKE '%sent after removal%'").n, 0);
+  });
+
+  test("students and teachers cannot do administrator work", async () => {
+    for (const who of ["teacher", "student"]) {
+      const cookie = A[who];
+      const s = await settingsOf(cookie);
+      const tries = [
+        call(r.command, { cookie, body: { type: "update-settings", patch: { permissions: { ...s.permissions, teacherEndPasses: true } } } }),
+        call(r.command, { cookie, body: { type: "update-policy", destinationId: "nurse", patch: { timeLimitMin: 60 } } }),
+        call(r.invite, { cookie, body: { email: "x@aaa-1.test", role: "admin", name: "X Y" } }),
+        call(r.members, { method: "GET", cookie }),
+        call(r.devices, { method: "GET", cookie }),
+        call(r.removeMember, { cookie, body: { id: "m_x" } }),
+      ];
+      for (const x of await Promise.all(tries)) assert.equal(x.status, 403, who);
+    }
+  });
+
+  test("in production the session cookie is always HTTPS-only", async () => {
+    const env = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const res = await call(r.login, { url: "http://pass.school.test/api/auth/login", body: { code: B.code, email: B.email("admin"), password: PASSWORD }, headers: { "x-forwarded-for": newAddress() } });
+      assert.equal(res.status, 200);
+      for (const c of res.setCookie) assert.match(c, /; Secure/, c.split("=")[0]);
+      for (const c of res.setCookie) assert.match(c, /; HttpOnly/);
+    } finally {
+      process.env.NODE_ENV = env;
+    }
+  });
+});
+

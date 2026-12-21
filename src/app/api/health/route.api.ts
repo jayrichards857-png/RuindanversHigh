@@ -3,9 +3,8 @@ import { handle, json } from "@/server/http";
 
 export const runtime = "nodejs";
 
-/** Liveness check: the server is up and the database opens. */
+/** Is the server up, and does the database answer? Anyone can call this, so it says nothing else. */
 export const GET = handle(() => {
-  const db = getDb();
-  const row = db.prepare("SELECT sqlite_version() AS v, (SELECT COUNT(*) FROM schools) AS schools").get() as { v: string; schools: number };
-  return json({ ok: true, database: "sqlite", sqlite: row.v, schools: row.schools });
+  getDb().prepare("SELECT 1 FROM schools LIMIT 1").get();
+  return json({ ok: true });
 });

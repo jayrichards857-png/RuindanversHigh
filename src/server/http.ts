@@ -49,22 +49,31 @@ export function readCookie(req: Request, name: string): string | null {
   return null;
 }
 
-function isHttps(req: Request) {
-  return req.headers.get("x-forwarded-proto") === "https" || new URL(req.url).protocol === "https:";
+/**
+ * "Secure" tells the browser to send a cookie over HTTPS only. Always on in
+ * production, whether or not the hosting proxy reports HTTPS correctly. The
+ * one exception is testing a production build on this computer (localhost).
+ */
+function secure(req: Request): string {
+  if (req.headers.get("x-forwarded-proto") === "https" || new URL(req.url).protocol === "https:") return "; Secure";
+  if (process.env.NODE_ENV !== "production") return "";
+  if (process.env.REALPASS_PUBLIC_URL?.startsWith("https:")) return "; Secure";
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "";
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) ? "" : "; Secure";
 }
 
 export function sessionCookie(req: Request, token: string, expiresAt: number) {
   const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps(req) ? "; Secure" : ""}`;
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure(req)}`;
 }
 
 /** Marks this browser as one the account has used (see limits.ts). It does not sign anyone in. */
 export function browserCookie(req: Request, token: string) {
-  return `${BROWSER_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${BROWSER_DAYS * 86_400}${isHttps(req) ? "; Secure" : ""}`;
+  return `${BROWSER_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${BROWSER_DAYS * 86_400}${secure(req)}`;
 }
 
 export function clearCookie(req: Request) {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isHttps(req) ? "; Secure" : ""}`;
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure(req)}`;
 }
 
 export function currentSession(req: Request): Session | null {

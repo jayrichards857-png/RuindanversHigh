@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { API_CSP, HEADERS } from "./src/server/security-headers";
 
 /**
  * Two builds:
@@ -18,6 +19,17 @@ const nextConfig: NextConfig = {
   // API route files are named route.api.ts so the static export (no server) leaves them out.
   pageExtensions: isStaticExport ? ["tsx", "ts", "jsx", "js"] : ["api.ts", "tsx", "ts", "jsx", "js"],
   images: { unoptimized: true },
+  // Don't announce which framework this is.
+  poweredByHeader: false,
+  // The static export is only files; whoever hosts them sets the headers.
+  ...(isStaticExport
+    ? {}
+    : {
+        headers: async () => [
+          { source: "/:path*", headers: Object.entries(HEADERS).map(([key, value]) => ({ key, value })) },
+          { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: API_CSP }] },
+        ],
+      }),
   devIndicators: false,
   turbopack: {
     rules: {

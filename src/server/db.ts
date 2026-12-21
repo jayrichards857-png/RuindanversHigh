@@ -31,9 +31,27 @@ export function openDb(path = databasePath()): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
-  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL;");
+  if (path !== ":memory:") useWal(db);
   migrate(db);
   return db;
+}
+
+/**
+ * Write-ahead logging lets readers and a writer work at the same time. SQLite
+ * does not apply busy_timeout to this switch, so when several servers open a
+ * new database together the later ones have to try again themselves.
+ */
+function useWal(db: DatabaseSync) {
+  const giveUpAt = Date.now() + 5000;
+  for (;;) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL;");
+      return;
+    } catch (e) {
+      if (!isBusy(e) || Date.now() > giveUpAt) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); // pause 20 ms
+    }
+  }
 }
 
 /** The process-wide connection (kept across hot reloads in development). */

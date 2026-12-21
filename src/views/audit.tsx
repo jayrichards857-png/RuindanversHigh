@@ -1,14 +1,15 @@
 "use client";
 
-import { Copy, Download, FileClock, Lock, Search } from "lucide-react";
+import { Copy, Download, FileClock, KeyRound, Lock, Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Select, TextInput, useToast } from "@/components/overlay";
+import { AccessLog } from "@/components/access-log";
+import { Select, Tabs, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { copyText, downloadCsv, toCsv } from "@/lib/csv";
 import { formatClock, formatShortDay, isSameDay } from "@/lib/format";
 import { DESTINATIONS, getDestination } from "@/lib/school";
 import type { AuditAction } from "@/lib/types";
-import { useDemo, useNow } from "@/state/demo";
+import { useDemo, useNow, useSession } from "@/state/demo";
 
 export const AUDIT_LABEL: Record<AuditAction, string> = {
   "pass.approved": "Pass approved",
@@ -50,6 +51,10 @@ function dateInput(ms: number) {
 }
 
 export function AuditLogView() {
+  const session = useSession();
+  // Demo schools have three fixed accounts and no sign-ins to record.
+  const real = session.mode === "server" && !session.demo;
+  const [tab, setTab] = useState<"changes" | "access">("changes");
   const { state } = useDemo();
   const now = useNow();
   const toast = useToast();
@@ -91,6 +96,7 @@ export function AuditLogView() {
         title="Change history"
         description="Every approval, denial, override, manual pass end, policy change, closure, occupancy correction, coverage change and configuration change."
         actions={
+          tab === "changes" && (
           <>
             <Button variant="secondary" icon={Copy} onClick={async () => toast((await copyText(csv())) ? `Copied ${rows.length} entries as CSV` : "Clipboard unavailable", "info")}>
               Copy CSV
@@ -99,12 +105,25 @@ export function AuditLogView() {
               Download CSV
             </Button>
           </>
+          )
         }
       />
+      {real && (
+        <Tabs
+          label="History"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: "changes", label: "Passes and settings", icon: FileClock },
+            { value: "access", label: "People and sign-ins", icon: KeyRound },
+          ]}
+        />
+      )}
       <div className="mb-4 flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-[13px] text-ink-2">
         <Lock className="size-4 shrink-0 text-ink-3" aria-hidden />
         Entries are append-only: they cannot be edited or deleted from any role. Retention: {state.settings.privacy.auditRetentionYears} years.
       </div>
+      {tab === "access" ? <AccessLog /> : (
       <Card bodyClassName="pt-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <label className="relative lg:col-span-1">
@@ -200,6 +219,7 @@ export function AuditLogView() {
           </div>
         )}
       </Card>
+      )}
     </>
   );
 }

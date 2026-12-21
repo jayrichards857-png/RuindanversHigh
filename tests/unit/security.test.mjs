@@ -188,6 +188,69 @@ describe("change history", () => {
   });
 });
 
+describe("people, device and sign-in records", () => {
+  const log = async (s, who = "admin") => call(r.access, { method: "GET", cookie: s[who] });
+
+  test("inviting, joining, removing, device keys and sign-ins are recorded with who did them", async () => {
+    const C = await newSchool(app, "CCC-1");
+    await C.invite({ email: "gone@ccc-1.test", role: "student", name: "Gone Soon", grade: 9, teacherId: C.teacherId });
+    const inv = one("SELECT id FROM invitations WHERE school_id = ? AND email = 'gone@ccc-1.test'", C.schoolId).id;
+    await call(r.revokeInvite, { cookie: C.admin, body: { id: inv } });
+    const dev = (await call(r.devices, { cookie: C.admin, body: { name: "Door counter", facilityIds: ["b1-boys"] } })).data;
+    await call(r.revokeDevice, { cookie: C.admin, body: { id: dev.id } });
+    await login(C, "teacher", "wrong-password", { "x-forwarded-for": "192.0.2.44" });
+    await login(C, "teacher", PASSWORD, { "x-forwarded-for": "192.0.2.44" });
+    const student = one("SELECT id FROM memberships WHERE school_id = ? AND role = 'student'", C.schoolId).id;
+    await call(r.removeMember, { cookie: C.admin, body: { id: student } });
+    const res = await log(C);
+    assert.equal(res.status, 200);
+    const seen = res.data.events.map((e) => e.type);
+    for (const t of ["invitation.created", "invitation.revoked", "member.joined", "device.created", "device.revoked", "sign-in.failed", "sign-in.succeeded", "member.removed"]) assert.ok(seen.includes(t), `${t} missing from ${[...new Set(seen)]}`);
+    const removed = res.data.events.find((e) => e.type === "member.removed");
+    assert.equal(removed.actor, "Admin CCC-1");
+    assert.equal(removed.target, "Student CCC-1");
+    const failed = res.data.events.find((e) => e.type === "sign-in.failed");
+    assert.equal(failed.target, "Teacher CCC-1");
+    assert.equal(failed.network, "192.0.2.x", "only the network is kept, not the full address");
+    assert.ok(!JSON.stringify(res.data).includes(dev.token) && !JSON.stringify(res.data).includes("wrong-password"));
+  });
+
+  test("reaching the limit, an invitation used for guessing, and signing out are recorded; old entries can be paged", async () => {
+    const D = await newSchool(app, "DDD-1");
+    for (let i = 0; i < 12; i++) await login(D, "teacher", `wrong-${i}`, { "x-forwarded-for": newAddress() });
+    const token = await A.invite({ email: D.email("student"), role: "admin", name: "Someone Else" });
+    await call(r.accept, { body: { token, name: "Someone Else", password: "wrong-guess-1" }, headers: { "x-forwarded-for": newAddress() } });
+    await call(r.logout, { cookie: D.student });
+    const { events } = (await log(D)).data;
+    const count = (type, target) => events.filter((e) => e.type === type && e.target === target).length;
+    assert.deepEqual([count("sign-in.failed", "Teacher DDD-1"), count("sign-in.blocked", "Teacher DDD-1")], [8, 1]);
+    assert.match(events.find((e) => e.type === "sign-in.failed" && e.target === "Student DDD-1").detail, /invitation/);
+    assert.equal(count("sign-out", "Student DDD-1"), 1);
+    assert.ok(!JSON.stringify((await log(A)).data).includes("DDD-1 "), "the inviting school learns nothing about the other school's account");
+    const older = (await call(r.access, { method: "GET", cookie: D.admin, url: `http://localhost:3000/api/access-log?before=${events.at(-2).id}` })).data;
+    assert.deepEqual([older.events.map((e) => e.id), older.more], [[events.at(-1).id], false]);
+    assert.equal((await call(r.access, { method: "GET", cookie: D.admin, url: "http://localhost:3000/api/access-log?before=1%20OR%201=1" })).status, 400);
+  });
+
+  test("only that school's administrators can read them", async () => {
+    assert.equal((await log(A, "teacher")).status, 403);
+    assert.equal((await log(A, "student")).status, 403);
+    assert.equal((await call(r.access, { method: "GET" })).status, 401);
+    const text = JSON.stringify((await log(A)).data);
+    assert.ok(text.includes("AAA-1") && !text.includes("BBB-1") && !text.includes("CCC-1"));
+  });
+
+  test("text typed in the email box is not kept when it matches no account", async () => {
+    await login(A, "my-secret-password-by-mistake@x.test", "whatever", { "x-forwarded-for": newAddress() });
+    assert.ok(!JSON.stringify(all("SELECT * FROM access_events")).includes("my-secret-password"));
+  });
+
+  test("the database refuses to edit or delete them early", () => {
+    assert.throws(() => getDb().exec("UPDATE access_events SET actor = 'x'"), /history/i);
+    assert.throws(() => getDb().exec("DELETE FROM access_events"), /history/i);
+  });
+});
+
 describe("schools stay separate", () => {
   test("an administrator of one school cannot touch another school's records", async () => {
     await call(r.command, { cookie: B.student, body: { type: "request-pass", destinationId: "nurse", reason: "Not feeling well", urgent: true } });

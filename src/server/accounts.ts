@@ -4,7 +4,9 @@
  */
 import { bool, isObj, num, oneOf, str, ValidationError } from "@/lib/commands";
 import { ingestCount } from "@/lib/engine";
+import { getFacility } from "@/lib/school";
 import type { FacilityId, Role, Student, Teacher } from "@/lib/types";
+import { recordAccess, recordFailedSignIn } from "./access-log";
 import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256, verifyPassword, type Session } from "./auth";
 import { tx, type Db } from "./db";
 import { limitGuesses, takeByAddress, type Guess } from "./limits";
@@ -13,6 +15,8 @@ import { HttpError, createInvitation, updateSchoolAsSystem, type InvitationInput
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const FACILITIES: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"];
+
+const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", admin: "Administrator" };
 
 function requireAdmin(session: Session) {
   if (session.role !== "admin") throw new HttpError(403, "Only administrators can manage people and devices.");
@@ -65,7 +69,7 @@ export function inviteMember(db: Db, session: Session, body: unknown) {
       .prepare("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = ? AND lower(u.email) = ? AND m.status = 'active'")
       .get(session.schoolId, input.email);
     if (existing) throw new HttpError(409, "That person is already a member of this school.");
-    const token = createInvitation(db, session.schoolId, input, session.userId);
+    const token = createInvitation(db, session.schoolId, input, { userId: session.userId, name: session.userName });
     return { token, email: input.email, role: input.role };
   });
 }
@@ -79,8 +83,10 @@ export function listInvitations(db: Db, session: Session) {
 
 export function revokeInvitation(db: Db, session: Session, id: string) {
   asAdmin(db, session, () => {
-    const r = db.prepare("UPDATE invitations SET revoked_at = ? WHERE id = ? AND school_id = ? AND accepted_at IS NULL AND revoked_at IS NULL").run(Date.now(), id, session.schoolId);
-    if (!r.changes) throw new HttpError(404, "Invitation not found.");
+    const inv = db.prepare("SELECT email, role FROM invitations WHERE id = ? AND school_id = ? AND accepted_at IS NULL AND revoked_at IS NULL").get(id, session.schoolId) as { email: string; role: Role } | undefined;
+    if (!inv) throw new HttpError(404, "Invitation not found.");
+    db.prepare("UPDATE invitations SET revoked_at = ? WHERE id = ?").run(Date.now(), id);
+    recordAccess(db, session.schoolId, "invitation.revoked", { actor: session.userName, target: inv.email, detail: ROLE_NAME[inv.role] });
   });
 }
 
@@ -140,7 +146,8 @@ export function acceptInvitation(db: Db, body: unknown, from: Omit<Guess, "email
   const known = findAccount(db, email);
   const problem = passwordProblem(password);
   if (problem) throw new ValidationError(problem);
-  if (known?.password_hash && !limitGuesses(db, { ...from, email }, () => verifyPassword(password, known.password_hash))) {
+  const wrong = (last: boolean) => recordFailedSignIn(db, known!.id, last, { address: from.address, detail: "Wrong password, while using an invitation" });
+  if (known?.password_hash && !limitGuesses(db, { ...from, email }, () => verifyPassword(password, known.password_hash), wrong)) {
     throw new HttpError(401, "This email already has a RealPass account. Enter that account's password to join this school.");
   }
   const passwordHash = known?.password_hash ? null : hashPassword(password);
@@ -186,6 +193,7 @@ export function acceptInvitation(db: Db, body: unknown, from: Omit<Guess, "email
       db.prepare("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)").run(membershipId, school.id, userId, inv.role, studentId, teacherId, now);
     }
     db.prepare("UPDATE invitations SET accepted_at = ? WHERE id = ?").run(now, inv.id);
+    recordAccess(db, school.id, "member.joined", { actor: name, target: name, detail: `${ROLE_NAME[inv.role]}, ${inv.email}`, address: from.address });
     return { membershipId, userId };
   });
 }
@@ -203,9 +211,11 @@ export function removeMember(db: Db, session: Session, membershipId: string) {
   asAdmin(db, session, () => {
     requireRealSchool(db, session);
     if (membershipId === session.membershipId) throw new HttpError(400, "You can't remove yourself. Ask another administrator.");
-    const r = db.prepare("UPDATE memberships SET status = 'removed' WHERE id = ? AND school_id = ? AND status = 'active'").run(membershipId, session.schoolId);
-    if (!r.changes) throw new HttpError(404, "Member not found.");
+    const m = db.prepare("SELECT m.role, u.name, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.school_id = ? AND m.status = 'active'").get(membershipId, session.schoolId) as { role: Role; name: string; email: string } | undefined;
+    if (!m) throw new HttpError(404, "Member not found.");
+    db.prepare("UPDATE memberships SET status = 'removed' WHERE id = ?").run(membershipId);
     db.prepare("DELETE FROM sessions WHERE membership_id = ?").run(membershipId);
+    recordAccess(db, session.schoolId, "member.removed", { actor: session.userName, target: m.name, detail: `${ROLE_NAME[m.role]}, ${m.email}` });
   });
 }
 
@@ -225,6 +235,7 @@ function addDevice(db: Db, session: Session, body: unknown) {
   const token = `rpd_${newToken()}`;
   const id = newId("dev");
   db.prepare("INSERT INTO devices (id, school_id, name, token_hash, facility_ids_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, session.schoolId, name, sha256(token), JSON.stringify(facilityIds), session.userId, Date.now());
+  recordAccess(db, session.schoolId, "device.created", { actor: session.userName, target: name, detail: `Doorway counter for ${facilityIds.map((f) => getFacility(f).name).join(", ")}` });
   return { id, token, name, facilityIds };
 }
 
@@ -242,8 +253,10 @@ export function listDevices(db: Db, session: Session) {
 
 export function revokeDevice(db: Db, session: Session, id: string) {
   asAdmin(db, session, () => {
-    const r = db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND school_id = ? AND revoked_at IS NULL").run(Date.now(), id, session.schoolId);
-    if (!r.changes) throw new HttpError(404, "Device not found.");
+    const d = db.prepare("SELECT name FROM devices WHERE id = ? AND school_id = ? AND revoked_at IS NULL").get(id, session.schoolId) as { name: string } | undefined;
+    if (!d) throw new HttpError(404, "Device not found.");
+    db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ?").run(Date.now(), id);
+    recordAccess(db, session.schoolId, "device.revoked", { actor: session.userName, target: d.name });
   });
 }
 

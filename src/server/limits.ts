@@ -48,19 +48,19 @@ export class LimitError extends HttpError {
 // Keys are hashed so the table never holds an email or a full address.
 const keyOf = (limit: Limit, who: string) => `${limit}:${sha256(who).slice(0, 32)}`;
 
-/** Counts one try. Returns 0 when it is allowed, or how long to wait. A blocked try does not extend the wait. */
-function take(db: Db, limit: Limit, who: string, now = Date.now()): number {
+/** Counts one try. `wait` is 0 when it is allowed, or how long until the next one is. A blocked try does not extend the wait. */
+function take(db: Db, limit: Limit, who: string, now = Date.now()): { wait: number; left: number } {
   const { max, windowMs } = LIMITS[limit];
   const key = keyOf(limit, who);
   const row = db.prepare("SELECT count, window_start FROM rate_limits WHERE key = ?").get(key) as { count: number; window_start: number } | undefined;
   if (!row || now - row.window_start >= windowMs) {
     db.prepare("DELETE FROM rate_limits WHERE expires_at <= ?").run(now);
     db.prepare("INSERT INTO rate_limits (key, count, window_start, expires_at) VALUES (?, 1, ?, ?) ON CONFLICT (key) DO UPDATE SET count = 1, window_start = excluded.window_start, expires_at = excluded.expires_at").run(key, now, now + windowMs);
-    return 0;
+    return { wait: 0, left: max - 1 };
   }
-  if (row.count >= max) return row.window_start + windowMs - now;
+  if (row.count >= max) return { wait: row.window_start + windowMs - now, left: 0 };
   db.prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?").run(key);
-  return 0;
+  return { wait: 0, left: max - row.count - 1 };
 }
 
 const giveBack = (db: Db, limit: Limit, who: string) => db.prepare("UPDATE rate_limits SET count = count - 1 WHERE key = ? AND count > 0").run(keyOf(limit, who));
@@ -68,7 +68,7 @@ const forget = (db: Db, limit: Limit, who: string) => db.prepare("DELETE FROM ra
 
 /** Counts one use of something that is limited by address only. */
 export function takeByAddress(db: Db, limit: "invitation" | "demo", address: string, what: string) {
-  const wait = tx(db, () => take(db, limit, address));
+  const { wait } = tx(db, () => take(db, limit, address));
   if (wait) throw new LimitError(what, wait);
 }
 
@@ -85,20 +85,24 @@ export interface Guess {
  * Runs `check` (which verifies a password) if this account and address still
  * have tries left. The try is counted BEFORE the password is checked, so
  * requests that arrive together, even on different servers, cannot slip past.
- * A correct password clears the count.
+ * A correct password clears the count. `onWrong` hears about a wrong one, and
+ * whether it was the last try allowed for now.
  */
-export function limitGuesses(db: Db, g: Guess, check: () => boolean): boolean {
+export function limitGuesses(db: Db, g: Guess, check: () => boolean, onWrong?: (last: boolean) => void): boolean {
   const known = isKnownBrowser(db, g.browser, g.email);
   const [limit, who]: [Limit, string] = known ? ["browser", `${sha256(g.browser!)}|${g.email}`] : ["account", g.email];
-  const wait = tx(db, () => {
+  const { wait, left } = tx(db, () => {
     const byAddress = take(db, "address", g.address);
-    if (byAddress) return byAddress;
+    if (byAddress.wait) return byAddress;
     const byAccount = take(db, limit, who);
-    if (byAccount) giveBack(db, "address", g.address); // not checked, so it doesn't use up the school's shared allowance
+    if (byAccount.wait) giveBack(db, "address", g.address); // not checked, so it doesn't use up the school's shared allowance
     return byAccount;
   });
   if (wait) throw new LimitError("Too many sign-in attempts.", wait);
-  if (!check()) return false;
+  if (!check()) {
+    onWrong?.(left === 0);
+    return false;
+  }
   tx(db, () => {
     forget(db, limit, who);
     giveBack(db, "address", g.address);

@@ -13,6 +13,7 @@ import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
 import { syncDirectory } from "@/lib/school";
 import type { Role } from "@/lib/types";
+import { SERVER_COMMAND, recordAccess } from "./access-log";
 import { hashPassword, newId, newToken, refreshSession, sha256, type Session } from "./auth";
 import { tx, type Db } from "./db";
 import { clearSchoolRecords, currentRev, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, purgeExpired, saveUserState, saveWorld, withUserState } from "./repo";
@@ -154,6 +155,7 @@ export function createRealSchool(db: Db, input: NewSchool, realNow = Date.now())
       },
     });
     saveWorld(db, schoolId, null, { state, sim: createSim(state, "hardware", realNow) }, 0);
+    recordAccess(db, schoolId, "school.created", { actor: SERVER_COMMAND, target: input.name.trim(), detail: `School code ${code}` });
     token = createInvitation(db, schoolId, { email: input.adminEmail, role: "admin", details: { name: input.adminName ?? "" } }, null, realNow);
   });
   return { schoolId, inviteToken: token };
@@ -165,9 +167,10 @@ export interface InvitationInput {
   details: { name?: string; grade?: number; teacherId?: string; subject?: string; room?: string; floor?: number; title?: string };
 }
 
-export function createInvitation(db: Db, schoolId: string, input: InvitationInput, createdBy: string | null, realNow = Date.now()): string {
+/** Makes a one-time link. An earlier unused invitation for the same person stops working. `createdBy` is null for the server command line. */
+export function createInvitation(db: Db, schoolId: string, input: InvitationInput, createdBy: { userId: string; name: string } | null, realNow = Date.now()): string {
   const token = newToken();
-  db.prepare("UPDATE invitations SET revoked_at = ? WHERE school_id = ? AND lower(email) = lower(?) AND accepted_at IS NULL AND revoked_at IS NULL").run(realNow, schoolId, input.email);
+  const replaced = db.prepare("UPDATE invitations SET revoked_at = ? WHERE school_id = ? AND lower(email) = lower(?) AND accepted_at IS NULL AND revoked_at IS NULL").run(realNow, schoolId, input.email);
   db.prepare("INSERT INTO invitations (id, school_id, email, role, details_json, token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
     newId("inv"),
     schoolId,
@@ -175,10 +178,12 @@ export function createInvitation(db: Db, schoolId: string, input: InvitationInpu
     input.role,
     JSON.stringify(input.details),
     sha256(token),
-    createdBy,
+    createdBy?.userId ?? null,
     realNow,
     realNow + 7 * 24 * HOUR,
   );
+  const role = input.role === "admin" ? "Administrator" : input.role === "teacher" ? "Teacher" : "Student";
+  recordAccess(db, schoolId, "invitation.created", { actor: createdBy?.name ?? SERVER_COMMAND, target: input.email.trim().toLowerCase(), detail: replaced.changes ? `${role}. Replaces an earlier invitation.` : role });
   return token;
 }
 

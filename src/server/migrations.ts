@@ -290,4 +290,39 @@ BEGIN
 END;
 `,
   },
+  {
+    // Invitations, members, device keys and sign-ins (src/server/access-log.ts).
+    // Same rules as the change history: add only, no early deletion.
+    id: "004_access_history",
+    sql: `
+CREATE TABLE access_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  school_id TEXT NOT NULL REFERENCES schools(id),
+  at INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  target TEXT NOT NULL,
+  detail TEXT,
+  network TEXT
+);
+CREATE INDEX access_school ON access_events (school_id, id);
+
+CREATE TRIGGER access_events_no_edit BEFORE UPDATE ON access_events
+BEGIN
+  SELECT RAISE(ABORT, 'The access history cannot be edited');
+END;
+
+CREATE TRIGGER access_events_no_replace BEFORE INSERT ON access_events
+WHEN EXISTS (SELECT 1 FROM access_events WHERE id = NEW.id)
+BEGIN
+  SELECT RAISE(ABORT, 'An access history entry with this id already exists');
+END;
+
+CREATE TRIGGER access_events_no_early_delete BEFORE DELETE ON access_events
+WHEN OLD.at > (CAST(strftime('%s', 'now') AS INTEGER) - 364 * 86400) * 1000
+BEGIN
+  SELECT RAISE(ABORT, 'The access history cannot be deleted before its retention period ends');
+END;
+`,
+  },
 ];

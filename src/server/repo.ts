@@ -290,6 +290,7 @@ export function purgeExpired(db: Db, schoolId: string, settings: Settings, schoo
   db.prepare("DELETE FROM occupancy_events WHERE school_id = ? AND at < ?").run(schoolId, schoolNow - p.anonymousEventRetentionHours * 60 * 60_000);
   db.prepare("DELETE FROM passes WHERE school_id = ? AND requested_at < ?").run(schoolId, schoolNow - p.passRecordRetentionDays * DAY);
   db.prepare("DELETE FROM audit_events WHERE school_id = ? AND at < ?").run(schoolId, schoolNow - p.auditRetentionYears * 365 * DAY);
+  db.prepare("DELETE FROM access_events WHERE school_id = ? AND at < ?").run(schoolId, Date.now() - p.auditRetentionYears * 365 * DAY);
   db.prepare("DELETE FROM activity_events WHERE school_id = ? AND at < ?").run(schoolId, schoolNow - p.passRecordRetentionDays * DAY);
 }
 

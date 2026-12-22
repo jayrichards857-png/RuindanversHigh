@@ -35,7 +35,7 @@ const SECTIONS: { id: string; eyebrow: string; title: string; body: string; poin
     title: "How full each bathroom is, and how sure we are",
     body: "Anonymous entry and exit counts become an estimate of how many people are inside. Each estimate shows its sensor accuracy, so nobody acts on a number that isn't trustworthy.",
     points: ["Busy and congested levels you set per school", "People-inside limit for every bathroom", "Correct a count after a staff walkthrough", "Pause a feed during maintenance"],
-    shot: { file: "bathrooms.jpg", alt: "Bathrooms table with availability, active passes, estimated people inside, sensor accuracy and status for seven bathrooms." },
+    shot: { file: "bathrooms.jpg", alt: "Bathrooms table with availability, active passes, estimated people inside, sensor accuracy and status for seven bathrooms, separated into boys', girls' and all-gender." },
   },
   {
     id: "dashboards",

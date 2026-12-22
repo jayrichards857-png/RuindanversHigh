@@ -13,7 +13,7 @@ const STEPS: { title: string; body: string; detail: string[]; shot: { file: stri
     title: "The student requests a pass",
     body: "On a phone, Chromebook or the classroom device, the student picks a destination and a reason. Busy bathrooms are marked before they choose.",
     detail: ["Bathrooms show how busy they are", "Urgent requests are always available", "Students see their limits and time up front"],
-    shot: { file: "student-request.jpg", alt: "Student request screen with bathroom choices and their busy levels." },
+    shot: { file: "student-bathrooms.jpg", alt: "Student request screen with boys', girls' and all-gender bathrooms and how busy each one is." },
   },
   {
     title: "RealPass checks the rules and the room",

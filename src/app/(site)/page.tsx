@@ -117,7 +117,7 @@ export default function HomePage() {
             </div>
             <Screenshot
               file="student-request.jpg"
-              alt="Student request screen showing a bathroom pick with the message: Approved automatically when you send it, about 1 of 5 inside and within school rules."
+              alt="Student request screen showing a bathroom pick with the message: Approved automatically when you send it, about 1 of 4 inside and within school rules."
               caption="The student sees the decision before sending the request (simulated data)."
             />
           </Container>

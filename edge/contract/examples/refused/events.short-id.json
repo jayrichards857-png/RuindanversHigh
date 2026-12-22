@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "sent_at": "2027-01-12T15:04:06Z",
+  "events": [
+    {
+      "event_id": "1",
+      "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+      "event_type": "doorway.crossing",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "direction": "entry"
+      }
+    }
+  ]
+}

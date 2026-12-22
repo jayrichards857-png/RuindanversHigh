@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Inventory",
+  "description": "POST /api/edge/inventory. Every camera of this gateway and what is drawn on it. Being listed switches nothing on. Addresses and passwords are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "sent_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "ability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runtimes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9 _.-]{1,60}$"
+          }
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "not": {
+                  "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+                }
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "not": {
+                  "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+                }
+              },
+              "ready": {
+                "type": "boolean"
+              },
+              "problem": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "not": {
+                  "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+                }
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "ready"
+            ]
+          }
+        }
+      },
+      "required": []
+    },
+    "cameras": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,60}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "not": {
+              "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+            }
+          },
+          "source": {
+            "enum": [
+              "onvif",
+              "rtsp",
+              "dvr",
+              "encoder",
+              "synthetic"
+            ]
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "manufacturer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "not": {
+                  "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+                }
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "not": {
+                  "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+                }
+              },
+              "firmware": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9 _.:/+-]{1,60}$"
+              },
+              "protocols": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9 _.-]{1,60}$"
+                }
+              },
+              "analytics": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9 _.-]{1,60}$"
+                }
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20000
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20000
+              },
+              "fps": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 240
+              },
+              "codec": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20,
+                "not": {
+                  "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+                }
+              }
+            },
+            "required": []
+          },
+          "zones": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,60}$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "not": {
+                    "pattern": "://|@|\\\\|\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"
+                  }
+                },
+                "shape": {
+                  "enum": [
+                    "area",
+                    "line"
+                  ]
+                },
+                "run_on": {
+                  "enum": [
+                    "gateway",
+                    "camera"
+                  ]
+                },
+                "points": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "description": "Fractions of the picture. A line has two points; \"in\" is upward for a line drawn from left to right. Empty when the camera counts by itself."
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "shape",
+                "points"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "run_on": {
+                        "const": "camera"
+                      }
+                    },
+                    "required": [
+                      "run_on"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "points": {
+                        "maxItems": 0
+                      }
+                    }
+                  },
+                  "else": {
+                    "if": {
+                      "properties": {
+                        "shape": {
+                          "const": "line"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "points": {
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      }
+                    },
+                    "else": {
+                      "properties": {
+                        "points": {
+                          "minItems": 3
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "source"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "sent_at",
+    "ability",
+    "cameras"
+  ]
+}

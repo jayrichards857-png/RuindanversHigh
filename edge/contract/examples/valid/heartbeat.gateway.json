@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "sent_at": "2027-01-12T15:04:06Z",
+  "software": "realpass-edge 0.1.0",
+  "hardware": "x86_64, 8 cores",
+  "runtime": "openvino",
+  "uptime_s": 86400,
+  "config_version": 4,
+  "queue": {
+    "depth": 0,
+    "oldest_s": 0
+  },
+  "load": {
+    "cpu_pct": 31.5,
+    "mem_pct": 44,
+    "temp_c": 52,
+    "disk_free_mb": 81000
+  },
+  "throughput_fps": 18.2,
+  "cameras": [
+    {
+      "camera_id": "cam_91be02",
+      "status": "online",
+      "fps": 15,
+      "frame_age_s": 0.1,
+      "latency_ms": 90,
+      "reconnects": 0
+    }
+  ],
+  "modules": [
+    {
+      "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+      "module": "area-occupancy",
+      "status": "running",
+      "model": "rf-detr-nano",
+      "model_version": "1.0.0",
+      "inference_ms": 48.2
+    }
+  ]
+}

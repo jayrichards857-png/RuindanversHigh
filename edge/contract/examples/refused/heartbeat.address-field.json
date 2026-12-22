@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "sent_at": "2027-01-12T15:04:06Z",
+  "cameras": [
+    {
+      "camera_id": "cam_91be02",
+      "status": "online",
+      "ip": "192.0.2.10"
+    }
+  ]
+}

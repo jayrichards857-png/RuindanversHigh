@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "realpass-edge"
+version = "0.1.0"
+description = "RealPass gateway: turns a school's own cameras into anonymous numbers, on site. Keeps no pictures."
+requires-python = ">=3.10"
+dependencies = [
+  "av>=14",
+  "cryptography>=43",
+  "defusedxml>=0.7.1",
+  "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# Pick exactly one. Two builds of ONNX Runtime in one environment break each other.
+cpu = ["onnxruntime>=1.19"]
+cuda = ["onnxruntime-gpu>=1.19"]
+openvino = ["onnxruntime-openvino>=1.19"]
+test = ["pytest>=8", "jsonschema>=4.20", "onnx>=1.17", "ruff>=0.8"]
+
+[project.scripts]
+realpass-edge = "realpass_edge.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["realpass_edge*"]
+
+[tool.setuptools.package-data]
+realpass_edge = ["setup_page.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 180
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "UP", "S", "I"]
+ignore = ["E501"]
+# S101: asserts are what tests are made of.
+per-file-ignores = { "tests/*" = ["S", "E702", "E731", "B011"] }

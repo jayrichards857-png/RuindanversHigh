@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Heartbeat",
+  "description": "POST /api/edge/heartbeat, once a minute. Numbers about the device. No addresses.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "sent_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "software": {
+      "type": "string",
+      "pattern": "^(?!.*(://|@))[\\x20-\\x7e]{1,80}$"
+    },
+    "hardware": {
+      "type": "string",
+      "pattern": "^(?!.*(://|@))[\\x20-\\x7e]{1,120}$"
+    },
+    "runtime": {
+      "type": "string",
+      "pattern": "^(?!.*(://|@))[\\x20-\\x7e]{1,120}$"
+    },
+    "uptime_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000000.0
+    },
+    "config_version": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000000.0
+    },
+    "queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000.0
+        },
+        "oldest_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000.0
+        }
+      },
+      "required": []
+    },
+    "load": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mem_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "gpu_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "temp_c": {
+          "type": "number",
+          "minimum": -40,
+          "maximum": 150
+        },
+        "disk_free_mb": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000.0
+        }
+      },
+      "required": []
+    },
+    "throughput_fps": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100000.0
+    },
+    "cameras": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+          },
+          "status": {
+            "enum": [
+              "online",
+              "offline",
+              "degraded",
+              "obstructed",
+              "moved",
+              "dark",
+              "frozen"
+            ]
+          },
+          "fps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "frame_age_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000.0
+          },
+          "latency_ms": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000.0
+          },
+          "reconnects": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000.0
+          }
+        },
+        "required": [
+          "camera_id",
+          "status"
+        ]
+      }
+    },
+    "modules": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "zone_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+          },
+          "module": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "stopped",
+              "failed",
+              "no-model",
+              "too-slow"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^(?!.*(://|@))[\\x20-\\x7e]{1,80}$"
+          },
+          "model_version": {
+            "type": "string",
+            "pattern": "^(?!.*(://|@))[\\x20-\\x7e]{1,80}$"
+          },
+          "inference_ms": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000.0
+          }
+        },
+        "required": [
+          "zone_id",
+          "module",
+          "status"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "sent_at"
+  ]
+}

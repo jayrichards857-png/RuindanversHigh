@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "sent_at": "2027-01-12T15:04:06Z",
+  "events": [
+    {
+      "event_id": "6f1f8a0c2b7d4e5f9a00",
+      "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+      "event_type": "doorway.crossing",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "direction": "entry"
+      },
+      "processing": {
+        "location": "edge-gateway",
+        "model": "rf-detr-nano",
+        "model_version": "1.0.0"
+      }
+    },
+    {
+      "event_id": "6f1f8a0c2b7d4e5f9a01",
+      "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+      "event_type": "area.occupancy",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "occupancy": 7,
+        "reliability": "medium"
+      },
+      "processing": {
+        "location": "edge-gateway",
+        "model": "rf-detr-nano",
+        "model_version": "1.0.0"
+      }
+    },
+    {
+      "event_id": "6f1f8a0c2b7d4e5f9a02",
+      "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+      "event_type": "flow.totals",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "window_s": 60,
+        "in": 12,
+        "out": 3
+      },
+      "processing": {
+        "location": "edge-gateway",
+        "model": "rf-detr-nano",
+        "model_version": "1.0.0"
+      }
+    },
+    {
+      "event_id": "6f1f8a0c2b7d4e5f9a03",
+      "zone_id": "cam_91be02",
+      "event_type": "camera.status",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "status": "obstructed"
+      },
+      "processing": {
+        "location": "edge-gateway"
+      }
+    },
+    {
+      "event_id": "6f1f8a0c2b7d4e5f9a04",
+      "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+      "event_type": "safety.signal",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "kind": "fall-candidate",
+        "confidence": 0.71
+      },
+      "test": true,
+      "processing": {
+        "location": "edge-gateway",
+        "model": "rf-detr-nano",
+        "model_version": "1.0.0"
+      }
+    }
+  ]
+}

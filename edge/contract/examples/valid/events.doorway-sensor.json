@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "sent_at": "2027-01-12T15:04:06Z",
+  "events": [
+    {
+      "event_id": "door2-000184",
+      "zone_id": "bath-2",
+      "event_type": "doorway.crossing",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "direction": "exit"
+      },
+      "processing": {
+        "location": "sensor"
+      }
+    }
+  ]
+}

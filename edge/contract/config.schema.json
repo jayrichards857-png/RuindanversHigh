@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Setup for a gateway",
+  "description": "The answer of GET /api/edge/config: exactly what the gateway must do. A camera that isn't here must not be looked at.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "config_version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000
+    },
+    "mode": {
+      "enum": [
+        "live",
+        "test"
+      ]
+    },
+    "cameras": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,60}$"
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "camera-health",
+                "obstruction",
+                "area-occupancy",
+                "crowd-density",
+                "doorway-count",
+                "movement-flow",
+                "safety-events"
+              ]
+            }
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "zone_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+                },
+                "key": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,60}$"
+                },
+                "shape": {
+                  "enum": [
+                    "area",
+                    "line"
+                  ]
+                },
+                "run_on": {
+                  "enum": [
+                    "gateway",
+                    "camera"
+                  ]
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                },
+                "modules": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "camera-health",
+                      "obstruction",
+                      "area-occupancy",
+                      "crowd-density",
+                      "doorway-count",
+                      "movement-flow",
+                      "safety-events"
+                    ]
+                  }
+                },
+                "fps": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 30
+                },
+                "min_confidence": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "zone_id",
+                "key",
+                "shape",
+                "run_on",
+                "points",
+                "modules"
+              ]
+            }
+          }
+        },
+        "required": [
+          "camera_id",
+          "key",
+          "modules",
+          "zones"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "config_version",
+    "mode",
+    "cameras"
+  ]
+}

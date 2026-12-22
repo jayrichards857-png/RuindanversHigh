@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "config_version": 4,
+  "mode": "test",
+  "cameras": [
+    {
+      "camera_id": "cam_91be02",
+      "key": "cam-1f2e3d4c5b",
+      "modules": [
+        "camera-health",
+        "obstruction"
+      ],
+      "zones": [
+        {
+          "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+          "key": "z-1a2b",
+          "shape": "area",
+          "run_on": "gateway",
+          "points": [
+            [
+              0,
+              0.4
+            ],
+            [
+              1,
+              0.4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              1
+            ]
+          ],
+          "modules": [
+            "area-occupancy"
+          ],
+          "fps": 2,
+          "min_confidence": 0.5
+        }
+      ]
+    }
+  ]
+}

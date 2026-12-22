@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "sent_at": "2027-01-12T15:04:06Z",
+  "events": [
+    {
+      "event_id": "6f1f8a0c2b7d4e5f9a00",
+      "zone_id": "zn_4f1c2ab09d77e1b2c3d4",
+      "event_type": "area.occupancy",
+      "event_timestamp": "2027-01-12T15:04:05.120Z",
+      "event_data": {
+        "occupancy": -1,
+        "reliability": "high"
+      }
+    }
+  ]
+}

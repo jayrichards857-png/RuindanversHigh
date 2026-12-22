@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0",
+  "sent_at": "2027-01-12T15:04:06Z",
+  "ability": {
+    "runtimes": [
+      "openvino",
+      "cpu"
+    ],
+    "models": [
+      {
+        "name": "rf-detr-nano",
+        "version": "1.0.0",
+        "ready": true
+      }
+    ]
+  },
+  "cameras": [
+    {
+      "key": "cam-1f2e3d4c5b",
+      "name": "Second-floor hall, east",
+      "source": "onvif",
+      "details": {
+        "manufacturer": "Acme",
+        "model": "C1",
+        "firmware": "1.2.0",
+        "protocols": [
+          "rtsp",
+          "onvif-t"
+        ],
+        "analytics": [
+          "LineCounter"
+        ],
+        "width": 1920,
+        "height": 1080,
+        "fps": 15,
+        "codec": "h264"
+      },
+      "zones": [
+        {
+          "key": "z-1a2b",
+          "name": "Hall floor",
+          "shape": "area",
+          "run_on": "gateway",
+          "points": [
+            [
+              0,
+              0.4
+            ],
+            [
+              1,
+              0.4
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              1
+            ]
+          ]
+        },
+        {
+          "key": "z-3c4d",
+          "name": "Library door",
+          "shape": "line",
+          "run_on": "gateway",
+          "points": [
+            [
+              0.2,
+              0.5
+            ],
+            [
+              0.4,
+              0.5
+            ]
+          ]
+        },
+        {
+          "key": "z-5e6f",
+          "name": "Gym door",
+          "shape": "line",
+          "run_on": "camera",
+          "points": []
+        }
+      ],
+      "url": "rtsp://camera/stream"
+    }
+  ]
+}

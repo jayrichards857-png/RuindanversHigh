@@ -95,7 +95,7 @@ Every address the RealPass server answers. The screens use the same ones; there 
 | Address | What it does |
 |---|---|
 | `POST /api/edge/events` | Up to 200 events: `{schema_version, sent_at, events}`. Answers `{accepted, duplicates, test, rejected}`. Every event has an id; sending one again changes nothing. A rejected event must not be sent again |
-| `POST /api/edge/heartbeat` | "I'm still here", once a minute, with numbers about the device. Answers with the server's time, the mode and the newest setup version |
+| `POST /api/edge/heartbeat` | "I'm still here", at least once a minute (the gateway: every 30 seconds), with numbers about the device. Answers with the server's time, the mode and the newest setup version |
 | `GET /api/edge/config` | Gateways: what an administrator switched on. Only cameras whose view was confirmed |
 | `POST /api/edge/inventory` | Gateways: the list of cameras, what is drawn on them, and what the gateway can run. Addresses and passwords are refused |
 | `POST /api/edge/enroll` | `{code}`: swaps a one-time sign-up code for the gateway's own key |

@@ -9,7 +9,7 @@ This is our own analysis. It doesn't replace an independent penetration test.
 | What | Why it matters |
 |---|---|
 | **Accommodations and limits** for single students | Can reveal health or family matters. The most sensitive data here |
-| **Passes** | Who was where, when and how often. Bathroom visits can hint at health |
+| **Passes** | Who had a pass where and when. For bathrooms only while the pass is open: afterwards the name is removed, because visits can hint at health |
 | **Names, emails, grades, classes** | Children's personal data |
 | **Change history** | Has to be believable in a dispute |
 | **Sign-ins**, above all administrators' | One administrator account opens a whole school |
@@ -25,13 +25,13 @@ There is deliberately little to steal: no grades, addresses, photos, phone numbe
 flowchart LR
   P["Anyone on the internet"] -->|1| W["Web server"]
   U["Signed-in person"] -->|2| W
-  D["Doorway counter"] -->|3| W
+  D["Doorway sensor, gateway"] -->|3| W
   W -->|4| DB[("Database")]
   W -->|5| G["Google, Clever, email"]
   O["Whoever runs the server"] -->|6| DB
 ```
 
-At each number something less trusted talks to something more trusted, and something checks it: (1) sign-in and limits, (2) role, record and school on every request, (3) a key for its own doors, (4) one school at a time, (5) signed answers over HTTPS, (6) **people and passwords: technology helps least here**.
+At each number something less trusted talks to something more trusted, and something checks it: (1) sign-in and limits, (2) role, record and school on every request, (3) a key for its own doors or cameras, (4) one school at a time, (5) signed answers over HTTPS, (6) **people and passwords: technology helps least here**.
 
 ## 1. Students
 
@@ -94,7 +94,7 @@ Can do everything at their school. The question is damage control.
 | A student's sign-in | That student's passes | A sign-in from an unknown network, or at an odd hour, in the history | Sign out everywhere, reset link |
 | A teacher's | One class, and who is out | The same | The same, and two-step |
 | An administrator's | **One whole school** | The same; new administrators, exports | The same; look through the history; a school's data was exposed: get advice about your duty to report it |
-| A doorway counter's key | Wrong counts at its own doors | Odd numbers | Revoke the key |
+| A doorway sensor's or gateway's key | Wrong counts at its own doors or areas | Odd numbers | Turn the device off |
 | `CLEVER_CLIENT_SECRET` | **Names and more of every district that shares with RealPass**, directly from Clever | Clever's own logs | Make a new one in Clever's dashboard, tell Clever and the districts |
 | A district administrator's Clever account | May log in to apps as other people, if Clever allows it | RealPass can't tell ([clever.md](../clever.md#good-to-know)) | Suspend in Clever, sign out everywhere |
 | The school's Google account | What Google allows; for RealPass, sign-in as that person | Google's own alerts | Suspend at Google, then sign out everywhere in RealPass |
@@ -104,9 +104,26 @@ Can do everything at their school. The question is damage control.
 
 **There is no automatic warning about odd behaviour inside RealPass**, such as an administrator signing in at 3 a.m. from another country. The history shows it to someone who looks.
 
-## 6. Cameras and counters
+## 6. Cameras, gateways and sensors
 
-RealPass has no camera connection. What the demo schools show is made up and says so. If real sensors ever come: only anonymous counts at entrances, never pictures, faces or names, and nothing inside bathrooms. The API for counters refuses anything else. An elapsed time or a count never proves where a person is or what they did, and RealPass takes no action against anyone by itself.
+RealPass itself never gets a picture. A school that connects cameras runs a gateway in its own network ([cameras-and-sensors.md](../cameras-and-sensors.md)). It is the only part that sees pictures, so it is the part worth attacking.
+
+| Somebody tries to | What stops it | What is left |
+|---|---|---|
+| Watch students through RealPass | There is no picture in RealPass, and no field that could carry one. The gateway's setup page gives one still at a time, to someone with its password, at most every 5 seconds | Whoever has that password and patience can look at stills. Turn the page off after setup |
+| Use it to watch bathrooms | Names are checked, areas for cameras can't be private places, an administrator confirms every view, and a gateway's numbers are refused for bathrooms | **An administrator who confirms something false.** The confirmation keeps their name. Somebody else should look at the views, too |
+| Follow one student | Positions only, inside one view, for 30 seconds at most, never sent | Someone who looks at the *school's own* camera system can. RealPass changes nothing about that |
+| Steal the gateway | Camera passwords are encrypted; no pictures are on it. Turning it off in RealPass ends its key | **The key to those passwords is on the same disk** unless kept elsewhere. Encrypt the disk; change the cameras' passwords |
+| Send false counts with a stolen key | One gateway, its own cameras, its own areas. Old, future and repeated messages are refused | Wrong numbers in those areas until someone notices. That is why no number ever says "empty" |
+| Fool a camera: cover it, turn it, hold a photo in front | Covered, dark, frozen and turned are noticed within about half a minute | A slow turn; a printed crowd counts as a crowd |
+| Break in through a camera's answers | Size limits, a careful XML reader, only the camera's own address is ever asked, video is opened as a network stream only | **A hole in FFmpeg.** It reads whatever the camera sends. Keep it updated, and cameras in a separate network |
+| Get in from the internet | The gateway opens no door to the outside | — |
+| Read the traffic to the cameras | Nothing in the software: most cameras only talk unencrypted | A separate network for cameras. Really |
+| Swap the model | Its checksum is checked every time it is loaded | Somebody who can write to the gateway's disk can change both |
+
+**Emergency Secure Mode** can hurt people if it is believed too much. That is why no device can make it say "empty", a person's check ends after 10 minutes, and no sentence in it says "safe" ([secure-mode.md](../secure-mode.md)). What is left: someone in a hurry who reads "unknown" as "empty". Practise it.
+
+An elapsed time or a count never proves where a person is or what they did, and RealPass takes no action against anyone by itself.
 
 ## What to do first, in order
 

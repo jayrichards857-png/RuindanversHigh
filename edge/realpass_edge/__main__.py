@@ -100,12 +100,15 @@ def model(store: Store, a: argparse.Namespace) -> int:
         now = r.active()
         for m in r.all():
             print(f"{'*' if now == m else ' '} {m.name} {m.version}  {m.licence}  {'measured' if m.measured else 'not measured'}")
-        print("* = in use" if r.all() else "No models here. See docs/models.md.")
+        print("* = in use" if r.all() else "No models here. See docs/hardware.md.")
     return 0
 
 
 def benchmark(store: Store, a: argparse.Namespace) -> int:
-    """How many pictures a second this computer manages. Says nothing about how right it is."""
+    """
+    How many pictures a second this computer manages, and whether each way of
+    running the model gives the same answers. Says nothing about how right they are.
+    """
     import numpy as np
 
     from .cameras.picture import Picture
@@ -116,7 +119,10 @@ def benchmark(store: Store, a: argparse.Namespace) -> int:
         raise ModelProblem("Choose a model first: realpass-edge model use NAME VERSION")
     p = Picture.of(np.random.default_rng(1).integers(0, 255, (720, 1280, 3), np.uint8), 0)
     path = r.verified(m)
-    for k in [k for k in offered() if k.id in m.runtimes]:
+    ways = [k for k in offered() if k.id in m.runtimes]
+    plain = next(k for k in KINDS if k.id == "cpu")
+    right = np.sort(models.RfDetr(Session(path, plain, r.folder), m).raw(p)[1])
+    for k in ways:
         try:
             d = models.RfDetr(Session(path, k, r.folder / ".engines" / m.name / m.version), m)
         except RuntimeProblem as e:
@@ -132,6 +138,9 @@ def benchmark(store: Store, a: argparse.Namespace) -> int:
             times.append(time.perf_counter() - began)
         times.sort()
         print(f"{k.label}: {len(times) / sum(times):.1f} pictures a second, half of them within {times[len(times) // 2] * 1000:.0f} ms, 95% within {times[int(len(times) * 0.95)] * 1000:.0f} ms")
+        if k.id != "cpu":
+            off = float(np.abs(np.sort(d.raw(p)[1]) - right).max())
+            print(f"  How sure it is differs from the processor's answer by up to {off:.3f}.{' That is a lot. Compare the numbers before you use it here.' if off > 0.05 else ''}")
     return 0
 
 

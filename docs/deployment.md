@@ -99,3 +99,7 @@ Measured with `tests/load.mjs`: 2,500 people with RealPass open at once on one a
 - The images are built, started together and called over HTTPS by the *Container images build* check on GitHub.
 - Joining, sign-in, email and cookies were tried in a browser through Caddy with the same settings as in `deploy/`, using a certificate for `localhost`.
 - **Not tested:** a public domain with a real certificate, a managed database, and any specific hosting service.
+
+## Cameras and sensors
+
+They aren't part of the server. A school that wants cameras runs the gateway on its own computer: [cameras-and-sensors.md](cameras-and-sensors.md#installing-a-gateway). It calls this server over HTTPS, so nothing here has to be changed or opened. If you limit who may reach the server, let the school's address through.

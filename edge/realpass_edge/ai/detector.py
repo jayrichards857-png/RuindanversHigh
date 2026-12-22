@@ -66,15 +66,19 @@ class RfDetr:
         self._m = m
         self.name, self.version, self.runtime, self.ms = m.name, m.version, session.kind.id, 0.0
 
-    def find(self, p: Picture, least: float) -> list[Person]:
-        began = time.perf_counter()
+    def raw(self, p: Picture) -> tuple[np.ndarray, np.ndarray]:
+        """Every box the model has an opinion on, and how sure it is that it is a person."""
         small = bilinear(p.rgb(p.width, p.height), self._m.width, self._m.height)
         batch = ((small / 255 - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
         dets, labels = self._session.run({"input": batch}, ["dets", "labels"])
         boxes, scores = dets[0], labels[0]
         if scores.shape[1] <= self._m.person_class:
             raise ModelProblem("person_class isn't a class of this model.")
-        sure = 1 / (1 + np.exp(-np.clip(scores[:, self._m.person_class].astype(np.float64), -50, 50)))
+        return boxes, 1 / (1 + np.exp(-np.clip(scores[:, self._m.person_class].astype(np.float64), -50, 50)))
+
+    def find(self, p: Picture, least: float) -> list[Person]:
+        began = time.perf_counter()
+        boxes, sure = self.raw(p)
         out = []
         for i in np.flatnonzero(sure >= least):
             cx, cy, w, h = (float(v) for v in boxes[i])

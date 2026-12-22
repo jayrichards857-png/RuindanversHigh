@@ -13,10 +13,12 @@ flowchart LR
   J["Commands<br/>scripts/realpass.ts"] --> D
   S -. "only if set up" .-> G["Google, Clever"]
   S -. "only if set up" .-> M["Email server"]
-  H["Doorway counters"] -- "device key" --> R
+  H["Doorway sensors"] -- "device key, numbers only" --> R
+  C["The school's cameras"] -- "video, only inside the school" --> E["Gateway<br/>edge/ (Python)"]
+  E -- "device key, numbers only" --> R
 ```
 
-It is **one** Next.js application: website, screens and API together. There is no separate backend to deploy, no message queue and no cache server. That is on purpose: one person can run it.
+It is **one** Next.js application: website, screens and API together. Schools that connect cameras also run a second program, the **gateway**, on their own computer ([cameras-and-sensors.md](cameras-and-sensors.md)). There is no separate backend to deploy, no message queue and no cache server. That is on purpose: one person can run it.
 
 | Folder | What is in it |
 |---|---|
@@ -28,6 +30,7 @@ It is **one** Next.js application: website, screens and API together. There is n
 | `src/app/api` | One small file per address. Checks who is asking, then calls `src/server` |
 | `src/server` | Accounts, permissions, database, Google and Clever, email, backups |
 | `db/migrations` | The database's tables, in order |
+| `edge` | The gateway: Python, its own tests, and the contract between both |
 | `scripts/realpass.ts` | Commands: new school, backup, restore, … |
 | `tests` | `unit` (server and rules), `e2e` (real browser), `load.mjs` |
 
@@ -57,6 +60,9 @@ Other people's screens ask for news every few seconds. The server answers "nothi
 | **Screens ask every few seconds** instead of a permanent connection | Works on every school network, survives restarts, nothing to keep open | Changes show after a few seconds, not instantly |
 | **Accounts belong to one school** | One school can never reset, lock or see an account at another | Someone who works at two schools has two accounts |
 | **Our own sign-in**, with the `scrypt` that comes with Node | No outside company holds students' passwords, no monthly price per student. Google and Clever are an addition, not a requirement | We must keep it right. It is the most tested part |
+| **Pictures are looked at in the school**, not on our server | Video of children never leaves the building. Works during an outage | A computer at each school, and a second language in the code |
+| **Python for the gateway** | The video and AI libraries are made for it, also on NVIDIA Jetson | The same |
+| **Plain HTTPS** between gateway and server, no MQTT | One kind of connection to secure, and one server to run | A gateway asks for news every 30 seconds instead of being told |
 | **SQL written by hand**, no ORM | What you read is what runs. Row-level security stays visible | Some repetition |
 
 ## Rules that must stay true
@@ -69,6 +75,9 @@ Break one of these and a school's data can leak. Each has a test.
 4. **Every new table** has `school_id`, a row-level security policy, and links that include `school_id`.
 5. **Every new API address** is listed in `tests/unit/access.test.mjs` with who may use it.
 6. **The app never connects as the database's owner.**
+7. **A device can say "occupied", never "empty".** Only a named person can ([secure-mode.md](secure-mode.md)).
+8. **A finished bathroom pass loses its student.** `src/server/bathroom-privacy.ts`, and the database refuses it too.
+9. **No table, message or log gets a field for a picture, a camera's address or a track number.**
 
 ## Working on it
 
@@ -93,6 +102,9 @@ npx tsc --noEmit && npm run lint && npm run test:unit
 | What a role sees | `src/server/snapshot.ts` |
 | What a role may do | `COMMAND_ROLES` in `src/lib/commands.ts`, then `src/server/commands.ts` |
 | A new setting | `Settings` in `src/lib/types.ts`, its check in `src/server/validate-settings.ts`, its screen in `src/views/settings.tsx` |
+| What an area's answer is | `src/lib/areas.ts` |
+| What a camera can be used for | `src/lib/cameras.ts`, `edge/realpass_edge/modules` |
+| What a device may send | `edge/contract`, `src/lib/edge-contract.ts`, and the gateway, together |
 | The database | A **new** file in `db/migrations`. Never edit one that has run anywhere |
 
 More: [database.md](database.md), [api.md](api.md), [authentication.md](authentication.md), [multi-tenancy.md](multi-tenancy.md), [deployment.md](deployment.md).

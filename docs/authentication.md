@@ -11,7 +11,8 @@ Two questions, kept apart in the code: **who are you?** and **may you do this?**
 | **Google** | Only for people who are already at the school ([google.md](google.md)) | `provider-sign-in.ts` |
 | **Clever** | Only for people who are already at the school. Clever doesn't check email addresses, so an account in use needs its password once ([clever.md](clever.md)) | `provider-sign-in.ts` |
 | **Two-step code** | After any of the above, if it is on: a code from an authenticator app, or a recovery code | `two-step.ts`, `totp.ts` |
-| **Doorway counter** | A device key that can only report counts for its own doors | `accounts.ts` |
+| **Doorway sensor** | A device key that can only report counts for its own doors | `devices.ts`, `edge.ts` |
+| **Gateway** | A one-time sign-up code, then its own key, renewed every 30 days. It can only report on its own cameras, and never on a bathroom | `devices.ts`, `edge.ts` |
 
 The demo schools have no passwords. They are fictional, off in production unless you turn them on, and can't lead to a real school.
 

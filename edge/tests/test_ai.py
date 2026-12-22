@@ -242,3 +242,18 @@ def test_a_runtime_that_isn_t_there_says_so(tmp_path):
         if k.provider not in onnxruntime.get_available_providers():
             with pytest.raises(RuntimeProblem):
                 Session(model, k, tmp_path)
+
+
+def test_benchmark_compares_every_way_with_the_processor(tmp_path, store, capsys):
+    from argparse import Namespace
+
+    from realpass_edge.__main__ import benchmark
+
+    with pytest.raises(ModelProblem, match="Choose a model first"):
+        benchmark(store, Namespace(seconds=0))
+    r = Registry(store.folder / "models")
+    r.use(r.add(*tiny_model.make(tmp_path)))
+    assert benchmark(store, Namespace(seconds=0)) == 0
+    said = capsys.readouterr().out
+    assert "Processor: " in said and said.count("pictures a second") == len(offered())
+    assert said.count("differs from the processor's answer by up to 0.000.") == len(offered()) - 1

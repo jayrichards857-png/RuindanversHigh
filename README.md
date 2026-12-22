@@ -186,6 +186,7 @@ Copy `.env.example` to `.env.local`. The database addresses contain passwords, s
 | `npm run db:restore -- FILE` | Restores into a **new, empty** database (`DATABASE_ADMIN_URL`). It refuses a database that already has tables |
 | `npm run roster:sync` | Updates people from Google and Clever, for schools that turned on nightly updates. Run it every night, after the backup |
 | `npm run maintenance` | Removes what is past its retention time, now. The server also does this every hour |
+| `npm run erase-bathroom-history` | Shows how many finished bathroom passes from before migration 0008 still have a student on them. With `-- --yes` it removes the students for good |
 | `npm run school:export -- --code CODE --out FILE` | Everything one school has, for a school that leaves. Passwords and keys are left out |
 | `npm run school:delete -- --code CODE --name "Exact name"` | Deletes a school and everything in it. Can't be undone |
 
@@ -193,19 +194,14 @@ Backups need `REALPASS_BACKUP_KEY` and the PostgreSQL client tools (`pg_dump`, `
 
 Administrators can download or erase one student's records from the student's page. Change history and the sign-in record can't be edited by anyone, so entries that mention an erased student stay until the school's history retention ends.
 
-### Hardware: anonymous doorway counts
+### Hardware: doorway sensors and cameras
 
-Real schools get bathroom occupancy only from approved doorway counters. An administrator creates a device key in **People and devices** (shown once; only its hash is stored) for the entrances the device covers. The device then sends:
+Real schools can connect two kinds of devices. Both send numbers only, each with its own key, and both start with nothing: until a device reports, RealPass says **not monitored** and never assumes that a place is empty.
 
-```http
-POST /api/hardware/occupancy
-Authorization: Bearer rpd_…
-Content-Type: application/json
+- **Doorway sensors without a camera** at bathroom entrances: in, out, and a time.
+- **A gateway** (`edge/`, a program for a computer at the school) that reads the school's own IP cameras, or analog cameras through a recorder or encoder, in hallways, stairwells and other shared areas. It counts there and forgets each picture. **Never at a bathroom or its entrance.**
 
-{ "facilityId": "b2-girls", "events": [{ "direction": "entry", "at": 1766246400000 }, { "direction": "exit" }] }
-```
-
-Only a bathroom id, a direction and a time (within 15 minutes of now) are accepted: no images, video, faces or names. Until a device reports, a bathroom is shown as **not monitored** and requests fall back to the school's "sensor unsure" rule; RealPass never assumes a bathroom is empty. No real device has been connected or tested; the endpoint is tested with simulated requests.
+Setting them up: **[docs/cameras-and-sensors.md](docs/cameras-and-sensors.md)**. Which hardware: **[docs/hardware.md](docs/hardware.md)**. What they may send: **[edge/contract](edge/contract/README.md)**. **No real camera, recorder, sensor or NVIDIA device has been connected yet.** Everything is tested with stand-ins.
 
 ### Deploying
 
@@ -305,7 +301,7 @@ Five navigation groups, each with its own sub-pages:
 | --- | --- |
 | Overview | Needs attention, Announcements, Teacher Chat |
 | Passes and Alerts | Active passes, Alerts (both with **Check a pass code**) |
-| Bathrooms and Locations | Bathrooms (status table, **Manage** per bathroom, **Correct occupancy**, camera views, pause feed), **Hallway Intelligence**, Building and locations |
+| Bathrooms and Locations | Bathrooms (status table, **Manage** per bathroom, **Correct occupancy**, doorway sensors), **Hallway Intelligence**, **Cameras and sensors**, **Secure Mode**, Building and locations |
 | School Settings | School info, Pass rules, Bathrooms, Demo and pause (demo schools only); under Advanced: Bell schedules, Permissions, Privacy; **People and devices** |
 | Advanced | A hub that links to Reports, Change history, Detailed policies, Student exceptions, Which rule applies?, Preview changes, Permissions, Bell schedules, Privacy and Building |
 
@@ -322,25 +318,22 @@ Plain-language names replace earlier jargon: *Which rule applies?* (policy inher
 
 ## Hallway Intelligence
 
-**Bathrooms and Locations → Hallway Intelligence** shows, for anonymous traffic near bathroom entrances:
+**Bathrooms and Locations → Hallway Intelligence** shows, without knowing who anybody is:
 
-- monitoring status (running, paused, or "no sensor connected");
-- anonymous entrance crossings in the last 30 minutes;
-- traffic level per entrance (normal / busy / congested) against a normal day at that time, with count accuracy;
+- whether anything is being counted (running, paused, or "no sensor connected");
+- how many people crossed bathroom doorways in the last 30 minutes, counted by sensors without a camera;
+- how busy each entrance is (normal / busy / congested) against a normal day at that time, and how far the count can be trusted;
+- in real schools: the shared areas that cameras watch, with the honest answer for each;
 - **alerts needing staff review**, each with **Ask staff to check** (posts in Teacher Chat) and **Mark reviewed**;
-- recent activity, what is and isn't monitored, privacy rules, and how to connect approved hardware.
-
-Example alert: **Unusual hallway traffic** — *Observed traffic does not match expected pass activity.* — action **Ask staff to check**.
+- recent activity, what is and isn't monitored, privacy rules, and how to connect hardware.
 
 Every pattern alert is labeled **"Pattern, not a violation."** Anonymous counts can suggest that an area needs a staff member nearby. They never identify a student, never say where a student is, and never decide that a rule was broken. Alerts about a specific student come only from pass records, return confirmations or staff reports. RealPass never takes disciplinary action on its own.
 
-**Demo schools:** three fictional hallway cameras per school, drawn by RealPass (not video), simulated counts, normal/busy/congested levels, unmatched-traffic alerts, **Pause/Resume camera feed** and **Reset demo** (with confirmation). Labeled **SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.**
+**Demo schools:** simulated doorway sensors (drawn light beams, no camera), made-up counts, **Pause/Resume simulated sensors** and **Reset demo**. Labeled **SIMULATED DOORWAY SENSORS — NO LIVE SENSOR CONNECTION.**
 
-**Real schools:** nothing is shown as monitored until an approved device reports (see [Hardware](#hardware-anonymous-doorway-counts)).
+### Simulated hallway cameras (demo schools)
 
-### Hallway and stairwell cameras (watch areas)
-
-Administrators also get a camera wall of **hallway and stairwell cameras**: four per floor (twelve in all): the main hallway, the spaces under or beside both stairwells (for example **Under the east stairwell**), and a quiet back hallway (for example **Back hallway by the gym**, a dead end toward the gym's side doors). The wall is grouped by floor. Each camera has an outlined **watch area** and times how long anonymous figures stay in it.
+In the demo schools administrators also get a wall of **hallway and stairwell cameras**: four per floor (twelve in all): the main hallway, the spaces under or beside both stairwells (for example **Under the east stairwell**), and a quiet back hallway (for example **Back hallway by the gym**, a dead end toward the gym's side doors). The wall is grouped by floor. Each camera has an outlined **watch area** and times how long anonymous figures stay in it.
 
 - **During class only**, if anyone stays in a watch area past the school's limit (default **5 minutes**), an alert appears: *"2 people have stayed under the east stairwell for 5+ minutes during Period 3. Active passes that leave from or go to the first floor right now: 4."* Actions: **Ask staff to check** (posts in Teacher Chat, naming the place, not a person), **Check a pass code**, **Mark reviewed**.
 - At passing time and lunch, people gathering is normal and is not flagged.
@@ -349,16 +342,26 @@ Administrators also get a camera wall of **hallway and stairwell cameras**: four
 
 What the cameras **can't** do, by design: tell who someone is, or whether a figure is a student, a teacher, a custodian or a visitor. RealPass does not guess "student" from someone's body or build. That would be biometric inference, it would be unreliable (many teenagers are adult-sized), and it would run into state biometric-privacy laws. The figures are identical plain shapes with no face or other traits, and the only data kept per figure is a throwaway track number and the times it was in view. A lingering alert means "a staff member should walk by", never "someone is skipping"; whether a student has a pass is checked by a person, with the pass code.
 
-**Demo schools:** twelve simulated cameras per school with that school's own area names, drawn by RealPass (not video). **Real schools:** no watch areas. There is no hardware API for them yet, so none is shown as monitored.
+They are drawn by RealPass, not video. Real schools don't have this wall. They connect their own cameras through a gateway, see numbers instead of figures, and have no alert for people who stay: only for areas that stay over the limit the school set.
 
 ### Privacy rules (built in, not settings)
 
-- No cameras inside bathrooms or private spaces; simulated cameras show only public hallways, stairwells and the outside of bathroom entrances.
+- No cameras in bathrooms, at bathroom entrances or in other private spaces. Bathroom doors are counted by sensors without a camera, in the demo too.
 - No facial recognition, no biometric identification (face, gait, voice), no vaping detection.
 - No identifying individual students from anonymous counts or footage, and no classifying people as students from their body or build.
 - No automatic disciplinary decisions. Elapsed pass time doesn't establish where a student is.
-- Raw video is not kept; RealPass never receives video. Anonymous count events are deleted after the school's retention period.
+- Pictures are looked at in memory at the school and never saved. RealPass never receives one, and has no page that could show video.
+- No bathroom history of a student. A day after a bathroom pass ends, RealPass removes the student from it.
+- Anonymous counts are deleted after the school's retention period.
 - Any real deployment requires school authorization, a privacy review, appropriate notice, and an approved retention policy.
+
+---
+
+## Emergency Secure Mode
+
+An administrator starts it, as a drill or for real. Routine passes pause, everyone sees a banner, and staff get one page with what is known about each area: **occupied**, **verified empty**, **unknown**, **camera unavailable** or **detection unreliable**.
+
+A camera or sensor that sees nobody means **unknown**, never empty. Only a named member of staff who went there and looked can mark a place verified empty. That lasts 10 minutes, or until anything is noticed there. RealPass makes no emergency decisions and never says that a place is safe. More: **[docs/secure-mode.md](docs/secure-mode.md)**.
 
 ---
 
@@ -370,6 +373,8 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 | Bathroom congestion | Anonymous entrance counts (about an area) |
 | Unusual hallway traffic (no matching passes) | Anonymous entrance counts compared with the number of passes (about an area) |
 | Unusual / repeated unusual hallway traffic | Anonymous hallway counts (demo schools only) |
+| An area stays over its limit | Counts from hallway cameras (about an area; real schools) |
+| A camera or sensor stopped, is covered or was turned | The device itself |
 | Unusual pass activity | Pass requests |
 | People staying in an area during class | Simulated hallway/stairwell camera watch areas, anonymous (about an area; demo schools only) |
 
@@ -379,17 +384,20 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 
 | Command | What it checks | Last result |
 | --- | --- | --- |
-| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 16 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 9 on what each role can see and do, 12 with several server processes on one database and screens refreshing, 1 for moving from SQLite, 26 on accounts (passwords, reset links, email, two-step sign-in, sessions), 11 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), 2 for bathrooms separated by gender, 28 on adding many people (reading files, the preview, sign-in links, what a list can never do), 7 on reports, the setup list and crash reports, and 29 on Google (connecting, signing in, forged answers, bringing people in, disconnecting) against a stand-in for Google, 30 on Clever (connecting only your own school, signing in, emails that prove nothing, forged links, half lists) against a stand-in for Clever, and 14 that go through every API address and every command, one by one: each role, requests from other websites, nonsense, database commands in text fields and another school's records | 273/273 |
+| `npm run test:unit` | 14 approval-rule tests, 10 tests of the simulated hallway cameras (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 16 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 9 on what each role can see and do, 12 with several server processes on one database and screens refreshing, 1 for moving from SQLite, 26 on accounts (passwords, reset links, email, two-step sign-in, sessions), 11 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), 2 for bathrooms separated by gender, 28 on adding many people (reading files, the preview, sign-in links, what a list can never do), 7 on reports, the setup list and crash reports, and 29 on Google (connecting, signing in, forged answers, bringing people in, disconnecting) against a stand-in for Google, 30 on Clever (connecting only your own school, signing in, emails that prove nothing, forged links, half lists) against a stand-in for Clever, and 14 that go through every API address and every command, one by one: each role, requests from other websites, nonsense, database commands in text fields and another school's records. Another 59 are about sensors, cameras, the building, bathroom privacy and Secure Mode: counts that arrive twice or late, what can't be switched on, and who may say that a place is empty | 332/332 |
 | `node tests/e2e/security.cjs <url> [<second url>]` | Attacks running servers: headers and page policy, injected scripts, scripts typed into names and messages, framing, a class joining at once, 60 changes at once, password guessing from made-up addresses, the change history and sign-in records. Give two servers on one database to test both | 39/39 |
 | `node tests/e2e/accounts.cjs <url>` | Joining, changing and resetting passwords, emails, two-step sign-in and recovery codes, requiring it, devices, sign-in rules, helping someone who is locked out, and downloading and erasing a student's records. The top of the file says what the server needs | 39/39 |
 | `node tests/e2e/setup.cjs <url>` | A new school from its first link to its first pass: the setup list, teachers and students from a file, sign-in links, a student without a homeroom, editing people and places, empty reports, no demo words on any page, a lost connection and a crashed page. Needs the server's `DATABASE_URL` | 28/28 |
 | `npm run test:e2e -- google` | An administrator connects Google and brings people in, a student signs in on a phone, who is refused, linking and unlinking, disconnecting. Starts its own stand-in for Google | 30/30 |
 | `npm run test:e2e -- clever` | An administrator connects Clever, chooses the school and brings people in; a student signs in on a phone and another from Clever's own page; who is refused; disconnecting. Starts its own stand-in for Clever | 27/27 |
 | `node tests/e2e/monitor.cjs <url>` | The hall monitor's screen: who is out, checking a code, reporting to the office and seeing that it was read, pages they can't open, and fitting a phone and every width in between | 16/16 |
-| `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_URL` in the environment | 73/73 |
-| `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathrooms separated by gender, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 61/61 server, 61/61 static |
+| `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 doorway sensors, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_URL` in the environment | 73/73 |
+| `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathrooms separated by gender, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 62/62 server, 62/62 static |
 | `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, demo phone number, no overflow | 75/75 |
 | `node tests/e2e/mobile.cjs <url> [--static]` | Phone navigation and menus, request and approve on a phone, every view of every role at 320–1440 px | 21/21 |
+| `npm run test:e2e -- cameras secure` | Connecting a gateway, confirming views, switching uses on, test mode, earlier setups; and Secure Mode with all five answers for each role | 54/54 |
+| `REALPASS_EDGE_PYTHON=… npm run test:e2e -- gateway` | The real gateway program with a stand-in camera and a real RealPass: from the sign-up code to the number on the screen, and back | 28/28 |
+| `cd edge && pytest` | The gateway by itself: live streams, ONVIF, models, lost connections, and that no picture reaches a disk. See [edge/README.md](edge/README.md) | all passed |
 | `node tests/load.mjs <url> [people] [seconds]` | Fills an empty test school with people and lets all their screens refresh while students ask for passes. See the top of the file. On a 4-core test machine that also ran the database and the test itself: 2,500 people on one server process, 95% of refreshes under 71 ms, no errors |
 
 E2E results above were run against `next start` (production build) and the static export. A production build has demo schools off, so start it with `REALPASS_DEMO_SCHOOLS=on` for these tests. `schools.cjs` and `security.cjs` also need the server's `DATABASE_URL`. The unit tests make a new database for each test file and delete it afterwards, on the server in `TEST_DATABASE_URL` (default: the local one from `compose.yaml`).
@@ -401,11 +409,13 @@ E2E results above were run against `next start` (production build) and the stati
 | Works (tested) | Simulated | Not built / needs outside setup |
 | --- | --- | --- |
 | Separate schools in one database with server-side permission checks | Everyone in the 3 demo schools | Sending email through a real provider (tested only with a test mail server) |
-| Accounts by invitation, password sign-in, sessions, sign-out, member removal | Demo hallway cameras, stairwell watch areas, counts and congestion | Signing in with Google or Clever and people from there: built, tested only against stand-ins, needs your credentials and a test with the real ones ([docs/google.md](docs/google.md), [docs/clever.md](docs/clever.md)). Microsoft: not built |
-| Passes, approvals, returns, alerts, chat, announcements, exceptions, coverage, settings and audit history saved on the server and visible across devices | Demo background activity, AI-style alerts and chat replies | Any real camera or doorway sensor (only the doorway-count API is ready; no API for hallway watch areas) |
+| Accounts by invitation, password sign-in, sessions, sign-out, member removal | Doorway sensors, hallway cameras, counts and congestion in the demo schools | Signing in with Google or Clever and people from there: built, tested only against stand-ins, needs your credentials and a test with the real ones ([docs/google.md](docs/google.md), [docs/clever.md](docs/clever.md)). Microsoft: not built |
+| Passes, approvals, returns, alerts, chat, announcements, exceptions, coverage, settings and audit history saved on the server and visible across devices | Demo background activity, AI-style alerts and chat replies | Any **real** camera, recorder, doorway sensor or NVIDIA device: the software for them is built and tested against stand-ins only ([docs/hardware.md](docs/hardware.md)). How accurate the counting is: not measured |
 | Automatic bathroom approval with safe fallbacks, enforced on the server | — | A managed database and multi-server scaling |
-| Device keys and the anonymous-count API | — | Independent security review, privacy/legal review |
-| Offline preview of the demo schools (static build) | — | Adding bathrooms to a school's layout |
+| Device keys, heartbeats, counts that arrive twice or late, test mode | — | Independent security review, privacy/legal review |
+| Floors, bathrooms and shared areas that a school can change | — | Other grades than 9 to 12 |
+| Emergency Secure Mode and the five answers | — | Any link to the police, a building alarm or door locks |
+| Offline preview of the demo schools (static build) | — | |
 
 ---
 
@@ -418,10 +428,10 @@ The short version of [docs/production-readiness.md](docs/production-readiness.md
 3. An email account to send invitations and password resets from (built and tested against a test mail server, not with a real provider).
 4. Production hosting with HTTPS, a managed PostgreSQL database, automated backups and monitoring.
 5. Google or Clever credentials, and the first test in [docs/google.md](docs/google.md) or [docs/clever.md](docs/clever.md).
-6. If occupancy sensors are wanted: choose approved hardware, connect it to the device API, and test accuracy on site.
+6. If sensors or cameras are wanted: a legal review of exactly that, the order in [docs/hardware.md](docs/hardware.md#what-to-try-first-in-this-order), and weeks in test mode with somebody counting along.
 
 ---
 
 ## Tech
 
-Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, lucide-react, PostgreSQL 16 through `pg`. API route files are named `route.api.ts` so the static export leaves them out (`pageExtensions` in `next.config.ts`).
+Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, lucide-react, PostgreSQL 16 through `pg`. The gateway in `edge/`: Python 3.10 or newer, ONNX Runtime, PyAV (FFmpeg), SQLite. API route files are named `route.api.ts` so the static export leaves them out (`pageExtensions` in `next.config.ts`).

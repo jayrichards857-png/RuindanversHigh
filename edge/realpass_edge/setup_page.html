@@ -80,7 +80,7 @@ async function home() {
 }
 function signUp(s, done) {
   const server = field("RealPass address", { value: s.server || "https://", required: true }), code = field("Sign-up code", { required: true, autocomplete: "off", placeholder: "rpe_…" });
-  const form = el("form", { hidden: done, onsubmit: busy(async () => { const r = await ask("sign-up", { server: server.input.value, code: code.input.value }); say(`Signed up as ${r.name}.`); await home(); }) }, el("p", {}, "An administrator makes the code in RealPass: Cameras and sensors, Add a gateway. It works once."), server, code, el("p"), el("button", { className: "main" }, "Sign up"));
+  const form = el("form", { hidden: done, onsubmit: busy(async () => { const r = await ask("sign-up", { server: server.input.value, code: code.input.value }); say(`Signed up as ${r.name}.`); await home(); }) }, el("p", {}, "An administrator makes the code in RealPass: Cameras and sensors, Connect cameras. It works once."), server, code, el("p"), el("button", { className: "main" }, "Sign up"));
   return el("section", {}, el("div", { className: "row" }, el("h2", {}, done ? "Signed up with RealPass" : "Sign up with RealPass"), done && el("button", { onclick: () => (form.hidden = !form.hidden) }, "Sign up again")), done && el("p", {}, s.server), form);
 }
 const find = (s) => async () => {

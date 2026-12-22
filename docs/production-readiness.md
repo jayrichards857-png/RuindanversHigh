@@ -17,7 +17,9 @@
 | Clever | 🟡 Partly | Built, tested against a stand-in. Needs an agreement with Clever, a test in its sandbox and its certification |
 | Independent security test | 🔴 Missing | |
 | Law, privacy, contracts | 🔴 Missing | |
-| Real cameras or counters | ⚪ Not part of this | Only simulated in demo schools, and labeled so |
+| Emergency Secure Mode | 🟡 Partly | Built and tested. Never practised with a school, a police or a fire department |
+| Doorway sensors | 🟡 Partly | Built, tested with made-up messages. **No real sensor was connected** |
+| Hallway cameras | 🔴 Not ready for a school | The gateway is built and tested with stand-ins. **No real camera, no Jetson, no measured accuracy**, no legal review |
 
 ## Must be done before the first real student
 
@@ -50,12 +52,26 @@
 - [ ] They set up the bell schedule, places and rules, and know that paper passes are the fallback
 - [ ] They know what RealPass can't say: where a student is, or that they did something wrong
 
+**Only if the school wants sensors or cameras.** RealPass works without them; start without them.
+
+- [ ] A lawyer looked at exactly this: counting people with cameras in a school, in that state
+- [ ] The school board said yes in writing, and families were told
+- [ ] The camera, the computer and the sensor were tried outside a school first, in the order in [hardware.md](hardware.md#what-to-try-first-in-this-order)
+- [ ] A model was chosen and its licence read. The FFmpeg question in [hardware.md](hardware.md#licences-to-look-at-before-selling-this) is answered
+- [ ] Cameras and gateway have their own part of the network, checked by the school's IT
+- [ ] **Two people looked at every camera's view.** None shows a bathroom, its entrance, or a changing area
+- [ ] At least two weeks in test mode, with somebody counting along at busy and quiet times. The difference is written down, and the school accepts it
+- [ ] Alerts about crowds were tried with a real crowd, and staff know what to do with one
+- [ ] Secure Mode was practised as a drill. Everyone knows that "unknown" doesn't mean "empty"
+- [ ] Who looks after the gateway: updates, a broken camera, a stolen computer
+
 ## A sensible order
 
 1. A server with made-up people. You and friends use it for two weeks.
 2. The penetration test and the legal review, at the same time.
-3. One school, a few classes, one month. Meet with them every week.
+3. One school, a few classes, one month. Meet with them every week. **Passes only.**
 4. The whole school. Then others.
+5. Doorway sensors at one bathroom, in test mode. Cameras last, one hallway, in test mode.
 
 ## What was checked, and by whom
 

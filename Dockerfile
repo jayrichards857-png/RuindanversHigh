@@ -7,7 +7,7 @@
 #
 # deploy/compose.yaml builds and connects both.
 
-FROM node:22-bookworm-slim AS base
+FROM node:26-bookworm-slim AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 

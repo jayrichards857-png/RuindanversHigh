@@ -132,12 +132,12 @@
 | New live test, two production servers | 5/26 ¹ | 34/34 |
 | Schools, in a browser | 73/73 | 73/73 |
 | Demo, in a browser (server / offline preview) | 57/57, 57/57 | 61/61, 61/61 ² |
-| Website, in a browser (server / offline preview) | 74/74, 74/74 | 74/74, 74/74 |
+| Website, in a browser (server / offline preview) | 74/74, 74/74 | 75/75, 75/75 ² |
 | Phones, in a browser (server / offline preview) | 21/21, 21/21 | 21/21, 21/21 |
 | `npm audit` | 0 known problems | 0 known problems |
 
 ¹ On the old code some checks could not run because the step before them failed, so fewer were counted. Some of the new unit tests also fail there simply because the feature, such as the sign-in record, did not exist.
-² Four checks were added for bathrooms separated by gender.
+² Five checks were added with the bathrooms separated by gender (a later request, not part of this step).
 
 **Measured on two live servers**
 

@@ -2,6 +2,7 @@
 // skip the app and ask the database directly, as the app's database user, for
 // every table that exists. A table added later is included automatically.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { call, newSchool, openApp } from "./helpers.mjs";
 
@@ -45,6 +46,11 @@ describe("the database keeps schools apart by itself", () => {
       const cols = (await sql.all("SELECT column_name AS c, is_nullable AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ?", t.name)).map((x) => [x.c, x.n]);
       assert.deepEqual(cols.find(([c]) => c === keyOf(t.name)), [keyOf(t.name), "NO"], `${t.name} needs a school`);
     }
+  });
+
+  test("docs/database.md describes every table", () => {
+    const doc = readFileSync(new URL("../../docs/database.md", import.meta.url), "utf8");
+    assert.deepEqual([...tables.map((t) => t.name), ...SHARED].filter((t) => !doc.includes(`\`${t}\``)), []);
   });
 
   test("the few shared tables hold nothing about a school", async () => {

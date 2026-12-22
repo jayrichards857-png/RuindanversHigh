@@ -4,6 +4,7 @@ import { Copy, KeyRound, LaptopMinimal, Printer, ShieldCheck, Smartphone } from 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { AccountInfo } from "@/server/account";
 import { api } from "@/state/demo";
+import { LinkedAccounts } from "./connections";
 import { Field, Modal, TextInput, useConfirm, useToast } from "./overlay";
 import { Badge, Button, Card } from "./ui";
 
@@ -114,6 +115,7 @@ export function YourAccount() {
   return (
     <div className="space-y-6">
       {info.hasPassword && <PasswordCard info={info} onDone={load} />}
+      <LinkedAccounts ways={info.signsInWith} hasPassword={info.hasPassword} onDone={load} />
       <TwoStepCard info={info} onDone={load} />
       <SessionsCard info={info} onDone={load} />
     </div>

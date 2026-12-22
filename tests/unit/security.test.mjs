@@ -304,7 +304,7 @@ describe("smaller fixes", () => {
 
   test("a damaged cookie means signed out, not a server error", async () => {
     const res = await call(r.session, { method: "GET", cookie: "rp_session=%E0%A4%A" });
-    assert.deepEqual([res.status, res.data], [200, { signedIn: false }]);
+    assert.deepEqual([res.status, res.data], [200, { signedIn: false, demoSchools: true }]);
   });
 
   test("the public health check reveals nothing but its status", async () => {

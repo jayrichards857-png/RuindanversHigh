@@ -71,6 +71,10 @@ interface Known {
   email: string | null;
   joined_at: number | null;
   subject: string | null;
+  /** The provider's list had them before. Only then can they leave with it. */
+  on_roster: boolean | null;
+  /** The administrator who removed them by hand. */
+  removed_by: string | null;
   student_id: string | null;
   teacher_id: string | null;
   first_name: string | null;
@@ -107,7 +111,7 @@ const titleOf = (s: string | undefined) => TITLES.find((t) => plain(t) === plain
 
 async function known(t: Tx, provider: Provider | null): Promise<Known[]> {
   return t.all<Known>(
-    `SELECT u.id AS user_id, m.id AS membership_id, m.role, m.status, u.name, u.email, u.joined_at, i.subject, m.student_id, m.teacher_id,
+    `SELECT u.id AS user_id, m.id AS membership_id, m.role, m.status, m.removed_by, u.name, u.email, u.joined_at, i.subject, i.on_roster, m.student_id, m.teacher_id,
             s.first_name, s.last_name, s.grade, s.teacher_id AS homeroom, te.name AS t_name, te.display_name, te.subject AS t_subject, te.room, te.floor
        FROM memberships m JOIN users u ON u.id = m.user_id
        LEFT JOIN identities i ON i.school_id = m.school_id AND i.user_id = u.id AND i.provider = $2
@@ -164,6 +168,7 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     }
     // Even when something is wrong with their record, they are still on the list: they haven't left.
     if (k) found.add(k.user_id);
+    if (k && provider && k.status === "removed" && k.removed_by) { say(w.plan.notes, "Was removed by an administrator, so stays out. Invite them to let them in again."); continue; }
     if (first.length < 1 || last.length < 1) { wrong("The first or last name is missing."); continue; }
     if (!EMAIL.test(email)) { wrong(email ? "The email address doesn't look right." : "The email address is missing."); continue; }
     if (seen.has(email)) { wrong(`This email is on the list twice${seen.get(email) ? ` (also line ${seen.get(email)})` : ""}.`); continue; }
@@ -177,8 +182,8 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     const active = k?.status === "active";
     if (k && active && (k.role === "admin" || k.role === "monitor") && k.role !== raw.role) {
       // Their role stays what an administrator made it. Only the sign-in is linked.
+      if (raw.subject && !k.on_roster) w.links.push({ user_id: k.user_id, subject: raw.subject });
       if (raw.subject && !k.subject) {
-        w.links.push({ user_id: k.user_id, subject: raw.subject });
         say(w.plan.change, `Can now sign in with ${source === "google" ? "Google" : "Clever"}. Stays ${k.role === "admin" ? "an administrator" : "a hall monitor"}.`);
       } else w.plan.same++;
       continue;
@@ -228,8 +233,8 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
       if (k.name !== name) changes.unshift(`Name was ${k.name}`);
       if (k.email !== email) changes.push(`Email was ${k.email}`);
       if (k.name !== name || k.email !== email) w.names.push({ id: k.user_id, name, email });
+      if (raw.subject && !k.on_roster) w.links.push({ user_id: k.user_id, subject: raw.subject });
       if (raw.subject && !k.subject) {
-        w.links.push({ user_id: k.user_id, subject: raw.subject });
         changes.push(`Can now sign in with ${source === "google" ? "Google" : "Clever"}`);
       }
       if (changes.length) say(w.plan.change, changes.join(". "));
@@ -239,14 +244,14 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     const userId = k?.user_id ?? newId("usr");
     w.users.push({ id: userId, email, name, again: Boolean(k) });
     w.memberships.push({ id: k?.membership_id ?? newId("m"), user_id: userId, role: raw.role, student_id: studentId, teacher_id: teacherId });
-    if (raw.subject && k?.subject !== raw.subject) w.links.push({ user_id: userId, subject: raw.subject });
+    if (raw.subject) w.links.push({ user_id: userId, subject: raw.subject });
     say(w.plan.add, k ? `${ROLE_WORD[raw.role]}, back again` : raw.role === "student" ? `Student, grade ${raw.grade}` : ROLE_WORD[raw.role]);
   }
 
   if (everyone && provider) {
-    // Only people this provider brought in. Whoever was added by hand or by file stays.
+    // Only people who were on its list before. Whoever was added by hand or by file stays.
     for (const k of all) {
-      if (k.status !== "active" || !k.subject || found.has(k.user_id) || (k.role !== "student" && k.role !== "teacher")) continue;
+      if (k.status !== "active" || !k.on_roster || found.has(k.user_id) || (k.role !== "student" && k.role !== "teacher")) continue;
       w.leave.push(k);
       w.plan.leave.push({ name: k.name, email: k.email ?? "", role: k.role, text: "No longer on the list. Loses access; past passes stay." });
     }
@@ -267,7 +272,7 @@ export async function applyRoster(t: Tx, source: Source, people: RosterPerson[],
 
   // Who leaves first, so an email they had is free again.
   for (const k of w.leave) {
-    await t.run("UPDATE memberships SET status = 'removed' WHERE id = $1", [k.membership_id]);
+    await t.run("UPDATE memberships SET status = 'removed', removed_by = NULL WHERE id = $1", [k.membership_id]);
     await t.run("DELETE FROM sessions WHERE membership_id = $1", [k.membership_id]);
   }
   if (w.free.length) await t.run("UPDATE users SET email = NULL WHERE school_id = $1 AND id = ANY($2)", [t.schoolId, w.free]);
@@ -302,15 +307,15 @@ export async function applyRoster(t: Tx, source: Source, people: RosterPerson[],
     "memberships",
     { id: "text", school_id: "text", user_id: "text", role: "text", student_id: "text", teacher_id: "text", status: "text", created_at: "bigint" },
     w.memberships.map((m) => ({ ...school, ...m, status: "active", created_at: now })),
-    "ON CONFLICT (school_id, user_id) DO UPDATE SET role = excluded.role, student_id = excluded.student_id, teacher_id = excluded.teacher_id, status = 'active'",
+    "ON CONFLICT (school_id, user_id) DO UPDATE SET role = excluded.role, student_id = excluded.student_id, teacher_id = excluded.teacher_id, status = 'active', removed_by = NULL",
   );
   if (source !== "file")
     await insertRows(
       t,
       "identities",
-      { school_id: "text", provider: "text", subject: "text", user_id: "text", created_at: "bigint" },
-      w.links.map((l) => ({ ...school, provider: source, subject: l.subject, user_id: l.user_id, created_at: now })),
-      "ON CONFLICT (school_id, provider, user_id) DO UPDATE SET subject = excluded.subject, created_at = excluded.created_at",
+      { school_id: "text", provider: "text", subject: "text", user_id: "text", created_at: "bigint", on_roster: "boolean" },
+      w.links.map((l) => ({ ...school, provider: source, subject: l.subject, user_id: l.user_id, created_at: now, on_roster: true })),
+      "ON CONFLICT (school_id, provider, user_id) DO UPDATE SET subject = excluded.subject, on_roster = true",
     );
 
   const from = { file: "from a file", google: "from Google Workspace", clever: "from Clever" }[source];

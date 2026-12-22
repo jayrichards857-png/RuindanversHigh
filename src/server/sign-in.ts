@@ -24,7 +24,8 @@ export interface Opened {
   school: string;
   token: string;
   expiresAt: number;
-  browser: string;
+  /** Marks the browser as one this account has used. Only after a password: see limits.ts. */
+  browser: string | null;
 }
 export type SignInResult = Opened | { kind: "code"; challenge: string };
 
@@ -41,7 +42,7 @@ export async function openSession(t: Tx, user: Account, via: SignInWay, v: Visit
   if (via !== "invitation") await recordAccess(t, "sign-in.succeeded", { actor: user.name, target: user.name, detail: detail ? `${user.email}, ${detail}` : user.email, address: v.address });
   await t.run("UPDATE users SET joined_at = $2 WHERE id = $1 AND joined_at IS NULL", [user.id, Date.now()]);
   const { token, expiresAt } = await createSession(t, user.membership_id, via, v);
-  return { kind: "session", token, expiresAt, browser: await rememberBrowser(t, v.browser, user.id) };
+  return { kind: "session", token, expiresAt, browser: via === "google" || via === "clever" ? null : await rememberBrowser(t, v.browser, user.id) };
 }
 
 /** After the first proof: a session, or a request for the two-step code. */
@@ -50,11 +51,12 @@ export async function afterFirstProof(t: Tx, user: Account & { two_step: boolean
   const challenge = newToken();
   const now = Date.now();
   await t.run("DELETE FROM account_tokens WHERE user_id = $1 AND kind = 'second-step' AND expires_at < $2", [user.id, now]);
-  await t.run("INSERT INTO account_tokens (token_hash, school_id, user_id, kind, created_by, created_at, expires_at) VALUES ($1, $2, $3, 'second-step', $4, $5, $6)", [sha256(challenge), t.schoolId, user.id, user.name, now, now + SECOND_STEP_MS]);
+  await t.run("INSERT INTO account_tokens (token_hash, school_id, user_id, kind, created_by, created_at, expires_at, via) VALUES ($1, $2, $3, 'second-step', $4, $5, $6, $7)", [sha256(challenge), t.schoolId, user.id, user.name, now, now + SECOND_STEP_MS, via]);
   return { kind: "code", challenge };
 }
 
-export async function signInWithPassword(db: Db, body: unknown, v: Visitor): Promise<SignInResult> {
+/** `also` runs once the password was right, in the same transaction (linking a Google or Clever account). */
+export async function signInWithPassword(db: Db, body: unknown, v: Visitor, also?: (t: Tx, user: Account) => Promise<void>): Promise<SignInResult> {
   if (!isObj(body)) throw new ValidationError("Request body must be an object.");
   const code = str(body, "code", { max: 40 })!.toUpperCase();
   const email = str(body, "email", { max: 254 })!.toLowerCase();
@@ -84,6 +86,7 @@ export async function signInWithPassword(db: Db, body: unknown, v: Visitor): Pro
     const still = await t.one("SELECT 1 FROM users u JOIN memberships m ON m.user_id = u.id AND m.status = 'active' WHERE u.id = $1 AND u.password_hash = $2 FOR UPDATE OF u", [user.id, user.password_hash]);
     if (!still) throw new HttpError(401, WRONG);
     if (stronger) await t.run("UPDATE users SET password_hash = $1 WHERE id = $2", [stronger, user.id]);
+    await also?.(t, user);
     return afterFirstProof(t, user, school.name, "password", v);
   });
 }
@@ -93,13 +96,13 @@ export async function finishSecondStep(db: Db, body: unknown, v: Visitor): Promi
   if (!isObj(body)) throw new ValidationError("Request body must be an object.");
   const challenge = str(body, "challenge", { max: 200 })!;
   const code = str(body, "code", { max: 40 })!;
-  const late = new HttpError(401, "That took too long. Please enter your password again.");
+  const late = new HttpError(401, "That took too long. Please sign in again.");
   const hash = sha256(challenge);
   const schoolId = (await db.one<{ id: string | null }>("SELECT school_by_token('account', $1) AS id", [hash]))?.id;
   if (!schoolId) throw late;
   const user = await inSchool(db, schoolId, (t) =>
-    t.one<Account & { school: string }>(
-      `SELECT u.id, u.name, u.email, m.id AS membership_id, s.name AS school FROM account_tokens k JOIN users u ON u.id = k.user_id
+    t.one<Account & { school: string; via: SignInWay }>(
+      `SELECT u.id, u.name, u.email, m.id AS membership_id, s.name AS school, k.via FROM account_tokens k JOIN users u ON u.id = k.user_id
          JOIN memberships m ON m.user_id = u.id AND m.status = 'active' JOIN schools s ON s.id = k.school_id
         WHERE k.token_hash = $1 AND k.kind = 'second-step' AND k.expires_at > $2`,
       [hash, Date.now()],
@@ -118,10 +121,10 @@ export async function finishSecondStep(db: Db, body: unknown, v: Visitor): Promi
         // The token works once, also when two requests arrive together.
         if (!(await t.run("DELETE FROM account_tokens WHERE token_hash = $1", [hash]))) throw late;
         if (how.kind === "recovery") await recordAccess(t, "two-step.recovery-used", { actor: user.name, target: user.name, detail: `${how.left} recovery codes left`, address: v.address });
-        opened = { ...(await openSession(t, user, "password", v, how.kind === "recovery" ? "with a recovery code" : "with a two-step code")), school: user.school };
+        opened = { ...(await openSession(t, user, user.via, v, how.kind === "recovery" ? "with a recovery code" : "with a two-step code")), school: user.school };
         return true;
       }),
-    (last) => recordFailedSignIn(db, schoolId, user, last, v.address, "Right password, wrong two-step code"),
+    (last) => recordFailedSignIn(db, schoolId, user, last, v.address, `${user.via === "password" ? "Right password" : "Signed in with a provider"}, wrong two-step code`),
   );
   if (!ok || !opened) throw new HttpError(401, "That code isn't right. Check the app and try the newest code.");
   return opened;

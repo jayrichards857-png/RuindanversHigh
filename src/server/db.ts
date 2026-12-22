@@ -20,7 +20,7 @@ import { log } from "./log";
 types.setTypeParser(20, Number); // BIGINT: our times and counters fit in a JavaScript number
 
 /** The newest file in db/migrations. A test checks that this is up to date. */
-export const LATEST_MIGRATION = "0004_roster";
+export const LATEST_MIGRATION = "0005_providers";
 
 export interface Queryable {
   all<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;

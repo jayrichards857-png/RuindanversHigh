@@ -70,6 +70,7 @@ function readLastChoice(): Gate {
 }
 
 function Gatekeeper() {
+  const [demos, setDemos] = useState(true);
   const [gate, setGate] = useState<Gate>(() => (STATIC ? readLastChoice() : { kind: "loading" }));
 
   const loadServer = useCallback(async (message?: string): Promise<string | null> => {
@@ -95,10 +96,11 @@ function Gatekeeper() {
     if (STATIC) return;
     let live = true;
     // Ask who is signed in first, so a visitor with no session isn't an error.
-    void api<{ signedIn: boolean }>("/api/session")
+    void api<{ signedIn: boolean; demoSchools: boolean }>("/api/session")
       .then(async (r) => {
         if (!live) return;
         if (!r.ok) return setGate({ kind: "picker", message: r.data.error ?? "Something went wrong. Please try again." });
+        setDemos(r.data.demoSchools);
         if (!r.data.signedIn) return setGate({ kind: "picker" });
         if (live) await loadServer();
       })
@@ -144,7 +146,7 @@ function Gatekeeper() {
 
   if (gate.kind === "loading") return <Splash />;
   if (gate.kind === "picker")
-    return <SchoolPicker mode={STATIC ? "local" : "server"} message={gate.message} school={gate.school} onDemo={openDemo} onSignedIn={() => void loadServer()} />;
+    return <SchoolPicker mode={STATIC ? "local" : "server"} demos={demos} message={gate.message} school={gate.school} onDemo={openDemo} onSignedIn={() => void loadServer()} />;
 
   if (gate.kind === "two-step")
     return (

@@ -202,6 +202,8 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
     );
     const userId = user!.id;
     const existing = await t.one<{ id: string }>("SELECT id FROM memberships WHERE school_id = $1 AND user_id = $2", [schoolId, userId]);
+    // The address may have been given to somebody new since: a Google or Clever account linked before must not open this one.
+    await t.run("DELETE FROM identities WHERE school_id = $1 AND user_id = $2", [schoolId, userId]);
 
     let studentId: string | null = null;
     let teacherId: string | null = null;
@@ -218,7 +220,7 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
     }
     const membershipId = existing?.id ?? newId("m");
     await t.run(
-      "INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7) ON CONFLICT (school_id, user_id) DO UPDATE SET role = excluded.role, student_id = excluded.student_id, teacher_id = excluded.teacher_id, status = 'active'",
+      "INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7) ON CONFLICT (school_id, user_id) DO UPDATE SET role = excluded.role, student_id = excluded.student_id, teacher_id = excluded.teacher_id, status = 'active', removed_by = NULL",
       [membershipId, schoolId, userId, inv.role, studentId, teacherId, now],
     );
     await t.run("UPDATE invitations SET accepted_at = $1 WHERE id = $2", [now, inv.id]);
@@ -302,7 +304,7 @@ export async function removeMember(db: Db, session: Session, membershipId: strin
     await requireRealSchool(t);
     if (membershipId === session.membershipId) throw new HttpError(400, "You can't remove yourself. Ask another administrator.");
     const m = await findMember(t, membershipId);
-    await t.run("UPDATE memberships SET status = 'removed' WHERE id = $1", [membershipId]);
+    await t.run("UPDATE memberships SET status = 'removed', removed_by = $2 WHERE id = $1", [membershipId, session.userName]);
     await t.run("DELETE FROM sessions WHERE membership_id = $1", [membershipId]);
     await t.run("UPDATE invitations SET revoked_at = $1 WHERE school_id = $2 AND user_id = $3 AND accepted_at IS NULL AND revoked_at IS NULL", [Date.now(), t.schoolId, m.user_id]);
     await rosterChanged(t);

@@ -15,6 +15,8 @@ x-app: &app-env
   REALPASS_ERROR_WEBHOOK: ${REALPASS_ERROR_WEBHOOK:-}
   SMTP_URL: ${SMTP_URL:-}
   MAIL_FROM: ${MAIL_FROM:-}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
 
 # The owner's password goes to the commands only, never to the running app.
 x-owner: &owner-env
@@ -68,12 +70,13 @@ services:
     depends_on: { migrate: { condition: service_completed_successfully } }
 
   # A backup every 24 hours, each one restored into a temporary database to prove that it works.
-  # They stay on this machine: copy them somewhere else as well (docs/backup-and-recovery.md).
+  # Then the nightly update of people, for schools that turned it on: after the backup, so it can be undone.
+  # Backups stay on this machine: copy them somewhere else as well (docs/backup-and-recovery.md).
   backups:
     <<: *locked-down
     image: realpass-jobs
     restart: unless-stopped
-    command: ["sh", "-c", "while true; do npm run -s db:backup -- --check; sleep 86400; done"]
+    command: ["sh", "-c", "while true; do npm run -s db:backup -- --check; npm run -s roster:sync; sleep 86400; done"]
     environment: *owner-env
     volumes: ["backups:/backups"]
     networks: [inside, outside]

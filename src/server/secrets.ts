@@ -45,6 +45,7 @@ export function decryptSecret(value: string, belongsTo: string): string {
 const KEPT = [
   { table: "users", column: "totp_secret", owner: "id" },
   { table: "users", column: "totp_pending", owner: "id" },
+  { table: "connections", column: "refresh_token", owner: "school_id || ':' || provider" },
 ];
 
 /** Saves every secret again with the current key. Needs the database owner, because it goes through every school. */

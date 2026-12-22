@@ -10,6 +10,7 @@
  *   npm run account:reset -- --code LHS-2027 --email principal@example.org [--two-step-off]
  *        a reset link for someone nobody else at the school can help
  *   npm run maintenance                     remove what is past its retention time (the server also does this hourly)
+ *   npm run roster:sync                     nightly update of people from Google, for schools that turned it on
  *   npm run db:backup -- [FOLDER] [--check] encrypted backup, old ones removed; --check also test-restores it (owner)
  *   npm run db:backup-check -- [FILE|FOLDER]  restore into a temporary database and compare (owner)
  *   npm run db:restore -- FILE              restore into a new, empty database (owner)
@@ -24,6 +25,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { serverReset } from "@/server/account";
 import { checkBackup, createBackup, listBackups, pruneBackups, restoreBackup } from "@/server/backup";
+import { syncAll } from "@/server/connections";
 import { closeDb, connect, getDb } from "@/server/db";
 import { log } from "@/server/log";
 import { finishJob, runMaintenance, startJob } from "@/server/maintenance";
@@ -104,6 +106,14 @@ async function main() {
       const r = await runMaintenance(getDb(), { force: true });
       console.log(`Removed ${r.removed} records that were due. ${r.failed ? `${r.failed} schools failed, see above.` : ""}`);
       if (r.failed) process.exitCode = 1;
+      return;
+    }
+    case "roster-sync": {
+      await startJob(getDb(), "roster");
+      const r = await syncAll(getDb());
+      await finishJob(getDb(), "roster", r.stopped === 0, `${r.done} updated, ${r.stopped} stopped`);
+      console.log(`${r.done} schools updated.${r.stopped ? ` ${r.stopped} stopped: their administrators see why in Settings, Google and Clever.` : ""}`);
+      if (r.stopped) process.exitCode = 1;
       return;
     }
     case "backup": {

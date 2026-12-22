@@ -6,6 +6,7 @@
  * Every change is written in the sign-in record the school's administrators see.
  */
 import { isObj, str, ValidationError } from "@/lib/commands";
+import { PROVIDER_NAME, type Provider } from "@/lib/providers";
 import { signInRules, twoStepRequired } from "@/lib/sign-in-rules";
 import { SERVER_COMMAND, recordAccess, recordFailedSignIn } from "./access-log";
 import { asAdmin, findMember, requireRealSchool } from "./accounts";
@@ -56,6 +57,7 @@ export interface AccountInfo {
   name: string;
   email: string;
   hasPassword: boolean;
+  signsInWith: Provider[];
   passwordChangedAt: number | null;
   twoStep: { on: boolean; required: boolean; available: boolean; recoveryCodesLeft: number };
   sessions: { id: string; current: boolean; device: string; network: string | null; since: number; lastSeenAt: number }[];
@@ -78,6 +80,7 @@ export async function accountInfo(db: Db, session: Session): Promise<AccountInfo
       name: session.userName,
       email: session.email ?? "",
       hasPassword: session.hasPassword,
+      signsInWith: (await t.all<{ provider: Provider }>("SELECT provider FROM identities WHERE school_id = $1 AND user_id = $2 ORDER BY provider", [t.schoolId, session.userId])).map((x) => x.provider),
       passwordChangedAt: u.password_changed_at,
       twoStep: { on: session.twoStep, required: twoStepRequired(rules, session.role), available: secretsReady(), recoveryCodesLeft: u.codes },
       sessions: rows.map((r) => ({ id: r.id, current: r.id === session.id, device: r.device ?? "Unknown device", network: r.network, since: r.created_at, lastSeenAt: r.last_seen_at })),
@@ -241,7 +244,7 @@ export async function memberAction(db: Db, session: Session, body: unknown, v: V
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const id = str(body, "id", { max: 80 })!;
   const action = str(body, "action", { max: 20 });
-  if (action !== "reset-link" && action !== "sign-out" && action !== "two-step-off") throw new ValidationError("Unknown action");
+  if (action !== "reset-link" && action !== "sign-out" && action !== "two-step-off" && action !== "unlink") throw new ValidationError("Unknown action");
   if (session.role !== "admin") throw new HttpError(403, "Only administrators can manage people and devices.");
   // Both of these could be used to get into someone else's account.
   if (action !== "sign-out") await confirmIdentity(db, session, body.password, v);
@@ -252,6 +255,14 @@ export async function memberAction(db: Db, session: Session, body: unknown, v: V
     if (action === "sign-out") {
       const ended = await t.run("DELETE FROM sessions WHERE membership_id = $1", [id]);
       await recordAccess(t, "sessions.ended", { actor: session.userName, target: m.name, detail: `Everywhere (${ended})` });
+      return { m, ended };
+    }
+    if (action === "unlink") {
+      // For someone whose address moved to a new Google or Clever account. The next sign-in links the new one.
+      const ways = await t.all<{ provider: Provider }>("DELETE FROM identities WHERE school_id = $1 AND user_id = $2 RETURNING provider", [t.schoolId, m.user_id]);
+      if (!ways.length) throw new HttpError(409, "No Google or Clever account is linked to this person.");
+      const ended = await t.run("DELETE FROM sessions WHERE membership_id = $1", [id]);
+      await recordAccess(t, "account.linked", { actor: session.userName, target: m.name, detail: `${ways.map((w) => PROVIDER_NAME[w.provider]).join(" and ")} unlinked, and signed out everywhere` });
       return { m, ended };
     }
     if (action === "two-step-off") {

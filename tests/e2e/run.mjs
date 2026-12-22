@@ -12,10 +12,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { Client } from "pg";
+import { CLIENT } from "../fake-google.mjs";
 
 const args = process.argv.slice(2);
 const isStatic = args.includes("--static");
-const ALL = isStatic ? ["site", "demo", "mobile"] : ["security", "schools", "accounts", "setup", "demo", "monitor", "site", "mobile"];
+const ALL = isStatic ? ["site", "demo", "mobile"] : ["security", "schools", "accounts", "setup", "google", "demo", "monitor", "site", "mobile"];
 const suites = args.filter((a) => !a.startsWith("--"));
 const AT_ONCE = Number(process.env.E2E_AT_ONCE) || 3;
 /** Where the build is, when it isn't here. */
@@ -68,6 +69,7 @@ async function runSuite(name, i) {
     if (migrated.code) throw new Error(migrated.text);
     const env = { ...db, REALPASS_PUBLIC_URL: base };
     if (name === "accounts") Object.assign(env, { REALPASS_SECRET_KEY: randomBytes(32).toString("base64"), SMTP_URL: `smtp://127.0.0.1:${port + 5}`, MAIL_FROM: "RealPass <no-reply@realpass.test>", TEST_SMTP_PORT: String(port + 5) });
+    if (name === "google") Object.assign(env, { REALPASS_DEMO_SCHOOLS: "off", REALPASS_SECRET_KEY: randomBytes(32).toString("base64"), REALPASS_TEST_GOOGLE: `http://127.0.0.1:${port + 6}`, GOOGLE_CLIENT_ID: CLIENT.id, GOOGLE_CLIENT_SECRET: CLIENT.secret });
     const urls = name === "security" ? [port, port + 1] : [port];
     for (const p of urls) servers.push(await start(p, env));
     return await run(process.execPath, [`tests/e2e/${name}.cjs`, ...urls.map((p) => `http://localhost:${p}`)], env);

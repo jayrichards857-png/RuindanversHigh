@@ -1,6 +1,6 @@
 "use client";
 
-import { Cable, FileSpreadsheet, KeyRound, LifeBuoy, LogOut, Mail, Pencil, Search, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
+import { Cable, FileSpreadsheet, KeyRound, LifeBuoy, LogOut, Mail, Pencil, Search, ShieldOff, Unlink, Trash2, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { attempt, OneTimeSecret, PasswordPrompt } from "@/components/account";
 import { GroupHeading } from "@/components/destination";
@@ -482,17 +482,23 @@ const HomeroomSelect = ({ value, onChange }: Pick) => (
   </Select>
 );
 
+const ASK = {
+  "reset-link": { title: (n: string) => `Make a reset link for ${n}?`, text: "Whoever opens the link can set this person's password. Give it only to them.", action: "Make the link" },
+  "two-step-off": { title: (n: string) => `Turn off two-step sign-in for ${n}?`, text: "Only do this if you're sure it's really them asking. They can turn it on again with a new phone.", action: "Turn off" },
+  unlink: { title: (n: string) => `Unlink the account of ${n}?`, text: "The next person who signs in there with this email address becomes this person in RealPass. Someone without a password gets in right away.", action: "Unlink" },
+};
+
 /** For someone who can't get in: a reset link, two-step sign-in off, or signed out everywhere. */
 function SignInHelp({ member: m, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const { hasPassword } = useSession();
-  const [ask, setAsk] = useState<"reset-link" | "two-step-off" | null>(null);
+  const [ask, setAsk] = useState<keyof typeof ASK | null>(null);
   const [link, setLink] = useState<{ url: string; emailed: boolean } | null>(null);
   const run = async (action: string, password?: string): Promise<string | null> => {
     const r = await attempt<{ token?: string; emailed?: boolean; ended?: number }>("/api/members/help", { id: m.id, action, password });
     if (r.error !== undefined) return r.error;
     if (r.data.token) setLink({ url: `${window.location.origin}/app/reset#token=${r.data.token}`, emailed: Boolean(r.data.emailed) });
-    else toast(action === "sign-out" ? `${m.name} is signed out everywhere.` : `Two-step sign-in is off for ${m.name}.`);
+    else toast(action === "sign-out" ? `${m.name} is signed out everywhere.` : action === "unlink" ? `${m.name} is unlinked. The next sign-in links the new account.` : `Two-step sign-in is off for ${m.name}.`);
     setAsk(null);
     onDone();
     return null;
@@ -500,10 +506,10 @@ function SignInHelp({ member: m, onClose, onDone }: { member: Member; onClose: (
   if (ask)
     return (
       <PasswordPrompt
-        title={ask === "reset-link" ? `Make a reset link for ${m.name}?` : `Turn off two-step sign-in for ${m.name}?`}
-        description={ask === "reset-link" ? "Whoever opens the link can set this person's password. Give it only to them." : "Only do this if you're sure it's really them asking. They can turn it on again with a new phone."}
-        action={ask === "reset-link" ? "Make the link" : "Turn off"}
-        danger={ask === "two-step-off"}
+        title={ASK[ask].title(m.name)}
+        description={ASK[ask].text}
+        action={ASK[ask].action}
+        danger={ask !== "reset-link"}
         hasPassword={hasPassword}
         onClose={() => setAsk(null)}
         run={(password) => run(ask, password)}
@@ -525,6 +531,7 @@ function SignInHelp({ member: m, onClose, onDone }: { member: Member; onClose: (
       <ul className="divide-y divide-line">
         {row(KeyRound, "Forgot their password", "Makes a one-time link that lets them choose a new one. You never see it.", "Make reset link", () => setAsk("reset-link"))}
         {m.twoStep && row(ShieldOff, "Lost their phone", "Turns off two-step sign-in, so the password is enough again.", "Turn off two-step", () => setAsk("two-step-off"))}
+        {m.signsInWith.length > 0 && row(Unlink, `Has a new ${m.signsInWith.join(" or ")} account`, `Unlinks the old one and signs them out. ${m.signsInWith.join(" or ")} asks who they are the next time.`, "Unlink", () => setAsk("unlink"))}
         {row(LogOut, "Lost or shared a device", "Ends every sign-in they have now, on every device.", "Sign out everywhere", () => void run("sign-out").then((e) => e && toast(e, "warn")))}
       </ul>
       {link && <OneTimeSecret label="Reset link (shown once)" value={link.url} note={link.emailed ? `Also emailed to ${m.email}. It works once, for 24 hours.` : `Give this link to ${m.name} yourself, in person or by school email. It works once, for 24 hours.`} />}

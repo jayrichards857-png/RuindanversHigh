@@ -9,7 +9,7 @@ import { StaleSaveError } from "./repo";
 import { BROWSER_COOKIE, BROWSER_DAYS, LimitError } from "./limits";
 import { HttpError } from "./errors";
 import { log } from "./log";
-import type { SignInResult } from "./sign-in";
+import type { Opened, SignInResult } from "./sign-in";
 
 const MAX_BODY = 64 * 1024;
 
@@ -79,18 +79,28 @@ export function sessionCookie(req: Request, token: string, expiresAt: number) {
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure(req)}`;
 }
 
+export const signInCookies = (req: Request, r: Opened) => [sessionCookie(req, r.token, r.expiresAt), ...(r.browser ? [browserCookie(req, r.browser)] : [])];
+
+/** Whoever was signed in on this browser before. */
+export async function endOldSession(req: Request) {
+  const old = await currentSession(req);
+  if (old) await deleteSession(getDb(), old);
+}
+
 /** Answers a finished sign-in: sets the two cookies, or asks for the two-step code. */
 export async function signedIn(req: Request, r: SignInResult) {
   if (r.kind === "code") return json({ ok: true, needCode: true, challenge: r.challenge });
-  const old = await currentSession(req); // whoever was signed in on this browser before
-  if (old) await deleteSession(getDb(), old);
-  return json({ ok: true, school: r.school }, 200, {}, [sessionCookie(req, r.token, r.expiresAt), browserCookie(req, r.browser)]);
+  await endOldSession(req);
+  return json({ ok: true, school: r.school }, 200, {}, signInCookies(req, r));
 }
 
 /** Marks this browser as one the account has used (see limits.ts). It does not sign anyone in. */
 export function browserCookie(req: Request, token: string) {
   return `${BROWSER_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${BROWSER_DAYS * 86_400}${secure(req)}`;
 }
+
+/** A sealed note for the few minutes someone is away at Google or Clever (see oidc.ts). Empty = remove it. */
+export const noteCookie = (req: Request, name: string, value: string, minutes: number) => `${name}=${value}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${value ? minutes * 60 : 0}${secure(req)}`;
 
 export function clearCookie(req: Request) {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure(req)}`;

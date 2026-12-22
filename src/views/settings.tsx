@@ -1,6 +1,6 @@
 "use client";
 
-import { Building, CalendarClock, Cctv, CircleCheck, ClipboardList, FlaskConical, GraduationCap, KeyRound, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { Building, CalendarClock, Cctv, CircleCheck, ClipboardList, FlaskConical, GraduationCap, KeyRound, Link2, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { ChangeList } from "@/components/change-list";
 import { GroupHeading, GroupRow } from "@/components/destination";
@@ -17,11 +17,12 @@ import { LingerLimit } from "./hallways";
 import { WEEKDAY_LABEL, fromTimeInput, scheduleForDate, toTimeInput, validatePeriods } from "@/lib/schedule";
 import type { BellPeriod, BellSchedule, Permissions, Role, Settings, SignInRules, Weekday } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
+import { backFromProvider, Connections } from "@/components/connections";
 import { useDemo, useNow, useSession } from "@/state/demo";
 import { takeSection } from "@/state/prefill";
 import { navigateTo } from "@/state/router";
 
-type Category = "account" | "signin" | "school" | "rules" | "bathrooms" | "demo" | "schedules" | "permissions" | "privacy";
+type Category = "account" | "connections" | "signin" | "school" | "rules" | "bathrooms" | "demo" | "schedules" | "permissions" | "privacy";
 
 const SECTIONS: { value: Category; label: string; description: string; icon: typeof Users; group: "everyday" | "advanced" }[] = [
   { value: "account", label: "Your account", description: "Password, two-step sign-in, devices", icon: KeyRound, group: "everyday" },
@@ -31,12 +32,13 @@ const SECTIONS: { value: Category; label: string; description: string; icon: typ
   { value: "demo", label: "Demo and pause", description: "Pause the simulation, reset the demo", icon: FlaskConical, group: "everyday" },
   { value: "schedules", label: "Bell schedules", description: "Periods and which days use them", icon: CalendarClock, group: "advanced" },
   { value: "permissions", label: "Permissions", description: "What teachers and staff can do", icon: Users, group: "advanced" },
+  { value: "connections", label: "Google and Clever", description: "Sign-in and people from your district", icon: Link2, group: "advanced" },
   { value: "signin", label: "Sign-in rules", description: "Automatic sign-out, two-step sign-in", icon: ShieldCheck, group: "advanced" },
   { value: "privacy", label: "Privacy", description: "Data kept, cameras, safeguards", icon: Lock, group: "advanced" },
 ];
 
 /** Demo accounts have no password, so these are for real schools. */
-const ACCOUNT_SECTIONS: Category[] = ["account", "signin"];
+const ACCOUNT_SECTIONS: Category[] = ["account", "connections", "signin"];
 
 const TIMEZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 
@@ -1064,7 +1066,7 @@ function TeacherPermissions() {
 export function SettingsView() {
   const { state } = useDemo();
   const session = useSession();
-  const [cat, setCat] = useState<Category>(() => takeSection<Category>("preferences", "school"));
+  const [cat, setCat] = useState<Category>(() => (backFromProvider() ? "connections" : takeSection<Category>("preferences", "school")));
   const sections = SECTIONS.filter((x) => (session.demo ? !ACCOUNT_SECTIONS.includes(x.value) : x.value !== "demo"));
   const current = sections.find((x) => x.value === cat) ?? sections.find((x) => x.value === "school")!;
   if (state.role !== "admin") {
@@ -1124,6 +1126,7 @@ export function SettingsView() {
         <section aria-label={current.label} className="min-w-0">
           <h2 className="sr-only">{current.label}</h2>
           {current.value === "account" && <YourAccount />}
+          {current.value === "connections" && <Connections />}
           {current.value === "signin" && <SignInRulesCategory />}
           {current.value === "school" && <SchoolInfo />}
           {current.value === "schedules" && (

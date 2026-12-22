@@ -11,10 +11,11 @@ const FACILITY_IDS = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "
 const SETTINGS_KEYS: (keyof Settings)[] = [
   "autoApproval", "autoDecideSeconds", "pendingExpiryMinutes", "backgroundActivity", "cameraFeedRunning", "simulationPaused", "aiAlerts",
   "classPassLimit", "classLimits", "maxSchoolwidePasses", "busyThresholdPct", "congestedThresholdPct", "facilityCapacity", "policies",
-  "escalation", "periodRules", "gradeRules", "schedule", "general", "permissions", "privacy", "lingerMinutes",
+  "escalation", "periodRules", "gradeRules", "schedule", "general", "permissions", "privacy", "lingerMinutes", "signIn",
 ];
 const ESCALATION = ["reminderBeforeMin", "overdueGraceMin", "unresolvedAfterMin", "returnConfirmMin"];
 const PERIODS = ["first", "morning", "lunch", "afternoon", "passing", "dismissal"];
+const ROLES = ["student", "teacher", "admin"];
 const GRADES = ["9", "10", "11", "12"];
 const WEEKDAYS = ["1", "2", "3", "4", "5"];
 const PERMISSIONS = ["teacherSetClassLimit", "teacherGrantExtensions", "teacherEndPasses", "teacherSeeOccupancy", "substituteApprove", "substituteViewHistory", "studentSelfReturn", "studentSeeOccupancy"];
@@ -131,5 +132,11 @@ export function validateSettings(input: unknown): Settings {
   num(pv, "anonymousEventRetentionHours", { min: 1, max: 720, int: true });
   num(pv, "auditRetentionYears", { min: 1, max: 20, int: true });
   oneOf(pv, "studentOccupancyDetail", ["level", "percent"] as const);
+  if (s.signIn !== undefined) {
+    const si = obj(s.signIn, "signIn", ["idleMinutes", "twoStep"]);
+    const idle = obj(si.idleMinutes, "idleMinutes", ROLES);
+    for (const k of ROLES) num(idle, k, { min: 5, max: 720, int: true });
+    oneOf(si, "twoStep", ["off", "admins", "staff"] as const);
+  }
   return s as unknown as Settings;
 }

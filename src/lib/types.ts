@@ -562,6 +562,14 @@ export interface Settings {
   general: GeneralSettings;
   permissions: Permissions;
   privacy: PrivacySettings;
+  /** Missing = the defaults in lib/sign-in-rules.ts. Real schools only. */
+  signIn?: SignInRules;
+}
+
+export interface SignInRules {
+  idleMinutes: Record<Role, number>;
+  /** Who must use two-step sign-in. */
+  twoStep: "off" | "admins" | "staff";
 }
 
 export interface Coverage {

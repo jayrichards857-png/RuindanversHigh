@@ -13,6 +13,7 @@
 import type { Session } from "./auth";
 import { inSchool, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
+import { networkOf } from "./network";
 
 /** The actor for things done with the command line on the server itself. */
 export const SERVER_COMMAND = "RealPass server command";
@@ -28,6 +29,13 @@ export type AccessEventType =
   | "sign-in.succeeded"
   | "sign-in.failed"
   | "sign-in.blocked"
+  | "password.changed"
+  | "password.reset-link"
+  | "password.reset"
+  | "two-step.on"
+  | "two-step.off"
+  | "two-step.recovery-used"
+  | "sessions.ended"
   | "sign-out";
 
 export interface AccessEvent {
@@ -43,23 +51,16 @@ export interface AccessEvent {
   network: string | null;
 }
 
-/** 192.0.2.44 → 192.0.2.x. Enough to tell "at school" from "somewhere else". */
-export function networkOf(address: string): string | null {
-  const v4 = /^(\d+\.\d+\.\d+)\.\d+$/.exec(address);
-  if (v4) return `${v4[1]}.x`;
-  return address.includes(":") ? `${address.split(":").slice(0, 3).join(":")}::x` : null;
-}
-
 export async function recordAccess(t: Tx, type: AccessEventType, e: { actor: string; target: string; detail?: string; address?: string }) {
   await t.run("INSERT INTO access_events (school_id, at, type, actor, target, detail, network) VALUES ($1, $2, $3, $4, $5, $6, $7)", [t.schoolId, Date.now(), type, e.actor, e.target, e.detail ?? null, e.address ? networkOf(e.address) : null]);
 }
 
 /** Records a wrong password for an account that exists. `blocked` when it was the last try allowed for now. */
-export async function recordFailedSignIn(db: Db, schoolId: string, user: { name: string; email: string }, blocked: boolean, address: string) {
+export async function recordFailedSignIn(db: Db, schoolId: string, user: { name: string; email: string }, blocked: boolean, address: string, what = "Wrong password") {
   await inSchool(db, schoolId, async (t) => {
     const entry = { actor: "Someone not signed in", target: user.name, address };
-    await recordAccess(t, "sign-in.failed", { ...entry, detail: `Wrong password (${user.email})` });
-    if (blocked) await recordAccess(t, "sign-in.blocked", { ...entry, detail: "Too many wrong passwords. No more tries for up to 15 minutes." });
+    await recordAccess(t, "sign-in.failed", { ...entry, detail: `${what} (${user.email})` });
+    if (blocked) await recordAccess(t, "sign-in.blocked", { ...entry, detail: "Too many wrong tries. No more for up to 15 minutes." });
   });
 }
 

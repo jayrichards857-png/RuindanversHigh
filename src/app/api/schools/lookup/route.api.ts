@@ -1,5 +1,6 @@
 import { getDb } from "@/server/db";
 import { demoEnabled, handle, json } from "@/server/http";
+import { mailReady } from "@/server/mail";
 import { findSchoolByCode } from "@/server/repo";
 import { seedDemoSchools } from "@/server/schools";
 
@@ -16,5 +17,5 @@ export const GET = handle(async (req) => {
   if (demoEnabled()) await seedDemoSchools(db);
   const school = await findSchoolByCode(db, code);
   if (!school || (school.is_demo && !demoEnabled())) return json({ error: "No school uses that code. Check it with your school office." }, 404);
-  return json({ code: school.code, name: school.name, demo: Boolean(school.is_demo) });
+  return json({ code: school.code, name: school.name, demo: Boolean(school.is_demo), emailReset: mailReady() });
 });

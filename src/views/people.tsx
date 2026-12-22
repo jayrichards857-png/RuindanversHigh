@@ -1,9 +1,10 @@
 "use client";
 
-import { Cable, Copy, KeyRound, Mail, Trash2, UserPlus, Users } from "lucide-react";
+import { Cable, KeyRound, LifeBuoy, LogOut, Mail, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { attempt, OneTimeSecret, PasswordPrompt } from "@/components/account";
 import { GroupHeading } from "@/components/destination";
-import { Field, Select, TextInput, useToast } from "@/components/overlay";
+import { Field, Modal, Select, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { formatClock } from "@/lib/format";
 import { FACILITIES, TEACHERS, bathroomGroups, getFacility } from "@/lib/school";
@@ -17,6 +18,7 @@ interface Member {
   email: string;
   demo: boolean;
   joinedAt: number;
+  twoStep: boolean;
   isYou: boolean;
 }
 interface Invitation {
@@ -67,6 +69,7 @@ function ServerPeople({ demo }: { demo: boolean }) {
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [helping, setHelping] = useState<Member | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => Promise<void> } | null>(null);
 
   const load = useCallback(async () => {
@@ -124,6 +127,11 @@ function ServerPeople({ demo }: { demo: boolean }) {
                     <div className="truncate text-xs text-ink-3">{m.demo ? "Fictional demo account" : m.email}</div>
                   </div>
                   <Badge tone={m.role === "admin" ? "navy" : m.role === "teacher" ? "brand" : "neutral"}>{ROLE_LABEL[m.role]}</Badge>
+                  {!demo && !m.isYou && (
+                    <Button variant="ghost" size="sm" icon={LifeBuoy} aria-label={`Help ${m.name} sign in`} onClick={() => setHelping(m)}>
+                      Sign-in help
+                    </Button>
+                  )}
                   {!demo && !m.isYou && (
                     <Button
                       variant="ghost"
@@ -202,6 +210,8 @@ function ServerPeople({ demo }: { demo: boolean }) {
         </div>
       )}
 
+      {helping && <SignInHelp member={helping} onClose={() => setHelping(null)} onDone={load} />}
+
       {confirm && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-navy-950/40 p-4" onMouseDown={() => setConfirm(null)}>
           <div role="alertdialog" aria-modal="true" aria-labelledby="people-confirm" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
@@ -230,29 +240,54 @@ function ServerPeople({ demo }: { demo: boolean }) {
   );
 }
 
-function OneTimeSecret({ label, value, note }: { label: string; value: string; note: string }) {
+/** For someone who can't get in: a reset link, two-step sign-in off, or signed out everywhere. */
+function SignInHelp({ member: m, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  return (
-    <div className="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-3">
-      <div className="text-[13px] font-semibold text-ink">{label}</div>
-      <div className="mt-1 flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1.5 font-mono text-[12px] text-ink ring-1 ring-line">{value}</code>
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={Copy}
-          onClick={() => {
-            void navigator.clipboard?.writeText(value).then(
-              () => toast("Copied.", "good"),
-              () => toast("Couldn't copy. Select the text and copy it.", "warn"),
-            );
-          }}
-        >
-          Copy
-        </Button>
+  const { hasPassword } = useSession();
+  const [ask, setAsk] = useState<"reset-link" | "two-step-off" | null>(null);
+  const [link, setLink] = useState<{ url: string; emailed: boolean } | null>(null);
+  const run = async (action: string, password?: string): Promise<string | null> => {
+    const r = await attempt<{ token?: string; emailed?: boolean; ended?: number }>("/api/members/help", { id: m.id, action, password });
+    if (r.error !== undefined) return r.error;
+    if (r.data.token) setLink({ url: `${window.location.origin}/app/reset#token=${r.data.token}`, emailed: Boolean(r.data.emailed) });
+    else toast(action === "sign-out" ? `${m.name} is signed out everywhere.` : `Two-step sign-in is off for ${m.name}.`);
+    setAsk(null);
+    onDone();
+    return null;
+  };
+  if (ask)
+    return (
+      <PasswordPrompt
+        title={ask === "reset-link" ? `Make a reset link for ${m.name}?` : `Turn off two-step sign-in for ${m.name}?`}
+        description={ask === "reset-link" ? "Whoever opens the link can set this person's password. Give it only to them." : "Only do this if you're sure it's really them asking. They can turn it on again with a new phone."}
+        action={ask === "reset-link" ? "Make the link" : "Turn off"}
+        danger={ask === "two-step-off"}
+        hasPassword={hasPassword}
+        onClose={() => setAsk(null)}
+        run={(password) => run(ask, password)}
+      />
+    );
+  const row = (icon: typeof KeyRound, title: string, text: string, label: string, onClick: () => void) => (
+    <li className="flex flex-wrap items-center gap-3 py-3">
+      <div className="min-w-0 flex-1 basis-56">
+        <div className="text-sm font-semibold text-ink">{title}</div>
+        <p className="text-[13px] text-ink-3">{text}</p>
       </div>
-      <p className="mt-1.5 text-xs text-ink-3">{note}</p>
-    </div>
+      <Button variant="secondary" size="sm" icon={icon} onClick={onClick}>
+        {label}
+      </Button>
+    </li>
+  );
+  return (
+    <Modal title={`Sign-in help for ${m.name}`} description={m.email} onClose={onClose}>
+      <ul className="divide-y divide-line">
+        {row(KeyRound, "Forgot their password", "Makes a one-time link that lets them choose a new one. You never see it.", "Make reset link", () => setAsk("reset-link"))}
+        {m.twoStep && row(ShieldOff, "Lost their phone", "Turns off two-step sign-in, so the password is enough again.", "Turn off two-step", () => setAsk("two-step-off"))}
+        {row(LogOut, "Lost or shared a device", "Ends every sign-in they have now, on every device.", "Sign out everywhere", () => void run("sign-out").then((e) => e && toast(e, "warn")))}
+      </ul>
+      {link && <OneTimeSecret label="Reset link (shown once)" value={link.url} note={link.emailed ? `Also emailed to ${m.email}. It works once, for 24 hours.` : `Give this link to ${m.name} yourself, in person or by school email. It works once, for 24 hours.`} />}
+      <p className="mt-3 text-xs text-ink-3">Everything here is written down in Change history, People and sign-ins.</p>
+    </Modal>
   );
 }
 
@@ -268,7 +303,7 @@ function InviteCard({ onDone }: { onDone: () => void }) {
   const [floor, setFloor] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; emailed: string | null } | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -279,10 +314,10 @@ function InviteCard({ onDone }: { onDone: () => void }) {
     if (role === "student") Object.assign(body, { grade: Number(grade), teacherId });
     if (role === "teacher") Object.assign(body, { title, subject, room, floor: Number(floor) });
     try {
-      const r = await api<{ token: string }>("/api/invitations", body);
+      const r = await api<{ token: string; emailed: boolean }>("/api/invitations", body);
       if (!r.ok) setError(r.data.error ?? "Couldn't create the invitation.");
       else {
-        setLink(`${window.location.origin}/app/invite#token=${r.data.token}`);
+        setLink({ url: `${window.location.origin}/app/invite#token=${r.data.token}`, emailed: r.data.emailed ? email : null });
         setName("");
         setEmail("");
         onDone();
@@ -368,7 +403,13 @@ function InviteCard({ onDone }: { onDone: () => void }) {
           {busy ? "Creating…" : "Create invitation link"}
         </Button>
       </form>
-      {link && <OneTimeSecret label="Invitation link (shown once)" value={link} note="RealPass doesn't send email yet. Copy this link and send it to the person yourself. It works once and expires in 7 days." />}
+      {link && (
+        <OneTimeSecret
+          label="Invitation link (shown once)"
+          value={link.url}
+          note={link.emailed ? `Emailed to ${link.emailed}. You can also copy it here. It works once and expires in 7 days.` : "This server isn't set up to send email. Copy this link and send it to the person yourself. It works once and expires in 7 days."}
+        />
+      )}
     </Card>
   );
 }

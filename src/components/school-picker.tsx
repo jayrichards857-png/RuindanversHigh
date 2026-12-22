@@ -1,14 +1,24 @@
 "use client";
 
 import { ArrowLeft, GraduationCap, KeyRound, Presentation, School, ShieldCheck, type LucideIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DEMO_SCHOOLS, isDemoCode, type DemoCode } from "@/lib/demo-schools";
 import type { Role } from "@/lib/types";
 import { siteHref } from "@/site/links";
 import { api } from "@/state/demo";
+import { attempt, FormError } from "./account";
 import { BrandMark } from "./brand";
 import { Field, TextInput } from "./overlay";
-import { Badge, Button, cx } from "./ui";
+import { Badge, Button } from "./ui";
+
+/** What the server says about a school code. */
+interface Found {
+  code: string;
+  name: string;
+  demo: boolean;
+  /** This server can email password reset links. */
+  emailReset: boolean;
+}
 
 const ROLES: { role: Role; label: string; icon: LucideIcon; hint: string }[] = [
   { role: "student", label: "Student", icon: GraduationCap, hint: "Request a pass and check back in" },
@@ -24,16 +34,19 @@ const ROLES: { role: Role; label: string; icon: LucideIcon; hint: string }[] = [
 export function SchoolPicker({
   mode,
   message,
+  school,
   onDemo,
   onSignedIn,
 }: {
   mode: "server" | "local";
   message?: string;
+  /** Go straight to signing in to this school (after being signed out of it). */
+  school?: string;
   onDemo: (code: DemoCode, role: Role) => Promise<string | null>;
   onSignedIn: () => void;
 }) {
   const [code, setCode] = useState("");
-  const [found, setFound] = useState<{ code: string; name: string; demo: boolean } | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // Errors from the school-code box are shown next to it, not at the top.
@@ -50,21 +63,21 @@ export function SchoolPicker({
     }
   };
 
-  const lookup = async (e: FormEvent) => {
-    e.preventDefault();
-    const c = code.trim().toUpperCase();
+  const lookup = async (e?: FormEvent, typed = code) => {
+    e?.preventDefault();
+    const c = typed.trim().toUpperCase();
     setError(null);
     setFound(null);
     setCodeError(true);
     if (!c) return setError("Enter your school code.");
     if (mode === "local") {
-      if (isDemoCode(c)) setFound({ code: c, name: DEMO_SCHOOLS.find((s) => s.code === c)!.name, demo: true });
+      if (isDemoCode(c)) setFound({ code: c, name: DEMO_SCHOOLS.find((s) => s.code === c)!.name, demo: true, emailReset: false });
       else setError("This offline preview only includes the three demo schools. Real schools sign in on a RealPass server.");
       return;
     }
     setBusy("lookup");
     try {
-      const r = await api<{ code: string; name: string; demo: boolean }>(`/api/schools/lookup?code=${encodeURIComponent(c)}`);
+      const r = await api<Found>(`/api/schools/lookup?code=${encodeURIComponent(c)}`);
       if (r.ok) setFound(r.data);
       else setError(r.data.error ?? "No school uses that code.");
     } catch {
@@ -73,6 +86,18 @@ export function SchoolPicker({
       setBusy(null);
     }
   };
+
+  // A link can name the school (/app?school=CODE). That only saves typing the code.
+  const linked = useRef(false);
+  useEffect(() => {
+    const c = school ?? new URLSearchParams(window.location.search).get("school");
+    if (!c || linked.current) return;
+    linked.current = true;
+    void Promise.resolve().then(() => {
+      setCode(c.slice(0, 40));
+      return lookup(undefined, c);
+    });
+  });
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -188,25 +213,36 @@ export function SchoolPicker({
   );
 }
 
-function SignInForm({ school, onSignedIn }: { school: { code: string; name: string }; onSignedIn: () => void }) {
+function SignInForm({ school, onSignedIn }: { school: Found; onSignedIn: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [forgot, setForgot] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    try {
-      const r = await api("/api/auth/login", { code: school.code, email, password });
-      if (r.ok) onSignedIn();
-      else setError(r.data.error ?? "Couldn't sign in.");
-    } catch {
-      setError("Couldn't reach the RealPass server.");
-    } finally {
-      setBusy(false);
-    }
+    const r = await attempt<{ needCode?: boolean; challenge: string }>("/api/auth/login", { code: school.code, email, password });
+    setBusy(false);
+    if (r.error !== undefined) return setError(r.error);
+    setPassword("");
+    if (r.data.needCode) setChallenge(r.data.challenge);
+    else onSignedIn();
   };
+  if (challenge)
+    return (
+      <CodeForm
+        challenge={challenge}
+        onSignedIn={onSignedIn}
+        onBack={(message) => {
+          setChallenge(null);
+          setError(message ?? null);
+        }}
+      />
+    );
+  if (forgot) return <ForgotForm school={school} email={email} onBack={() => setForgot(false)} />;
   return (
     <form onSubmit={submit} className="mt-5 grid gap-3 border-t border-line pt-4">
       <p className="text-sm text-ink">
@@ -218,15 +254,113 @@ function SignInForm({ school, onSignedIn }: { school: { code: string; name: stri
       <Field label="Password">
         <TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required className="h-11" />
       </Field>
-      {error && (
-        <p role="alert" className="text-sm font-medium text-crit-ink">
-          {error}
-        </p>
-      )}
-      <Button type="submit" className={cx("h-11")} disabled={busy}>
+      <FormError>{error}</FormError>
+      <Button type="submit" className="h-11" disabled={busy}>
         {busy ? "Signing in…" : "Sign in"}
       </Button>
-      <p className="text-xs text-ink-3">New to RealPass? Your administrator sends you an invitation link to set your password.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3">
+        <span>New to RealPass? Your administrator sends you an invitation link.</span>
+        <button type="button" onClick={() => setForgot(true)} className="text-sm font-semibold text-brand-700 hover:underline">
+          Forgot your password?
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function CodeForm({ challenge, onSignedIn, onBack }: { challenge: string; onSignedIn: () => void; onBack: (message?: string) => void }) {
+  const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const r = await attempt("/api/auth/verify", { challenge, code });
+    setBusy(false);
+    if (r.error === undefined) return onSignedIn();
+    if (r.error.includes("too long")) return onBack(r.error);
+    setError(r.error);
+  };
+  return (
+    <form onSubmit={submit} className="mt-5 grid gap-3 border-t border-line pt-4">
+      <p className="text-sm text-ink">{recovery ? "Type one of the recovery codes you saved. It works once." : "Open your authenticator app and type the 6-digit code for RealPass."}</p>
+      <Field label={recovery ? "Recovery code" : "6-digit code"}>
+        <TextInput key={String(recovery)} autoFocus required value={code} onChange={(e) => setCode(e.target.value)} inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" className="h-11 font-mono tracking-widest" />
+      </Field>
+      <FormError>{error}</FormError>
+      <Button type="submit" className="h-11" disabled={busy}>
+        {busy ? "Checking…" : "Continue"}
+      </Button>
+      <div className="flex flex-wrap justify-between gap-2 text-sm font-semibold text-brand-700">
+        <button
+          type="button"
+          className="hover:underline"
+          onClick={() => {
+            setRecovery(!recovery);
+            setCode("");
+            setError(null);
+          }}
+        >
+          {recovery ? "Use the app instead" : "Lost your phone? Use a recovery code"}
+        </button>
+        <button type="button" className="hover:underline" onClick={() => onBack()}>
+          Start again
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ForgotForm({ school, email: typed, onBack }: { school: Found; email: string; onBack: () => void }) {
+  const [email, setEmail] = useState(typed);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await attempt("/api/auth/forgot", { code: school.code, email });
+    setBusy(false);
+    setError(r.error ?? null);
+    setSent(r.error === undefined);
+  };
+  const back = (
+    <button type="button" onClick={onBack} className="justify-self-start text-sm font-semibold text-brand-700 hover:underline">
+      Back to sign in
+    </button>
+  );
+  if (!school.emailReset)
+    return (
+      <div className="mt-5 grid gap-3 border-t border-line pt-4 text-sm text-ink-2">
+        <p>
+          <strong className="text-ink">Ask a RealPass administrator at {school.name}.</strong> They can make you a link to set a new password, in People and devices.
+        </p>
+        <p>Are you the only administrator? The person who runs your RealPass server can make the link.</p>
+        {back}
+      </div>
+    );
+  if (sent)
+    return (
+      <div className="mt-5 grid gap-3 border-t border-line pt-4 text-sm text-ink-2" role="status">
+        <p>
+          <strong className="text-ink">Check your email.</strong> If {email} has an account at {school.name}, a link is on its way. It works for one hour. Nothing after a few minutes? Look in spam, or ask your administrator.
+        </p>
+        {back}
+      </div>
+    );
+  return (
+    <form onSubmit={submit} className="mt-5 grid gap-3 border-t border-line pt-4">
+      <p className="text-sm text-ink">We&apos;ll email you a link to set a new password.</p>
+      <Field label="Your school email">
+        <TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required className="h-11" />
+      </Field>
+      <FormError>{error}</FormError>
+      <Button type="submit" className="h-11" disabled={busy}>
+        {busy ? "Sending…" : "Email me a link"}
+      </Button>
+      {back}
     </form>
   );
 }

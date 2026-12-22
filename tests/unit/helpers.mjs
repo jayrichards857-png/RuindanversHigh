@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { Client } from "pg";
 
+export { mailCatcher } from "../mail-catcher.mjs";
 export const PASSWORD = "correct-horse-9";
 const OWNER = process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres-dev@localhost:5432/postgres";
 const APP_USER = "realpass_test";
@@ -13,7 +14,8 @@ const ROUTES = {
   login: "auth/login", logout: "auth/logout", accept: "invitations/accept", preview: "invitations/preview", invite: "invitations",
   revokeInvite: "invitations/revoke", members: "members", removeMember: "members/remove", devices: "devices", revokeDevice: "devices/revoke",
   hardware: "hardware/occupancy", state: "state", command: "commands", enter: "demo/enter", session: "session", health: "health", access: "access-log",
-  lookup: "schools/lookup", switchRole: "demo/switch-role",
+  lookup: "schools/lookup", switchRole: "demo/switch-role", verify: "auth/verify", forgot: "auth/forgot", reset: "auth/reset", resetPreview: "auth/reset-preview",
+  account: "account", password: "account/password", twoStep: "account/two-step", sessions: "account/sessions", help: "members/help",
 };
 
 const urlOf = (base, database, user, password) => {

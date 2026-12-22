@@ -11,6 +11,7 @@ import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256,
 import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
 import { takeByAddress } from "./limits";
+import { publicUrl, sendMail } from "./mail";
 import { getSchool, upsertStudents, upsertTeachers } from "./repo";
 import { createInvitation, updateSchoolAsSystem, type InvitationInput } from "./schools";
 
@@ -71,8 +72,8 @@ export async function parseInvitation(t: Tx, body: unknown): Promise<InvitationI
   return { email, role, details };
 }
 
-export function inviteMember(db: Db, session: Session, body: unknown) {
-  return asAdmin(db, session, async (t) => {
+export async function inviteMember(db: Db, session: Session, body: unknown) {
+  const made = await asAdmin(db, session, async (t) => {
     await requireRealSchool(t);
     const input = await parseInvitation(t, body);
     const existing = await t.one("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND u.email = $2 AND m.status = 'active'", [t.schoolId, input.email]);
@@ -80,7 +81,17 @@ export function inviteMember(db: Db, session: Session, body: unknown) {
     const token = await createInvitation(t, input, { userId: session.userId, name: session.userName });
     return { token, email: input.email, role: input.role };
   });
+  return { ...made, emailed: await emailInvitation(session, made) };
 }
+
+/** Sends the link when the server can send email. False means the administrator has to pass it on. */
+export const emailInvitation = (by: Session, i: { token: string; email: string; role: Role }) =>
+  sendMail({
+    to: i.email,
+    subject: `Your RealPass invitation (${by.schoolName})`,
+    lines: [`${by.userName} invited you to RealPass at ${by.schoolName} (${ROLE_NAME[i.role].toLowerCase()}).`, "RealPass is how the school handles hall passes. The link works once, for 7 days."],
+    link: { label: "Set up your account", url: `${publicUrl()}/app/invite#token=${i.token}` },
+  });
 
 export function listInvitations(db: Db, session: Session) {
   return readAsAdmin(db, session, async (t) =>
@@ -103,6 +114,7 @@ export async function revokeInvitation(db: Db, session: Session, id: string) {
 
 interface InvitationRow {
   id: string;
+  school_name: string;
   school_id: string;
   email: string;
   role: Role;
@@ -113,7 +125,7 @@ interface InvitationRow {
 }
 
 async function findInvitation(t: Tx, token: string): Promise<InvitationRow> {
-  const inv = await t.one<InvitationRow>("SELECT * FROM invitations WHERE token_hash = $1", [sha256(token)]);
+  const inv = await t.one<InvitationRow>("SELECT i.*, s.name AS school_name FROM invitations i JOIN schools s ON s.id = i.school_id WHERE i.token_hash = $1", [sha256(token)]);
   if (!inv || inv.revoked_at) throw new HttpError(404, "This invitation link is not valid or was withdrawn.");
   if (inv.accepted_at) throw new HttpError(410, "This invitation has already been used. Sign in instead.");
   if (inv.expires_at <= Date.now()) throw new HttpError(410, "This invitation has expired. Ask your administrator for a new one.");
@@ -132,7 +144,7 @@ async function openInvitation(db: Db, token: string, address: string): Promise<{
     const schoolId = found.id;
     return { schoolId, inv: await inSchool(db, schoolId, (t) => findInvitation(t, token)) };
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404) await takeByAddress(db, "invitation", address, "Too many invitation links that don't exist were tried from this network.");
+    if (e instanceof HttpError && e.status === 404) await takeByAddress(db, "link", address, "Too many links that don't exist were tried from this network.");
     throw e;
   }
 }
@@ -150,14 +162,14 @@ export async function previewInvitation(db: Db, token: string, address: string) 
  * here. Someone who was removed and is invited again gets their old account
  * back with the new password.
  */
-export async function acceptInvitation(db: Db, body: unknown, address: string): Promise<{ schoolId: string; membershipId: string; userId: string }> {
+export async function acceptInvitation(db: Db, body: unknown, address: string): Promise<{ schoolId: string; membershipId: string; userId: string; name: string; email: string }> {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const token = str(body, "token", { max: 200 })!;
   const password = typeof body.password === "string" ? body.password : "";
   const typedName = str(body, "name", { max: 80, min: 2, optional: true });
 
-  const { schoolId } = await openInvitation(db, token, address);
-  const problem = passwordProblem(password);
+  const { schoolId, inv: opened } = await openInvitation(db, token, address);
+  const problem = passwordProblem(password, [typedName, opened.details_json.name, opened.email, opened.school_name]);
   if (problem) throw new ValidationError(problem);
   const passwordHash = await hashPassword(password); // slow, so before the school's turn is taken
 
@@ -169,13 +181,13 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
     const name = (typedName ?? details.name ?? "").trim();
     if (name.length < 2) throw new ValidationError("Please enter your name");
     const now = Date.now();
+    if (await t.one("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND u.email = $2 AND m.status = 'active'", [schoolId, inv.email])) throw new HttpError(409, "This person is already a member of this school. Sign in instead.");
     const user = await t.one<{ id: string }>(
-      "INSERT INTO users (id, school_id, email, name, password_hash, is_demo, created_at) VALUES ($1, $2, $3, $4, $5, false, $6) ON CONFLICT (school_id, email) DO UPDATE SET name = excluded.name, password_hash = excluded.password_hash RETURNING id",
+      "INSERT INTO users (id, school_id, email, name, password_hash, is_demo, created_at) VALUES ($1, $2, $3, $4, $5, false, $6) ON CONFLICT (school_id, email) DO UPDATE SET name = excluded.name, password_hash = excluded.password_hash, password_changed_at = excluded.created_at, totp_secret = NULL, totp_pending = NULL, totp_since = NULL, recovery_codes_json = NULL RETURNING id",
       [newId("usr"), schoolId, inv.email, name, passwordHash, now],
     );
     const userId = user!.id;
-    const existing = await t.one<{ id: string; status: string }>("SELECT id, status FROM memberships WHERE school_id = $1 AND user_id = $2", [schoolId, userId]);
-    if (existing?.status === "active") throw new HttpError(409, "This person is already a member of this school. Sign in instead.");
+    const existing = await t.one<{ id: string }>("SELECT id FROM memberships WHERE school_id = $1 AND user_id = $2", [schoolId, userId]);
 
     let studentId: string | null = null;
     let teacherId: string | null = null;
@@ -197,7 +209,7 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
     );
     await t.run("UPDATE invitations SET accepted_at = $1 WHERE id = $2", [now, inv.id]);
     await recordAccess(t, "member.joined", { actor: name, target: name, detail: `${ROLE_NAME[inv.role]}, ${inv.email}${details.name && details.name !== name ? `, invited as ${details.name}` : ""}`, address });
-    return { schoolId, membershipId, userId };
+    return { schoolId, membershipId, userId, name, email: inv.email };
   });
 }
 
@@ -206,11 +218,11 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
 export function listMembers(db: Db, session: Session) {
   return readAsAdmin(db, session, async (t) =>
     (
-      await t.all<{ id: string; role: Role; created_at: number; name: string; email: string | null; is_demo: boolean }>(
-        "SELECT m.id, m.role, m.created_at, u.name, u.email, u.is_demo FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.status = 'active' ORDER BY m.role, u.name",
+      await t.all<{ id: string; role: Role; created_at: number; name: string; email: string | null; is_demo: boolean; two_step: boolean }>(
+        "SELECT m.id, m.role, m.created_at, u.name, u.email, u.is_demo, u.totp_since IS NOT NULL AS two_step FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.status = 'active' ORDER BY m.role, u.name",
         [t.schoolId],
       )
-    ).map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, demo: r.is_demo, joinedAt: r.created_at, isYou: r.id === session.membershipId })),
+    ).map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, demo: r.is_demo, joinedAt: r.created_at, twoStep: r.two_step, isYou: r.id === session.membershipId })),
   );
 }
 

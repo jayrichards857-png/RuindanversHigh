@@ -100,6 +100,10 @@ export interface SessionInfo {
   userName: string;
   role: Role;
   canSwitchRole: boolean;
+  /** False for someone who only signs in with a connected school account. */
+  hasPassword: boolean;
+  /** The server can turn on two-step sign-in. */
+  twoStepAvailable: boolean;
   /** "simulated" for demo schools, "hardware" for real schools (counts only from approved devices). */
   simMode: SimState["mode"];
   /** Leave this school and return to the school selection screen. */
@@ -571,26 +575,46 @@ function SyncNotice({ message, onClose }: { message: string | null; onClose: () 
 /* Server backend                                                      */
 /* ------------------------------------------------------------------ */
 
-export async function api<T = unknown>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
+/**
+ * When someone last touched this page. Screens refresh by themselves every few
+ * seconds, so the server needs to be told when a person was really there:
+ * only that postpones the automatic sign-out.
+ */
+const activity = { last: 0 };
+
+function useActivity() {
+  useEffect(() => {
+    const seen = () => void (activity.last = Date.now());
+    seen();
+    const events = ["pointerdown", "pointermove", "keydown", "scroll"] as const;
+    for (const e of events) window.addEventListener(e, seen, { passive: true, capture: true });
+    return () => {
+      for (const e of events) window.removeEventListener(e, seen, { capture: true });
+    };
+  }, []);
+}
+
+type ApiData<T> = T & { error?: string; code?: string };
+
+export async function api<T = unknown>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: ApiData<T> }> {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? {} : { "content-type": "application/json", "x-realpass": "1" },
+    headers: body === undefined ? (Date.now() - activity.last < 60_000 ? { "x-realpass-active": "1" } : {}) : { "content-type": "application/json", "x-realpass": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     cache: "no-store",
   });
-  let data: T & { error?: string };
+  let data: ApiData<T>;
   try {
-    data = (await res.json()) as T & { error?: string };
+    data = (await res.json()) as ApiData<T>;
   } catch {
-    data = { error: "The server sent an unexpected response." } as T & {
-      error?: string;
-    };
+    data = { error: "The server sent an unexpected response." } as ApiData<T>;
   }
   return { ok: res.ok, status: res.status, data };
 }
 
 const POLL_MS = 2500;
+const ENDED = "You were signed out. Please sign in again.";
 
 export function ServerDemoProvider({ initial, onExit, children }: { initial: Snapshot; onExit: (message?: string) => void; children: ReactNode }) {
   const [snap, setSnap] = useState(initial);
@@ -603,6 +627,8 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   const pending = useRef(0);
   const epoch = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
+
+  useActivity();
 
   // Install this school's directory (people, places) before anything renders.
   applyDirectory(snap.directory);
@@ -642,7 +668,9 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
         if (stop) return;
         // A poll that overlapped a change says nothing reliable; the next one will.
         if (started !== epoch.current || pending.current > 0) return;
-        if (r.status === 401) return exitRef.current("Your session ended. Please choose your school again.");
+        if (r.status === 401) return exitRef.current(ENDED);
+        // The school just started requiring two-step sign-in: the start screen handles it.
+        if (r.data.code === "two-step-setup") return window.location.reload();
         if (r.ok && started === epoch.current && pending.current === 0) accept(r.data.snapshot);
       } catch {
         /* offline for a moment: keep showing the last copy */
@@ -678,7 +706,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
     (cmd: Command) =>
       run(async () => {
         const r = await api<{ snapshot: Snapshot }>("/api/commands", cmd);
-        if (r.status === 401) return exitRef.current("Your session ended. Please choose your school again.");
+        if (r.status === 401) return exitRef.current(ENDED);
         if (r.ok) {
           // Later queued changes are already applied locally; let the last one settle the view.
           if (pending.current === 1) accept(r.data.snapshot);
@@ -742,6 +770,8 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
       userName: snap.session.userName,
       role: state.role,
       canSwitchRole: snap.session.canSwitchRole,
+      hasPassword: snap.session.hasPassword,
+      twoStepAvailable: snap.session.twoStepAvailable,
       simMode: snap.sim.mode,
       exit: () => {
         void api("/api/auth/logout", {}).finally(() => exitRef.current());
@@ -754,7 +784,26 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
     <Providers state={state} actions={actions} now={now} views={views} controls={controls} session={session} zones={snap.sim.zones ?? null}>
       {children}
       <SyncNotice message={notice} onClose={() => setNotice(null)} />
+      {snap.session.idleMinutes > 0 && <IdleNotice minutes={snap.session.idleMinutes} />}
     </Providers>
+  );
+}
+
+/** A warning about two minutes before the server signs out someone who has stopped using the page. */
+function IdleNotice({ minutes }: { minutes: number }) {
+  const [soon, setSoon] = useState(false);
+  useEffect(() => {
+    const id = window.setInterval(() => setSoon(Date.now() - activity.last > (minutes - 2) * MIN), 1000);
+    return () => window.clearInterval(id);
+  }, [minutes]);
+  if (!soon) return null;
+  return (
+    <div role="alertdialog" aria-label="Still there?" className="fixed inset-x-3 bottom-20 z-[60] mx-auto flex max-w-lg items-center gap-3 rounded-xl bg-navy-950 px-4 py-3 text-sm text-white shadow-lg md:bottom-6">
+      <span className="flex-1">Still there? You&apos;ll be signed out soon to keep this account safe.</span>
+      <button type="button" onClick={() => void (activity.last = Date.now())} className="rounded-lg bg-white px-3 py-2 font-semibold text-navy-950">
+        Stay signed in
+      </button>
+    </div>
   );
 }
 
@@ -903,6 +952,8 @@ export function LocalDemoProvider({ code, role, resume = false, onExit, children
       userName: "",
       role: world.state.role,
       canSwitchRole: true,
+      hasPassword: false,
+      twoStepAvailable: false,
       simMode: "simulated",
       exit: onExit,
     }),

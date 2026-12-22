@@ -19,7 +19,7 @@ import { Pool, types, escapeLiteral, type PoolClient, type PoolConfig } from "pg
 types.setTypeParser(20, Number); // BIGINT: our times and counters fit in a JavaScript number
 
 /** The newest file in db/migrations. A test checks that this is up to date. */
-export const LATEST_MIGRATION = "0001_initial";
+export const LATEST_MIGRATION = "0002_accounts";
 
 export interface Queryable {
   all<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;

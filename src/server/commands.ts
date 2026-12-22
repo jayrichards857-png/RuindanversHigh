@@ -10,8 +10,10 @@ import { reducer, type Action, type Actor } from "@/lib/reducer";
 import { findTeacher, getDestination, getStudent, PERSONA, STUDENTS } from "@/lib/school";
 import { actorFor, chatIdentity } from "@/lib/actors";
 import type { DemoState, FacilityId, Pass, Settings } from "@/lib/types";
+import { signInRules } from "@/lib/sign-in-rules";
 import { HttpError } from "./errors";
 import type { UnitContext } from "./schools";
+import { secretsReady } from "./secrets";
 import { SIMULATION_KEYS, checkPatchKeys, validatePolicy, validateSettings } from "./validate-settings";
 
 const forbid = (msg = "You don't have permission to do that."): never => {
@@ -135,6 +137,14 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
         if ([...changedKeys].some((k) => k !== myTeacher)) forbid("Teachers can only change their own class limit.");
       }
       validateSettings({ ...settings, ...patch });
+      if (keys.includes("signIn")) {
+        if (isDemoSchool) forbid("Demo schools have no passwords, so these settings exist only in real schools.");
+        const next = signInRules(patch.signIn as Settings["signIn"]);
+        if (next.twoStep !== signInRules(settings.signIn).twoStep && next.twoStep !== "off") {
+          if (!secretsReady()) throw new HttpError(409, "This server isn't set up for two-step sign-in yet. Whoever runs it needs to add REALPASS_SECRET_KEY.");
+          if (!session.twoStep) throw new HttpError(409, "Turn on two-step sign-in for your own account first (Settings, Your account). That way you can't lock yourself out.");
+        }
+      }
       act({ type: "UPDATE_SETTINGS", now, patch: patch as Partial<Settings>, actor, reason: cmd.reason });
       return { world };
     }

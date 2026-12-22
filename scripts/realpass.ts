@@ -7,10 +7,15 @@
  *   npm run db:import-sqlite -- FILE        one-time copy from the old SQLite database (owner)
  *   npm run school:create -- --name "Lincoln High School" --code LHS-2027 \
  *        --timezone America/Chicago --admin-email principal@example.org
+ *   npm run account:reset -- --code LHS-2027 --email principal@example.org [--two-step-off]
+ *        a reset link for someone nobody else at the school can help
+ *   npm run keys:new                        a new random key for .env.local
  *
  * DATABASE_URL is the app's limited user. DATABASE_ADMIN_URL is the owner.
  */
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
+import { serverReset } from "@/server/account";
 import { closeDb, getDb } from "@/server/db";
 import { migrate } from "@/server/migrate";
 import { findSchoolByCode } from "@/server/repo";
@@ -74,8 +79,20 @@ async function main() {
       console.log(`${base}/app/invite#token=${inviteToken}`);
       return;
     }
+    case "account-reset": {
+      const code = flag("code");
+      const email = flag("email");
+      if (!code || !email) throw new Error("Usage: npm run account:reset -- --code CODE --email person@school.org [--two-step-off]");
+      const url = await serverReset(getDb(), code.toUpperCase(), email, rest.includes("--two-step-off"));
+      console.log("Send this one-time link to that person only (valid 24 hours). It sets a new password:");
+      console.log(url);
+      return;
+    }
+    case "new-key":
+      console.log(randomBytes(32).toString("base64"));
+      return;
     default:
-      console.log("Commands: migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
+      console.log("Commands: account-reset --code --email [--two-step-off] | new-key | migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
       process.exitCode = command ? 1 : 0;
   }
 }

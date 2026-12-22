@@ -3,11 +3,12 @@
  * session cookies and cross-site request protection.
  */
 import { ValidationError } from "@/lib/commands";
-import { SESSION_COOKIE, readSession, type Session } from "./auth";
+import { SESSION_COOKIE, deleteSession, noteActivity, readSession, type Session } from "./auth";
 import { getDb, isBusy } from "./db";
 import { StaleSaveError } from "./repo";
 import { BROWSER_COOKIE, BROWSER_DAYS, LimitError } from "./limits";
 import { HttpError } from "./errors";
+import type { SignInResult } from "./sign-in";
 
 const MAX_BODY = 64 * 1024;
 
@@ -19,7 +20,7 @@ export function json(data: unknown, status = 200, headers: Record<string, string
 
 export function errorResponse(e: unknown) {
   if (e instanceof LimitError) return json({ error: e.message }, e.status, { "retry-after": String(e.retryAfter) });
-  if (e instanceof HttpError) return json({ error: e.message }, e.status);
+  if (e instanceof HttpError) return json({ error: e.message, code: e.code }, e.status);
   if (e instanceof ValidationError) return json({ error: e.message }, 400);
   if (e instanceof StaleSaveError) return json({ error: e.message }, 409);
   if (isBusy(e)) return json({ error: "The server is busy. Please try again in a moment." }, 503, { "retry-after": "2" });
@@ -72,6 +73,14 @@ export function sessionCookie(req: Request, token: string, expiresAt: number) {
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure(req)}`;
 }
 
+/** Answers a finished sign-in: sets the two cookies, or asks for the two-step code. */
+export async function signedIn(req: Request, r: SignInResult) {
+  if (r.kind === "code") return json({ ok: true, needCode: true, challenge: r.challenge });
+  const old = await currentSession(req); // whoever was signed in on this browser before
+  if (old) await deleteSession(getDb(), old);
+  return json({ ok: true, school: r.school }, 200, {}, [sessionCookie(req, r.token, r.expiresAt), browserCookie(req, r.browser)]);
+}
+
 /** Marks this browser as one the account has used (see limits.ts). It does not sign anyone in. */
 export function browserCookie(req: Request, token: string) {
   return `${BROWSER_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${BROWSER_DAYS * 86_400}${secure(req)}`;
@@ -86,11 +95,31 @@ export async function currentSession(req: Request): Promise<Session | null> {
   return s?.demo && !demoEnabled() ? null : s;
 }
 
-export async function requireSession(req: Request): Promise<Session> {
+/**
+ * The signed-in person, or a 401. `beforeTwoStep` lets in someone whose school
+ * requires two-step sign-in and who hasn't set it up yet: only the few routes
+ * needed to do that use it.
+ */
+export async function requireSession(req: Request, { beforeTwoStep = false } = {}): Promise<Session> {
   const s = await currentSession(req);
   if (!s) throw new HttpError(401, "Please sign in again.");
+  if (s.mustSetUpTwoStep && !beforeTwoStep) throw new HttpError(403, "Your school requires two-step sign-in. Set it up to continue.", "two-step-setup");
+  // A screen that refreshes by itself is not a person. The app says when somebody really used it.
+  if (req.method !== "GET" || req.headers.get("x-realpass-active") === "1") await noteActivity(getDb(), s);
   return s;
 }
+
+/** A short name for the browser and system, so people recognise their own devices. */
+export function deviceName(req: Request): string {
+  const ua = req.headers.get("user-agent") ?? "";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  const system = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /CrOS/.test(ua) ? "Chromebook" : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  return system ? `${browser} on ${system}` : browser;
+}
+
+/** Where a request came from, for sign-in limits and records. */
+export const visitor = (req: Request) => ({ address: clientAddress(req), device: deviceName(req), browser: readCookie(req, BROWSER_COOKIE) });
+export type Visitor = ReturnType<typeof visitor>;
 
 /**
  * State-changing requests must come from this site: they carry a custom

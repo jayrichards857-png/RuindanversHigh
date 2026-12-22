@@ -12,7 +12,8 @@
  */
 import { WEEKDAY_LABEL, PERIOD_CATEGORY_LABEL, formatMinuteOfDay } from "./schedule";
 import { FACILITIES, findTeacher } from "./school";
-import type { AuditAction, AuditEntry, AutoApprovalSettings, BellPeriod, BellSchedule, GradeKey, GradeRule, PeriodCategory, PeriodRule, Permissions, Settings, Weekday } from "./types";
+import { TWO_STEP_TEXT, idleText, signInRules } from "./sign-in-rules";
+import type { AuditAction, AuditEntry, AutoApprovalSettings, BellPeriod, BellSchedule, GradeKey, GradeRule, PeriodCategory, PeriodRule, Permissions, Role, Settings, Weekday } from "./types";
 
 export type HistoryEntry = Omit<AuditEntry, "id" | "at" | "actor" | "actorRole" | "actorId">;
 
@@ -152,6 +153,12 @@ export function describeSettingsChange(prev: Settings, next: Settings): HistoryE
         ["auditRetentionYears", (x) => `change history ${x.auditRetentionYears} years`],
       ]));
       add("settings.changed", "Student occupancy detail", ...fields(prev.privacy, next.privacy, [["studentOccupancyDetail", (x) => (x.studentOccupancyDetail === "level" ? "Level only" : "Percent")]]));
+    },
+    signIn: () => {
+      const [a, b] = [signInRules(prev.signIn), signInRules(next.signIn)];
+      const who = { student: "students", teacher: "teachers", admin: "administrators" };
+      for (const r of Object.keys(who) as Role[]) if (a.idleMinutes[r] !== b.idleMinutes[r]) add("settings.changed", `Sign out ${who[r]} after no activity`, idleText(a.idleMinutes[r]), idleText(b.idleMinutes[r]));
+      if (a.twoStep !== b.twoStep) add("settings.changed", "Two-step sign-in", TWO_STEP_TEXT[a.twoStep], TWO_STEP_TEXT[b.twoStep]);
     },
     lingerMinutes: () => add("settings.changed", "Hallway camera lingering limit", `${prev.lingerMinutes ?? 5} minutes`, `${next.lingerMinutes ?? 5} minutes`),
     // Demo schools only

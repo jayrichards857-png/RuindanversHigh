@@ -18,8 +18,15 @@ const LABEL: Record<AccessEventType, string> = {
   "sign-in.failed": "Failed sign-in",
   "sign-in.blocked": "Sign-in blocked",
   "sign-out": "Signed out",
+  "password.changed": "Password changed",
+  "password.reset-link": "Reset link made",
+  "password.reset": "Password reset",
+  "two-step.on": "Two-step turned on",
+  "two-step.off": "Two-step turned off",
+  "two-step.recovery-used": "Recovery code used",
+  "sessions.ended": "Signed out remotely",
 };
-const TONE: Partial<Record<AccessEventType, "warn" | "crit" | "good">> = { "sign-in.failed": "warn", "sign-in.blocked": "crit", "member.removed": "warn", "device.revoked": "warn", "member.joined": "good" };
+const TONE: Partial<Record<AccessEventType, "warn" | "crit" | "good">> = { "sign-in.failed": "warn", "sign-in.blocked": "crit", "member.removed": "warn", "device.revoked": "warn", "password.reset-link": "warn", "two-step.off": "warn", "two-step.recovery-used": "warn", "two-step.on": "good", "member.joined": "good" };
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 

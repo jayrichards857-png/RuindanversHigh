@@ -130,6 +130,11 @@ describe("the app's database user is limited", () => {
     await owner.close();
   });
 
+  test("the app knows the newest migration, so it notices a database that is behind", async () => {
+    const [{ LATEST_MIGRATION }, { migrationIds }] = await Promise.all([import("@/server/db"), import("@/server/migrate")]);
+    assert.equal(LATEST_MIGRATION, migrationIds().at(-1), "update LATEST_MIGRATION in src/server/db.ts");
+  });
+
   test("in production, a database on another machine needs a checked, encrypted connection", () => {
     const check = (url) => connectionProblems(url, { NODE_ENV: "production" });
     assert.match(check("postgresql://a:b@db.example.com/x")[0], /verify-full/);

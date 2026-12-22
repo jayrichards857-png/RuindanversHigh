@@ -16,6 +16,7 @@ import type { SchoolDirectory } from "@/lib/school";
 import type { SimMode, World } from "@/lib/engine";
 import type { Session } from "./auth";
 import type { SchoolRow } from "./repo";
+import { secretsReady } from "./secrets";
 
 export interface Snapshot {
   serverNow: number;
@@ -30,6 +31,10 @@ export interface Snapshot {
     /** Demo schools let the tester switch between the fictional student, teacher and admin. */
     canSwitchRole: boolean;
     expiresAt: number;
+    /** Minutes of no activity before the server signs this person out. 0 in demo schools. */
+    idleMinutes: number;
+    hasPassword: boolean;
+    twoStepAvailable: boolean;
   };
   directory: SchoolDirectory;
   state: DemoState;
@@ -117,6 +122,9 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
       demo: Boolean(school.is_demo),
       canSwitchRole: session.demo,
       expiresAt: session.expiresAt,
+      idleMinutes: session.demo ? 0 : session.idleMinutes,
+      hasPassword: session.hasPassword,
+      twoStepAvailable: secretsReady(),
     },
     directory: { ...directory, nameMap: [] },
     state,

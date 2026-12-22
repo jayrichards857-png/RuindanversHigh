@@ -16,11 +16,15 @@
  */
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import type { Role } from "@/lib/types";
+import { signInRules, twoStepRequired } from "@/lib/sign-in-rules";
+import type { Role, SignInRules } from "@/lib/types";
 import { inSchool, type Db, type Queryable, type Tx } from "./db";
+import { networkOf } from "./network";
+import { secretsReady } from "./secrets";
 
 export const SESSION_COOKIE = "rp_session";
-const HOUR = 60 * 60_000;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
 export const SESSION_HOURS = { real: 12, demo: 8 };
 
 /* ------------------------------ Passwords ------------------------------ */
@@ -57,11 +61,30 @@ export async function verifyPassword(password: string, stored: string | null | u
 /** Made with older, weaker settings: hash it again the next time the person types it. */
 export const needsRehash = (stored: string) => !stored.startsWith(`scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$`);
 
-/** Minimum password rules for real accounts. */
-export function passwordProblem(password: string): string | null {
+/** Words that most guessed passwords are built from. */
+const COMMON = ["password", "passwort", "qwerty", "qwertyuiop", "asdfghjkl", "letmein", "welcome", "iloveyou", "sunshine", "princess", "football", "baseball", "basketball", "superman", "batman", "pokemon", "minecraft", "fortnite", "roblox", "monkey", "dragon", "master", "shadow", "michael", "jordan", "computer", "internet", "changeme", "default", "secret", "trustno", "whatever", "freedom", "charlie", "chocolate", "student", "teacher", "admin", "administrator", "principal", "school", "highschool", "homework", "realpass", "hallpass", "summer", "winter", "spring", "autumn", "january", "february", "september", "october", "november", "december", "abcdefghij", "abc", "test", "testing", "hello", "helloworld", "login", "access", "temp", "temporary"];
+const LOOKALIKE: Record<string, string> = { "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s", "!": "i" };
+
+/**
+ * Minimum password rules for real accounts. Length matters most; the rest
+ * stops the passwords people try first ("Password123", "Welcome2026!", their
+ * own name). `about` is what a guesser would know: name, email, school.
+ */
+export function passwordProblem(password: string, about: (string | null | undefined)[] = []): string | null {
   if (password.length < 10) return "Passwords need at least 10 characters.";
   if (password.length > 200) return "Use at most 200 characters.";
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) return "Passwords need at least one letter and one number.";
+  if (!/\p{L}/u.test(password) || !/[0-9]/.test(password)) return "Passwords need at least one letter and one number.";
+  const lower = password.toLowerCase();
+  const letters = (s: string) => s.replace(/[^a-z]/g, "");
+  const cores = [letters(lower), letters([...lower.replace(/[\d\W_]+$/, "")].map((c) => LOOKALIKE[c] ?? c).join(""))];
+  const easy = "That password is too easy to guess. Try three or four unrelated words and a number.";
+  const mostlyDigits = letters(lower).length < 3 && !/[^\x00-\x7f]/.test(password);
+  if (cores.some((c) => COMMON.includes(c)) || new Set(lower).size < 5 || mostlyDigits) return easy;
+  const known = about.flatMap((x) => (x ?? "").toLowerCase().replace(/@.*/, "").split(/[^a-z]+/)).filter((x) => x.length >= 3);
+  // What is left after taking out names and common words must still be worth guessing.
+  let rest = lower;
+  for (const w of [...known, ...COMMON.filter((c) => c.length > 4)].sort((a, b) => b.length - a.length)) rest = rest.replaceAll(w, "");
+  if (rest !== lower && rest.replace(/[^a-z]/g, "").length < 4) return `${easy.split(".")[0]}. Don't build it from your name, your school or a common word.`;
   return null;
 }
 
@@ -86,19 +109,35 @@ export interface Session {
   studentId: string | null;
   teacherId: string | null;
   demo: boolean;
+  /** When this sign-in ends, however active the person is. */
   expiresAt: number;
+  id: string;
+  createdAt: number;
+  lastSeenAt: number;
+  /** Minutes of no activity after which this person's school signs them out. */
+  idleMinutes: number;
+  hasPassword: boolean;
+  twoStep: boolean;
+  /** The school requires two-step sign-in and this person hasn't set it up. */
+  mustSetUpTwoStep: boolean;
 }
 
-export async function createSession(t: Tx, membershipId: string, demo: boolean): Promise<{ token: string; expiresAt: number }> {
+export type SignInWay = "password" | "invitation" | "google" | "clever" | "demo";
+const MAX_SESSIONS = 20;
+
+export async function createSession(t: Tx, membershipId: string, via: SignInWay, from: { device?: string; address?: string } = {}): Promise<{ token: string; expiresAt: number }> {
+  const demo = via === "demo";
   const token = newToken();
   const now = Date.now();
   const expiresAt = now + (demo ? SESSION_HOURS.demo : SESSION_HOURS.real) * HOUR;
   const made = await t.run(
-    `INSERT INTO sessions (token_hash, user_id, membership_id, school_id, is_demo, created_at, expires_at, last_seen_at)
-     SELECT $1, user_id, id, school_id, $3, $4, $5, $4 FROM memberships WHERE id = $2 AND school_id = $6 AND status = 'active'`,
-    [sha256(token), membershipId, demo, now, expiresAt, t.schoolId],
+    `INSERT INTO sessions (token_hash, user_id, membership_id, school_id, is_demo, created_at, expires_at, last_seen_at, via, device, network)
+     SELECT $1, user_id, id, school_id, $3, $4, $5, $4, $7, $8, $9 FROM memberships WHERE id = $2 AND school_id = $6 AND status = 'active'`,
+    [sha256(token), membershipId, demo, now, expiresAt, t.schoolId, via, from.device ?? null, from.address ? networkOf(from.address) : null],
   );
   if (!made) throw new Error("Membership not active");
+  // Forgotten sign-ins don't pile up. Everyone in a demo school shares one account, so not there.
+  if (!demo) await t.run("DELETE FROM sessions WHERE membership_id = $1 AND token_hash NOT IN (SELECT token_hash FROM sessions WHERE membership_id = $1 ORDER BY created_at DESC, id LIMIT $2)", [membershipId, MAX_SESSIONS]);
   return { token, expiresAt };
 }
 
@@ -141,7 +180,19 @@ export function refreshSession(t: Tx, session: Session): Promise<Session | null>
   return readSessionByHash(t, session.tokenHash);
 }
 
+/** Remembers that a person did something. At most one write a minute. */
+export async function noteActivity(db: Db, s: Session, now = Date.now()) {
+  if (now - s.lastSeenAt < MIN) return;
+  await inSchool(db, s.schoolId, (t) => t.run("UPDATE sessions SET last_seen_at = $2 WHERE token_hash = $1 AND last_seen_at < $2", [s.tokenHash, now]));
+}
+
 interface SessionRow {
+  id: string;
+  created_at: number;
+  last_seen_at: number;
+  sign_in_rules: Partial<SignInRules> | null;
+  has_password: boolean;
+  two_step: boolean;
   token_hash: string;
   school_id: string;
   code: string;
@@ -163,6 +214,9 @@ async function readSessionByHash(q: Queryable, tokenHash: string): Promise<Sessi
   if (!row || row.expires_at <= Date.now()) return null;
   // A demo session can only ever belong to a demo school.
   if (row.is_demo !== row.school_demo) return null;
+  const rules = signInRules(row.sign_in_rules);
+  const idleMinutes = rules.idleMinutes[row.role];
+  if (!row.is_demo && Date.now() - row.last_seen_at > idleMinutes * MIN) return null;
   return {
     tokenHash: row.token_hash,
     userId: row.user_id,
@@ -177,6 +231,14 @@ async function readSessionByHash(q: Queryable, tokenHash: string): Promise<Sessi
     teacherId: row.teacher_id,
     demo: row.is_demo,
     expiresAt: row.expires_at,
+    id: row.id,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    idleMinutes,
+    hasPassword: row.has_password,
+    twoStep: row.two_step,
+    // Not asked of someone whose server can't store the key safely: that would lock them out.
+    mustSetUpTwoStep: !row.is_demo && !row.two_step && twoStepRequired(rules, row.role) && secretsReady(),
   };
 }
 

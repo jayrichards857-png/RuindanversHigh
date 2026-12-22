@@ -30,8 +30,14 @@ export const LIMITS = {
    * would keep everyone there from signing in.
    */
   address: { max: 300, windowMs: 15 * MIN },
-  /** Invitation links that do not exist, from one address. */
-  invitation: { max: 30, windowMs: 15 * MIN },
+  /** Two-step codes for one account. Only someone who already has the password gets this far. */
+  code: { max: 8, windowMs: 15 * MIN },
+  /** "Forgot password" emails to one account. More asks are ignored, so nobody can flood an inbox. */
+  forgot: { max: 3, windowMs: 60 * MIN },
+  /** "Forgot password" asks from one address. */
+  "forgot-address": { max: 60, windowMs: 15 * MIN },
+  /** Invitation and reset links that do not exist, from one address. */
+  link: { max: 30, windowMs: 15 * MIN },
   /** Demo sessions opened from one address. */
   demo: { max: 300, windowMs: 15 * MIN },
 } as const;
@@ -70,8 +76,11 @@ async function take(t: Tx, limit: Limit, who: string, now = Date.now()): Promise
 const giveBack = (t: Tx, limit: Limit, who: string) => t.run("UPDATE rate_limits SET count = count - 1 WHERE key = $1 AND count > 0", [keyOf(limit, who)]);
 const forget = (t: Tx, limit: Limit, who: string) => t.run("DELETE FROM rate_limits WHERE key = $1", [keyOf(limit, who)]);
 
+/** Counts one use for this account and says whether it is still allowed. */
+export const takeForAccount = async (db: Db, limit: "forgot", account: string) => (await db.tx(null, (t) => take(t, limit, account))).wait === 0;
+
 /** Counts one use of something that is limited by address only. */
-export async function takeByAddress(db: Db, limit: "invitation" | "demo", address: string, what: string) {
+export async function takeByAddress(db: Db, limit: "link" | "demo" | "forgot-address", address: string, what: string) {
   const { wait } = await db.tx(null, (t) => take(t, limit, address));
   if (wait) throw new LimitError(what, wait);
 }
@@ -89,31 +98,46 @@ export interface Guess {
 
 /**
  * Runs `check` (which verifies a password) if this account and address still
- * have tries left. The try is counted BEFORE the password is checked, so
- * requests that arrive together, even on different servers, cannot slip past.
- * A correct password clears the count. `onWrong` hears about a wrong one, and
- * whether it was the last try allowed for now.
+ * have tries left. `onWrong` hears about a wrong one, and whether it was the
+ * last try allowed for now.
  */
 export async function limitGuesses(db: Db, g: Guess, check: () => Promise<boolean>, onWrong?: (last: boolean) => Promise<unknown>): Promise<boolean> {
-  const known = await isKnownBrowser(db, g);
   const account = `${g.school}|${g.email}`;
-  const [limit, who]: [Limit, string] = known ? ["browser", `${sha256(g.browser!)}|${account}`] : ["account", account];
-  // Always the account first, then the address: the same order everywhere means two requests can't block each other.
+  const counts: Count[] = (await isKnownBrowser(db, g)) ? [["browser", `${sha256(g.browser!)}|${account}`]] : [["account", account], ["address", g.address]];
+  return counted(db, counts, "Too many sign-in attempts.", check, onWrong);
+}
+
+/** The same for two-step codes, counted per account. */
+export const limitCodes = (db: Db, userId: string, check: () => Promise<boolean>, onWrong?: (last: boolean) => Promise<unknown>) => counted(db, [["code", userId]], "Too many wrong codes.", check, onWrong);
+
+type Count = [limit: Limit, who: string];
+
+/**
+ * The try is counted BEFORE it is checked, so requests that arrive together,
+ * even on different servers, cannot slip past. A correct one clears the first
+ * count (the account's) and gives back the rest.
+ */
+async function counted(db: Db, counts: Count[], tooMany: string, check: () => Promise<boolean>, onWrong?: (last: boolean) => Promise<unknown>): Promise<boolean> {
+  // Always in the same order, the account first, so two requests can't block each other.
   const { wait, left } = await db.tx(null, async (t) => {
-    const byAccount = await take(t, limit, who);
-    if (byAccount.wait || known) return byAccount;
-    const byAddress = await take(t, "address", g.address);
-    if (byAddress.wait) await giveBack(t, limit, who); // not checked, so it doesn't count against the account
-    return byAddress.wait ? byAddress : byAccount;
+    let first: { wait: number; left: number } | undefined;
+    for (const [i, [limit, who]] of counts.entries()) {
+      const r = await take(t, limit, who);
+      if (r.wait) {
+        for (const [l, w] of counts.slice(0, i)) await giveBack(t, l, w); // not checked, so it doesn't count against the account
+        return r;
+      }
+      first ??= r;
+    }
+    return first!;
   });
-  if (wait) throw new LimitError("Too many sign-in attempts.", wait);
+  if (wait) throw new LimitError(tooMany, wait);
   if (!(await check())) {
     await onWrong?.(left === 0);
     return false;
   }
   await db.tx(null, async (t) => {
-    await forget(t, limit, who);
-    if (!known) await giveBack(t, "address", g.address);
+    for (const [i, [limit, who]] of counts.entries()) await (i === 0 ? forget : giveBack)(t, limit, who);
   });
   return true;
 }

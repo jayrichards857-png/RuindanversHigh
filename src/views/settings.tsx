@@ -1,35 +1,42 @@
 "use client";
 
-import { Building, CalendarClock, Cctv, CircleCheck, ClipboardList, FlaskConical, GraduationCap, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { Building, CalendarClock, Cctv, CircleCheck, ClipboardList, FlaskConical, GraduationCap, KeyRound, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { ChangeList } from "@/components/change-list";
 import { GroupHeading, GroupRow } from "@/components/destination";
+import { YourAccount } from "@/components/account";
 import { PrivacySafeguards } from "@/components/facility";
 import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
 import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DISTRICT, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, bathroomGroups, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
 import { PERMISSION_GROUPS, describeSettingsChange } from "@/lib/settings-history";
+import { IDLE_CHOICES, TWO_STEP_TEXT, idleText, signInRules } from "@/lib/sign-in-rules";
 import { lingerMinutes } from "@/lib/zones";
 import { LingerLimit } from "./hallways";
 import { WEEKDAY_LABEL, fromTimeInput, scheduleForDate, toTimeInput, validatePeriods } from "@/lib/schedule";
-import type { BellPeriod, BellSchedule, Permissions, Settings, Weekday } from "@/lib/types";
+import type { BellPeriod, BellSchedule, Permissions, Role, Settings, SignInRules, Weekday } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useNow, useSession } from "@/state/demo";
 import { takeSection } from "@/state/prefill";
 import { navigateTo } from "@/state/router";
 
-type Category = "school" | "rules" | "bathrooms" | "demo" | "schedules" | "permissions" | "privacy";
+type Category = "account" | "signin" | "school" | "rules" | "bathrooms" | "demo" | "schedules" | "permissions" | "privacy";
 
 const SECTIONS: { value: Category; label: string; description: string; icon: typeof Users; group: "everyday" | "advanced" }[] = [
+  { value: "account", label: "Your account", description: "Password, two-step sign-in, devices", icon: KeyRound, group: "everyday" },
   { value: "school", label: "School info", description: "Name, address, time zone", icon: Building, group: "everyday" },
   { value: "rules", label: "Pass rules", description: "Time limits, how many out at once", icon: SlidersHorizontal, group: "everyday" },
   { value: "bathrooms", label: "Bathrooms", description: "Automatic approval, capacity, hallway cameras", icon: Cctv, group: "everyday" },
   { value: "demo", label: "Demo and pause", description: "Pause the simulation, reset the demo", icon: FlaskConical, group: "everyday" },
   { value: "schedules", label: "Bell schedules", description: "Periods and which days use them", icon: CalendarClock, group: "advanced" },
   { value: "permissions", label: "Permissions", description: "What teachers and staff can do", icon: Users, group: "advanced" },
+  { value: "signin", label: "Sign-in rules", description: "Automatic sign-out, two-step sign-in", icon: ShieldCheck, group: "advanced" },
   { value: "privacy", label: "Privacy", description: "Data kept, cameras, safeguards", icon: Lock, group: "advanced" },
 ];
+
+/** Demo accounts have no password, so these are for real schools. */
+const ACCOUNT_SECTIONS: Category[] = ["account", "signin"];
 
 const TIMEZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 
@@ -805,6 +812,58 @@ function PrivacyCategory() {
   );
 }
 
+/* ------------------------------ Sign-in rules ------------------------------ */
+
+const IDLE_ROLES: { role: Role; label: string; hint: string }[] = [
+  { role: "admin", label: "Administrators", hint: "They can see and change everything, so keep this short." },
+  { role: "teacher", label: "Teachers", hint: "Long enough to get through a morning." },
+  { role: "student", label: "Students", hint: "Shorter if students share computers." },
+];
+
+function SignInRulesCategory() {
+  const { state } = useDemo();
+  const session = useSession();
+  const save = useAuditedSave();
+  const saved = signInRules(state.settings.signIn);
+  const [d, setD] = useState(saved);
+  const dirty = JSON.stringify(d) !== JSON.stringify(saved);
+  return (
+    <Card title="Sign-in rules" subtitle="Protects accounts when someone walks away from a computer or a password is stolen" icon={ShieldCheck}>
+      <div className="divide-y divide-line">
+        {IDLE_ROLES.map((r) => (
+          <Row key={r.role} label={`Sign out ${r.label.toLowerCase()} after no activity`} description={r.hint}>
+            <Select aria-label={`Sign out ${r.label.toLowerCase()} after`} className="w-40" value={d.idleMinutes[r.role]} onChange={(e) => setD({ ...d, idleMinutes: { ...d.idleMinutes, [r.role]: Number(e.target.value) } })}>
+              {[...new Set([...IDLE_CHOICES, saved.idleMinutes[r.role]])].sort((a, b) => a - b).map((m) => (
+                <option key={m} value={m}>
+                  {idleText(m)}
+                </option>
+              ))}
+            </Select>
+          </Row>
+        ))}
+        <Row
+          label="Two-step sign-in"
+          description={
+            session.twoStepAvailable
+              ? "A code from the person's phone, after their password. Turn it on for your own account first."
+              : "Not available yet: this RealPass server hasn't been set up for it. Whoever runs the server can turn it on."
+          }
+        >
+          <Select aria-label="Who must use two-step sign-in" className="w-64" disabled={!session.twoStepAvailable} value={d.twoStep} onChange={(e) => setD({ ...d, twoStep: e.target.value as SignInRules["twoStep"] })}>
+            {(Object.keys(TWO_STEP_TEXT) as SignInRules["twoStep"][]).map((k) => (
+              <option key={k} value={k}>
+                {TWO_STEP_TEXT[k]}
+              </option>
+            ))}
+          </Select>
+        </Row>
+      </div>
+      <p className="mt-3 text-xs text-ink-3">Everyone is also signed out 12 hours after signing in, however active they are.</p>
+      <SaveBar dirty={dirty} onDiscard={() => setD(saved)} onSave={() => void save({ title: "Change the sign-in rules?", patch: { signIn: d }, saved: "Sign-in rules" })} />
+    </Card>
+  );
+}
+
 /* ------------------------------ Demo controls ------------------------------ */
 
 function DemoControls() {
@@ -891,6 +950,7 @@ function DemoControls() {
 
 function ProfileCard() {
   const { state } = useDemo();
+  const session = useSession();
   const caps = useCapabilities();
   let rows: [string, string][];
   let title: string;
@@ -932,7 +992,7 @@ function ProfileCard() {
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-xs text-ink-3">Fictional demo persona. Switch roles from the top bar.</p>
+      {session.demo && <p className="mt-3 text-xs text-ink-3">Fictional demo persona. Switch roles from the top bar.</p>}
     </Card>
   );
 }
@@ -997,19 +1057,21 @@ export function SettingsView() {
   const { state } = useDemo();
   const session = useSession();
   const [cat, setCat] = useState<Category>(() => takeSection<Category>("preferences", "school"));
-  const sections = SECTIONS.filter((x) => session.demo || x.value !== "demo");
-  const current = sections.find((x) => x.value === cat) ?? sections[0];
+  const sections = SECTIONS.filter((x) => (session.demo ? !ACCOUNT_SECTIONS.includes(x.value) : x.value !== "demo"));
+  const current = sections.find((x) => x.value === cat) ?? sections.find((x) => x.value === "school")!;
   if (state.role !== "admin") {
     return (
       <>
-        <PageHeader title="Settings" description={session.demo ? "Your profile and the demo controls." : "Your profile and what you're allowed to do."} />
+        <PageHeader title="Settings" description={session.demo ? "Your profile and the demo controls." : "Your password, your devices and your profile."} />
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0 space-y-6">
-            {state.role === "teacher" && <TeacherPermissions />}
+            {!session.demo && <YourAccount />}
+            {session.demo && state.role === "teacher" && <TeacherPermissions />}
             {session.demo && <DemoControls />}
           </div>
           <div className="min-w-0 space-y-6">
             <ProfileCard />
+            {!session.demo && state.role === "teacher" && <TeacherPermissions />}
             {state.role === "student" && <StudentPrivacy />}
           </div>
         </div>
@@ -1053,6 +1115,8 @@ export function SettingsView() {
         </nav>
         <section aria-label={current.label} className="min-w-0">
           <h2 className="sr-only">{current.label}</h2>
+          {current.value === "account" && <YourAccount />}
+          {current.value === "signin" && <SignInRulesCategory />}
           {current.value === "school" && <SchoolInfo />}
           {current.value === "schedules" && (
             <div className="space-y-6">

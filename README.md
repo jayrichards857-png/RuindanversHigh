@@ -8,7 +8,7 @@ It has three parts:
 - the **app** at `/app` (also `/demo`): a school picker, then that school's student, teacher and administrator screens;
 - a **backend** (Next.js route handlers + PostgreSQL) that stores every school separately, with accounts, roles, server-side permission checks and an audit trail.
 
-> **Status: a working pilot candidate, not production-ready.** Authentication, tenant isolation and authorization are implemented and covered by automated tests, but they have not had an independent security review, there is no email delivery, no SSO, and the database is a single SQLite file. See [Before a real pilot](#before-a-real-pilot).
+> **Status: a working pilot candidate, not production-ready.** Authentication, tenant isolation and authorization are implemented and covered by automated tests, but they have not had an independent security review, and no email provider, single sign-on or real school system has been connected. See [Before a real pilot](#before-a-real-pilot).
 
 ---
 
@@ -128,7 +128,11 @@ Students are linked to a homeroom teacher when invited, so invite teachers first
 
 ### Authentication
 
-- Passwords are hashed with scrypt at the strength OWASP recommends (N=2^15, r=8, p=3), outside the main thread. Older hashes are upgraded at the next sign-in; sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax cookie (in production always HTTPS-only, except on `localhost`). Only a hash of the token is stored. Sessions last 12 hours (8 for demo sessions).
+- Passwords are hashed with scrypt at the strength OWASP recommends (N=2^15, r=8, p=3), outside the main thread. Older hashes are upgraded at the next sign-in. Easy passwords ("Password123", someone's own name) are refused.
+- Sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax cookie (in production always HTTPS-only, except on `localhost`). Only a hash of the token is stored. A session ends after 12 hours, or earlier when nobody uses it: 1 hour for administrators, 4 for teachers, 2 for students. Administrators change that in **Settings → Sign-in rules**. A screen refreshing by itself doesn't count as use.
+- **Settings → Your account**: change your password (signs you out everywhere else), two-step sign-in with an authenticator app and recovery codes, and the devices you're signed in on.
+- **Forgot password**: an administrator makes a one-time reset link (**People and devices → Sign-in help**), or the person asks for one by email if the server can send email. For a school's only administrator: `npm run account:reset -- --code CODE --email person@school.org` on the server.
+- Two-step sign-in can be required for administrators or all staff. Keys are stored encrypted with `REALPASS_SECRET_KEY`.
 - Requests that change anything must carry the `x-realpass: 1` header and come from the same origin (CSRF protection).
 - Wrong passwords are limited to 8 per account in 15 minutes, counted in the database, so changing address or server doesn't help. A browser that has signed in before has its own 8 tries, so a stranger's guesses don't lock out the owner. Using a real invitation is never limited; trying made-up ones is.
 - Administrators see sign-ins, blocked attempts, invitations, removals and device keys under **Change history → People and sign-ins**.
@@ -146,7 +150,9 @@ Copy `.env.example` to `.env.local`. The database addresses contain passwords, s
 | `DATABASE_URL` | required | PostgreSQL, as the app's limited user. In production, a database on another machine must use `?sslmode=verify-full` |
 | `DATABASE_ADMIN_URL` | unset | The database owner. For commands only (`db:migrate`, backups); leave it out of the web server |
 | `DATABASE_POOL_MAX` | `10` | Database connections per server |
-| `REALPASS_PUBLIC_URL` | `http://localhost:3000` | Used by the CLI to print invitation links |
+| `REALPASS_SECRET_KEY` | unset | Encrypts two-step sign-in keys (`npm run keys:new`). `REALPASS_SECRET_KEY_OLD` holds the previous one while you replace it |
+| `SMTP_URL`, `MAIL_FROM` | unset | An account to send email from. Without them, administrators copy links themselves |
+| `REALPASS_PUBLIC_URL` | `http://localhost:3000` | The address people open. Used in links in emails and on the command line. Required in production to send email |
 | `REALPASS_DEMO_SCHOOLS` | `on` in development, `off` in production | `on` lets anyone open the fictional demo schools |
 | `REALPASS_TRUSTED_PROXIES` | `1` | How many proxies are in front of the app. Used to find a visitor's real address for the sign-in limits |
 | `NEXT_PUBLIC_DEMO_REQUEST_ENDPOINT` | unset | Where the website's request-a-demo form posts (see below) |
@@ -331,8 +337,9 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 
 | Command | What it checks | Last result |
 | --- | --- | --- |
-| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 13 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 8 with several server processes on one database, 1 for moving from SQLite, and 2 for bathrooms separated by gender | 112/112 |
+| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 14 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 8 with several server processes on one database, 1 for moving from SQLite, 24 on accounts (passwords, reset links, email, two-step sign-in, sessions), and 2 for bathrooms separated by gender | 138/138 |
 | `node tests/e2e/security.cjs <url> [<second url>]` | Attacks running servers: headers and page policy, injected scripts, framing, a class joining at once, 60 changes at once, password guessing from made-up addresses, the change history and sign-in records. Give two servers on one database to test both | 34/34 |
+| `node tests/e2e/accounts.cjs <url>` | Joining, changing and resetting passwords, emails, two-step sign-in and recovery codes, requiring it, devices, sign-in rules, and helping someone who is locked out. The top of the file says what the server needs | 35/35 |
 | `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_URL` in the environment | 73/73 |
 | `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathrooms separated by gender, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 61/61 server, 61/61 static |
 | `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, demo phone number, no overflow | 75/75 |
@@ -359,7 +366,7 @@ E2E results above were run against `next start` (production build) and the stati
 
 1. Independent security review and penetration test of authentication, sessions and tenant isolation.
 2. Privacy and legal review (FERPA and state student-privacy law), a data processing agreement, notice to families, and an approved retention policy.
-3. Email delivery for invitations and password resets (password reset doesn't exist yet).
+3. An email account to send invitations and password resets from (built and tested against a test mail server, not with a real provider).
 4. Production hosting with HTTPS, a managed PostgreSQL database, automated backups and monitoring.
 5. Ideally SSO and roster import instead of hand-made invitations.
 6. If occupancy sensors are wanted: choose approved hardware, connect it to the device API, and test accuracy on site.

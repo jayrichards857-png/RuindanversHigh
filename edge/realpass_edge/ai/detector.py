@@ -11,7 +11,7 @@ import numpy as np
 
 from ..cameras.picture import Picture
 from .registry import Manifest, ModelProblem, Registry
-from .runtime import RuntimeProblem, Session, open_best
+from .runtime import KINDS, RuntimeProblem, Session, open_best
 
 Box = tuple[float, float, float, float]
 """Left, top, right, bottom, as fractions of the picture."""
@@ -65,20 +65,23 @@ class RfDetr:
         self._session = session
         self._m = m
         self.name, self.version, self.runtime, self.ms = m.name, m.version, session.kind.id, 0.0
+        self.passed_over: list[str] = []
+        """Faster ways that were tried first, and why they aren't used."""
 
     def raw(self, p: Picture) -> tuple[np.ndarray, np.ndarray]:
-        """Every box the model has an opinion on, and how sure it is that it is a person."""
+        """Every box the model has an opinion on, and its score for "a person", as it comes out of the model."""
         small = bilinear(p.rgb(p.width, p.height), self._m.width, self._m.height)
         batch = ((small / 255 - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
         dets, labels = self._session.run({"input": batch}, ["dets", "labels"])
         boxes, scores = dets[0], labels[0]
         if scores.shape[1] <= self._m.person_class:
             raise ModelProblem("person_class isn't a class of this model.")
-        return boxes, 1 / (1 + np.exp(-np.clip(scores[:, self._m.person_class].astype(np.float64), -50, 50)))
+        return boxes, scores[:, self._m.person_class].astype(np.float64)
 
     def find(self, p: Picture, least: float) -> list[Person]:
         began = time.perf_counter()
-        boxes, sure = self.raw(p)
+        boxes, scores = self.raw(p)
+        sure = 1 / (1 + np.exp(-np.clip(scores, -50, 50)))
         out = []
         for i in np.flatnonzero(sure >= least):
             cx, cy, w, h = (float(v) for v in boxes[i])
@@ -139,9 +142,42 @@ def load(registry: Registry, prefer: str = "") -> tuple[Detector | None, str]:
         return None, str(e)
 
 
+MOST_OFF = 0.2
+"""
+How far the scores may be from the processor's, on average. Measured with RF-DETR
+Nano: up to 0.04 in half precision with the right people found, 0.8 and more with
+an OpenVINO that finds one in four.
+"""
+
+
+def off_by(a: RfDetr, b: RfDetr) -> float:
+    """
+    How different two ways of running one model are. Pictures of people aren't
+    needed: a wrong engine is wrong about everything. In order of size, because
+    boxes the model doesn't care about change places.
+    """
+    blocks = np.random.default_rng(1).integers(0, 255, (9, 16, 3), np.uint8).repeat(40, 0).repeat(40, 1)
+    worst = 0.0
+    for img in (blocks, np.full((360, 640, 3), 90, np.uint8)):
+        (boxes, scores), (boxes2, scores2) = a.raw(Picture.of(img, 0)), b.raw(Picture.of(img, 0))
+        apart = max(float(np.abs(np.sort(scores) - np.sort(scores2)).mean()), 10 * float(np.abs(np.sort(boxes, 0) - np.sort(boxes2, 0)).mean()))
+        worst = max(worst, apart if np.isfinite(apart) else float("inf"))
+    return worst
+
+
+def on_processor(registry: Registry, m: Manifest) -> RfDetr:
+    return RfDetr(Session(registry.verified(m), next(k for k in KINDS if k.id == "cpu"), registry.folder), m)
+
+
 def try_model(registry: Registry, m: Manifest, prefer: str = "") -> Detector:
-    session, _ = open_best(registry.verified(m), registry.folder / ".engines" / m.name / m.version, list(m.runtimes), prefer)
+    def check(s: Session) -> None:
+        off = off_by(RfDetr(s, m), on_processor(registry, m))
+        if off > MOST_OFF:
+            raise RuntimeProblem(f"{s.kind.label} gives other answers than the processor with this model (off by {off:.2f}, at most {MOST_OFF} is accepted). It isn't used.")
+
+    session, problems = open_best(registry.verified(m), registry.folder / ".engines" / m.name / m.version, list(m.runtimes), prefer, check)
     d = RfDetr(session, m)
+    d.passed_over = problems
     d.find(Picture.of(np.full((180, 320, 3), 90, np.uint8), 0), 0.5)
     d.ms = 0.0
     return d

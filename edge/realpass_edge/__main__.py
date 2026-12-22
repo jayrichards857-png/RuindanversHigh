@@ -119,10 +119,8 @@ def benchmark(store: Store, a: argparse.Namespace) -> int:
         raise ModelProblem("Choose a model first: realpass-edge model use NAME VERSION")
     p = Picture.of(np.random.default_rng(1).integers(0, 255, (720, 1280, 3), np.uint8), 0)
     path = r.verified(m)
-    ways = [k for k in offered() if k.id in m.runtimes]
-    plain = next(k for k in KINDS if k.id == "cpu")
-    right = np.sort(models.RfDetr(Session(path, plain, r.folder), m).raw(p)[1])
-    for k in ways:
+    plain = models.on_processor(r, m)
+    for k in [k for k in offered() if k.id in m.runtimes]:
         try:
             d = models.RfDetr(Session(path, k, r.folder / ".engines" / m.name / m.version), m)
         except RuntimeProblem as e:
@@ -139,8 +137,8 @@ def benchmark(store: Store, a: argparse.Namespace) -> int:
         times.sort()
         print(f"{k.label}: {len(times) / sum(times):.1f} pictures a second, half of them within {times[len(times) // 2] * 1000:.0f} ms, 95% within {times[int(len(times) * 0.95)] * 1000:.0f} ms")
         if k.id != "cpu":
-            off = float(np.abs(np.sort(d.raw(p)[1]) - right).max())
-            print(f"  How sure it is differs from the processor's answer by up to {off:.3f}.{' That is a lot. Compare the numbers before you use it here.' if off > 0.05 else ''}")
+            off = models.off_by(d, plain)
+            print(f"  {'The same answers as the processor' if off <= models.MOST_OFF else 'NOT the same answers as the processor, so the gateway never uses it'}: off by {off:.3f}, at most {models.MOST_OFF} is accepted.")
     return 0
 
 
@@ -169,6 +167,8 @@ def doctor(store: Store, a: argparse.Namespace) -> int:
     line(bool(kinds), "ONNX Runtime", ", ".join(k.label for k in kinds) or f"not installed (one of: {', '.join(k.id for k in KINDS)})")
     det, problem = models.load(Registry(store.folder / "models"), store.settings.get("runtime", ""))
     line(det is not None, "Model for finding people", f"{det.name} {det.version}, runs on {det.runtime}" if det else problem)
+    for why in getattr(det, "passed_over", []):
+        line(None, "Not used", why)
     free = shutil.disk_usage(store.folder).free // 1_000_000
     line(free > 500, "Free disk space", f"{free} MB")
     swap = any(int(row.split()[2]) for row in Path("/proc/swaps").read_text().splitlines()[1:]) if Path("/proc/swaps").exists() else None

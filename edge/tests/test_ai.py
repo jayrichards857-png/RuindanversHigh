@@ -20,6 +20,7 @@ from realpass_edge.modules.safety import SafetyWatch, is_closed
 from realpass_edge.modules.watch import PictureWatch
 
 LINE = [(0.2, 0.5), (0.8, 0.5)]
+LINE_UP = [(0.5, 0.1), (0.5, 0.95)]
 
 
 def people(*boxes, sure=0.9):
@@ -78,12 +79,29 @@ def test_two_people_passing_each_other():
     assert walk([Walker(0, 4, (0.42, 0.95), (0.42, 0.2)), Walker(0, 4, (0.55, 0.2), (0.55, 0.95))], 5) == (1, 1)
 
 
+@pytest.mark.parametrize("meet", [0.47, 0.5, 0.53])
+@pytest.mark.parametrize(("quick", "slow"), [(0.03, 0.03), (0.03, 0.015), (0.015, 0.015)])
+def test_two_people_who_pass_each_other_right_on_the_line(meet, quick, slow):
+    """One hides the other for up to a second. By nearness alone they change places, and crossings are lost or doubled."""
+    for first in (-3, -2, -1, 0, 1):
+        for gone in (0, 2, 4, 5):
+            for behind in (0, 1):
+                t, count, total = Tracker(), LineCount("l", LINE_UP, 640, 360), [0, 0]
+                for step in range(-20, 20):
+                    feet = [(meet + quick * step, 0.8), (meet - slow * step, 0.78)]
+                    if first <= step < first + gone:
+                        feet.pop(behind)
+                    came_in, went_out = count.update(t.update(people(*[(x - 0.04, y - 0.4, x + 0.04, y) for x, y in feet if 0 < x < 1]), (step + 20) * 200.0))
+                    total = [total[0] + came_in, total[1] + went_out]
+                assert total == [1, 1], (first, gone, behind)
+
+
 def test_track_numbers_end_after_30_seconds():
     t = Tracker()
     ids = {tr.id for i in range(0, 95_000, 200) for tr in t.update(people((0.4, 0.4, 0.5, 0.8)), i)}
     assert len(ids) == 4
     first = Tracker().update(people((0, 0, 0.1, 0.2)), 0)[0]
-    assert LONGEST_MS == 30_000 and set(vars(first)) == {"id", "box", "born", "seen", "sure", "hits", "notes"}, "nothing about looks"
+    assert LONGEST_MS == 30_000 and set(vars(first)) == {"id", "box", "born", "seen", "sure", "hits", "notes", "speed"}, "where, when and how fast. Nothing about looks"
 
 
 def test_someone_who_waits_at_the_line_for_long_is_counted_once():
@@ -256,4 +274,34 @@ def test_benchmark_compares_every_way_with_the_processor(tmp_path, store, capsys
     assert benchmark(store, Namespace(seconds=0)) == 0
     said = capsys.readouterr().out
     assert "Processor: " in said and said.count("pictures a second") == len(offered())
-    assert said.count("differs from the processor's answer by up to 0.000.") == len(offered()) - 1
+    assert said.count("The same answers as the processor: off by 0.0") == len(offered()) - 1
+
+
+@pytest.mark.parametrize("wrong", [lambda boxes, scores: (boxes, scores + 0.5), lambda boxes, scores: (boxes * 0.8, scores), lambda boxes, scores: (boxes, scores * np.nan)])
+def test_a_fast_engine_with_wrong_answers_is_never_used(tmp_path, store, monkeypatch, wrong):
+    """It happened: OpenVINO in onnxruntime-openvino 1.24.1 finds one person in four with RF-DETR, without any error."""
+    from realpass_edge.ai import runtime
+
+    fast, plain = next(k for k in KINDS if k.id == "tensorrt"), next(k for k in KINDS if k.id == "cpu")
+
+    class Pretends(Session):
+        def __init__(self, model, kind, cache, threads=0):
+            super().__init__(model, plain, cache, threads)
+            self.kind = kind
+
+        def run(self, inputs, outputs):
+            out = super().run(inputs, outputs)
+            return list(wrong(*out)) if self.kind is fast and broken else out
+
+    monkeypatch.setattr(runtime, "offered", lambda: [fast, plain])
+    monkeypatch.setattr(runtime, "Session", Pretends)
+    r = Registry(store.folder / "models")
+    r.use(r.add(*tiny_model.make(tmp_path)))
+    broken = False
+    d, problem = models.load(r)
+    assert d.runtime == "tensorrt" and not problem and not d.passed_over
+    broken = True
+    d, problem = models.load(r)
+    assert d.runtime == "cpu" and not problem and "gives other answers than the processor" in d.passed_over[0]
+    d, problem = models.load(r, "tensorrt")
+    assert d.runtime == "cpu", "not even when somebody asks for it"

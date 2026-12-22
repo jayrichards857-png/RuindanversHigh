@@ -6,6 +6,10 @@ ONNX Runtime quietly uses the processor when a graphics card doesn't work. Here
 that is checked, so the status never says "TensorRT" while the processor does
 the work.
 
+Something faster can also be wrong without an error: onnxruntime-openvino 1.24.1
+finds one person in four with RF-DETR. So whoever opens a model passes a check
+that compares its answers with the processor's.
+
 DeepStream is not here. It replaces the whole video path, not only this step,
 and can only be built and tried on a Jetson. See docs/hardware.md.
 """
@@ -13,6 +17,7 @@ and can only be built and tried on a Jetson. See docs/hardware.md.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -88,8 +93,8 @@ class Session:
             return self._s.run(outputs, inputs)
 
 
-def open_best(model: Path, cache: Path, allowed: list[str], prefer: str = "") -> tuple[Session, list[str]]:
-    """The fastest one that really works, and why the better ones don't."""
+def open_best(model: Path, cache: Path, allowed: list[str], prefer: str = "", check: Callable[[Session], None] | None = None) -> tuple[Session, list[str]]:
+    """The fastest one that works and passes the check, and why the better ones don't."""
     kinds = [k for k in offered() if k.id in allowed]
     if prefer:
         kinds.sort(key=lambda k: k.id != prefer)
@@ -98,7 +103,10 @@ def open_best(model: Path, cache: Path, allowed: list[str], prefer: str = "") ->
     problems: list[str] = []
     for k in kinds:
         try:
-            return Session(model, k, cache), problems
+            s = Session(model, k, cache)
+            if check and k.id != "cpu":
+                check(s)
+            return s, problems
         except RuntimeProblem as e:
             log.warning("%s", e)
             problems.append(str(e))

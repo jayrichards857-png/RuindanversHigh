@@ -8,8 +8,8 @@
 
 | | State | What was really done |
 |---|---|---|
-| Intel or AMD processor | 🟢 | All tests, and RF-DETR Nano, Small and Large (without training) started and ran |
-| Intel processor with OpenVINO | 🟢 | RF-DETR Nano and Small ran on a Xeon. Boxes the same as RF-DETR's own code. How sure it is differed by up to 0.013. We don't know why |
+| Intel or AMD processor | 🟢 | All tests, and trained RF-DETR Nano on a real video, live |
+| Intel processor with OpenVINO | 🔴 | **Wrong answers.** With `onnxruntime-openvino` 1.24.1, the newest in December 2026, RF-DETR Nano found 19 of 73 people instead of 68, without any error. The gateway notices and uses the plain processor. Install the extra `cpu`, not `openvino` |
 | Intel graphics | 🔴 | The gateway asks OpenVINO for the processor only |
 | ARM processor | 🟡 | All packages exist for it. Not started on one |
 | NVIDIA graphics card (CUDA, TensorRT) | 🟡 | The option names were checked against ONNX Runtime's own files. Never ran on a card |
@@ -18,16 +18,18 @@
 
 **What starts isn't what runs.** ONNX Runtime likes to fall back to the processor without a word. The gateway checks after loading what is really used, says so (`realpass-edge doctor`), and reports it to RealPass.
 
+**What runs isn't always right.** The OpenVINO case above gave no error at all. So at every start the gateway shows two made-up pictures to the fast engine and to the processor, and refuses the fast one if their answers differ. `doctor` and `benchmark` say so. This will matter most on the first Jetson.
+
 ### How fast
 
-`realpass-edge benchmark` on 4 cores of a cloud server (Intel Xeon with AMX), December 2026. The weights were random: that changes nothing about speed.
+`realpass-edge benchmark` on 4 cores of a cloud server (Intel Xeon), December 2026, plain processor:
 
-| Model | Processor | OpenVINO |
-|---|---|---|
-| RF-DETR Nano (384 × 384) | 7 to 8 pictures a second | 9 to 10 |
-| RF-DETR Small (512 × 512) | 5 | 5 to 6 |
+| Model | Pictures a second |
+|---|---|
+| RF-DETR Nano (384 × 384) | 8 to 11 |
+| RF-DETR Small (512 × 512) | 5 |
 
-An area needs about 2 pictures a second, a line 6. So a computer like that handles **about four cameras with areas, or one with a line**, with Nano. That is a calculation, not a test with four cameras. A small office computer will be slower. **We have no number for a Jetson.** Measure before you buy more than one.
+An area needs about 2 pictures a second, a line 6. So a computer like that handles **about four cameras with areas, or one with a line**, with Nano. One camera with two lines and an area was tried live: two thirds of the computer were busy. Four cameras at once were not tried. A small office computer will be slower. **We have no number for a Jetson.** Measure before you buy more than one.
 
 ### Jetson: check these first
 
@@ -78,7 +80,19 @@ realpass-edge model use rf-detr-nano 1.13.2
 
 **Not used, on purpose:** Ultralytics YOLO (its licence needs a contract for a product like this), RF-DETR's other sizes (a licence that doesn't allow this), and anything that recognizes people again by their looks.
 
-**How accurate is it at your school?** Nobody knows. RF-DETR was measured on photos of everyday scenes, not on a hallway from above with 200 students. That is what test mode and "Compare with your own count" are for. If somebody measured a model properly, write it into the manifest under `measured`. Only then can RealPass call its numbers "high" reliable.
+### What one video showed
+
+Trained RF-DETR Nano in the gateway, on a public test video: 80 seconds outdoors, from a fixed camera above, 2 to 9 people walking in daylight (`vtest.avi` from OpenCV). People were counted by eye first, then by the gateway.
+
+| | By eye | The gateway |
+|---|---|---|
+| People in view, at 12 moments | 73 | 68 found (93%). The five it missed were all hidden behind a pole or another person |
+| Crossing the first line | 17, and one person on the line at the end | 18, each at the right moment |
+| Crossing the second line | 33 | 33, each at the right moment |
+
+**Read this carefully before you quote it.** It is *one easy video*. It is not a hallway, not dark, not crowded. The person who counted by eye also wrote the program. And the first line was used to improve it: before that it had missed 4 of 17, whenever two people passed each other right on the line. The second line was counted before the program saw it.
+
+It shows that the parts work together with real people. **It doesn't tell you how good it is at your school.** 200 students at the bell are a different thing: people hide each other, and it will count too few. That is what test mode and "Compare with your own count" are for. If somebody measured a model properly, write it into the manifest under `measured`. Only then can RealPass call its numbers "high" reliable.
 
 ## Licences to look at before selling this
 

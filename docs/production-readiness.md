@@ -19,7 +19,7 @@
 | Law, privacy, contracts | 🔴 Missing | |
 | Emergency Secure Mode | 🟡 Partly | Built and tested. Never practised with a school, a police or a fire department |
 | Doorway sensors | 🟡 Partly | Built, tested with made-up messages. **No real sensor was connected** |
-| Hallway cameras | 🔴 Not ready for a school | The gateway is built and tested with stand-ins. **No real camera, no Jetson, no measured accuracy**, no legal review |
+| Hallway cameras | 🔴 Not ready for a school | The gateway is built and tested with stand-ins. It counted well in one public video. **No real camera, no Jetson, no accuracy measured in a hallway**, no legal review |
 
 ## Must be done before the first real student
 

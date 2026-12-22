@@ -24,9 +24,10 @@ Runs on a computer at the school, reads the school's own cameras, and sends Real
 1. Only cameras in RealPass's setup are looked at. No setup, no pictures.
 2. A picture never reaches a disk, a log or RealPass (`tests/test_privacy.py`).
 3. Only `setup_page.py` can turn a picture into a file format, for one person who asked.
-4. Following goes by position. Nothing about looks, nothing across cameras, 30 seconds at most.
+4. Following goes by position and direction. Nothing about looks, nothing across cameras, 30 seconds at most.
 5. When a picture can't be trusted, no number is sent. Never a zero.
 6. An address or password never leaves the gateway or gets into a log.
+7. A fast engine is used only while it gives the processor's answers.
 
 ## Working on it
 

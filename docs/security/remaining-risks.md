@@ -16,7 +16,7 @@ What is still open, sorted by how serious it is. "Yours" means nobody but the ow
 
 | # | Risk | What could happen | What to do | Who |
 |---|---|---|---|---|
-| R21 | **Nobody knows how accurate the counting is** in a real hallway | Wrong numbers, false alerts, false comfort | Test mode, and counting along, at every school ([cameras-and-sensors.md](../cameras-and-sensors.md)) | Yours, with the school |
+| R21 | **Nobody knows how accurate the counting is** in a real hallway. One easy outdoor video went well, which proves little ([hardware.md](../hardware.md#what-one-video-showed)) | Wrong numbers, false alerts, false comfort | Test mode, and counting along, at every school ([cameras-and-sensors.md](../cameras-and-sensors.md)) | Yours, with the school |
 | R22 | **No real camera, recorder, sensor, graphics card or Jetson was ever connected** | Something doesn't work, or only halfway | The order in [hardware.md](../hardware.md#what-to-try-first-in-this-order) | Yours |
 | R23 | **Cameras that count people may need permission**: state laws on student data and biometrics, the school board, families, sometimes a union | A lawsuit, or a school that has to switch it off | Ask the lawyer about it by name, before the first camera | Yours |
 | R24 | **An administrator can confirm a view that shows a bathroom door** | The one thing that must not happen | Two people look at every view. Put it into the agreement with the school | The school |

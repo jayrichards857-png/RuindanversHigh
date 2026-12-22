@@ -7,7 +7,7 @@ The last complete run, 22 December 2026, on synthetic data only. Repeat it with 
 | Unit and database tests (`npm run test:unit`) | 332 | 332 passed |
 | Browser tests on the real server (`npm run test:e2e`) | 492 | 492 passed |
 | Browser tests on the offline preview (`npm run test:e2e -- --static`) | 158 | 158 passed |
-| The gateway by itself (`cd edge && pytest`) | 103 | 103 passed |
+| The gateway by itself (`cd edge && pytest`) | 115 | 115 passed |
 | Types (`npx tsc --noEmit`) and style (`npm run lint`) | | No errors |
 | Known holes in packages (`npm audit`, `pip-audit`) | | 0 |
 | Keys and passwords in the code and its whole history (`gitleaks`) | | No real ones. Two exceptions on the list: the example key printed in the two-step standard (RFC 6238), and a made-up camera name that looks like a key. Both are only in tests |
@@ -49,7 +49,7 @@ They run on Python 3.10, 3.12 and 3.13. Real: the RTSP connection, the H.264 str
 
 | File | Tests | What it tries |
 |---|---|---|
-| `test_ai` | 21 | Counting across lines and in areas with a detector that makes mistakes; covered, dark, frozen and turned cameras; models that are damaged or have no licence |
+| `test_ai` | 33 | Counting across lines and in areas with a detector that makes mistakes; people who pass each other on the line; engines that are fast and wrong; covered, dark, frozen and turned cameras; models that are damaged or have no licence |
 | `test_store`, `test_contract` | 34 | Encrypted passwords, messages that survive a power cut, every message against its schema |
 | `test_cameras` | 17 | Live streams: wrong password, lost connection, a camera that stops; ONVIF; answers made to attack |
 | `test_gateway` | 15 | A day in its life: no internet, a setup taken back, a key renewed, one broken camera next to a good one |
@@ -60,7 +60,10 @@ Also done once, by hand:
 
 - **The gateway's files were watched by the operating system** (`strace`) while it read a live stream: only settings, the encrypted passwords, the message queue and the model were written.
 - **140 starts and stops** with a live stream, after an earlier version had crashed in 2 of 60. All clean.
-- **RF-DETR's real network, without training,** in the gateway and in RF-DETR's own code, with the same picture: the same boxes, and the same confidence to 6 decimals on the processor. With OpenVINO the confidence differed by up to 0.013. This proves that it is connected correctly. **It says nothing about finding people.**
+- **The trained RF-DETR Nano on a real video** with people, live through the whole gateway. 68 of 73 people found; 50 of 50 line crossings, none invented. One easy outdoor video, so read [what it doesn't show](hardware.md#what-one-video-showed) first.
+- **The same people as RF-DETR's own code** finds in the same pictures.
+
+**What that test found.** Until then, a check with an untrained model had looked fine. With the trained one, OpenVINO found only 19 of the 73 people, without an error, and two people passing each other right on a line were often miscounted. Now the gateway compares every fast engine with the processor and refuses it if they disagree, and it follows people by direction, too. Both have tests.
 
 ## Browser tests
 
@@ -95,7 +98,7 @@ A real Chromium browser clicks through the app like a person.
   - an NVIDIA graphics card or a Jetson: CUDA, TensorRT and the Jetson image were never run or even built
   - H.265 and MJPEG streams; finding cameras in a real network
   - many cameras at once on one computer, for days
-- **How well anything finds people.** No trained model was used, and no picture of a real hallway
+- **How well it counts in a real hallway.** Only one outdoor video with a few people was tried
 - The list and what to try first: [hardware.md](hardware.md)
 - A public domain with its own certificate; a managed database; any particular hosting company
 - Safari and Firefox. Only Chromium was used

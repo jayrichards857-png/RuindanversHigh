@@ -16,7 +16,7 @@ In the demo schools all of this is made up, and every screen says so.
 These are built in. There is no setting for them.
 
 - **No camera at a bathroom, its entrance, a locker room or a changing area.** Three things stop it: names that sound like one are refused, areas for cameras can't be private places, and an administrator has to confirm for every camera that none is in view. That last step is a person's word. The software can't recognize a bathroom door in a picture.
-- **No faces, no names, no recognizing anybody again.** To see that someone crossed a line, a person in the picture gets a number for at most 30 seconds, from their position alone. It exists inside one camera's view and never leaves the gateway.
+- **No faces, no names, no recognizing anybody again.** To see that someone crossed a line, a person in the picture gets a number for at most 30 seconds, from their position and direction alone. It exists inside one camera's view and never leaves the gateway.
 - **No link between a camera and a student's bathroom visits.** RealPass keeps no list of those at all once a pass has ended ([database.md](database.md)).
 - **No video in RealPass.** Not live, not recorded, not on request. Staff keep using the school's own camera system.
 - **No picture on a disk.** Pictures are looked at in memory and dropped. The one still picture for drawing areas goes from memory to the browser of whoever installs it, on the gateway's own page, and is saved nowhere.
@@ -62,7 +62,7 @@ docker compose -f deploy/compose.yaml run --rm gateway password
 GATEWAY_IP=10.0.4.2 docker compose -f deploy/compose.yaml up -d
 ```
 
-`GATEWAY_IP` is the gateway's own address in the school's network. Without it the setup page only opens on the gateway itself. Without Docker: make a Python environment in `/opt/realpass-edge`, install `edge/` with one of the extras `cpu`, `cuda` or `openvino`, make a user `realpass-edge`, and use [`edge/deploy/realpass-edge.service`](../edge/deploy/realpass-edge.service).
+`GATEWAY_IP` is the gateway's own address in the school's network. Without it the setup page only opens on the gateway itself. Without Docker: make a Python environment in `/opt/realpass-edge`, install `edge/` with the extra `cpu` or `cuda`, make a user `realpass-edge`, and use [`edge/deploy/realpass-edge.service`](../edge/deploy/realpass-edge.service).
 
 **3. Give it a model** ([hardware.md](hardware.md#the-model-that-finds-people)). Without one it can only watch whether cameras work, and take the counts of cameras that count by themselves.
 
@@ -141,6 +141,7 @@ Build the new version, start it, look at **Cameras and sensors**. To go back, st
 | "The camera refused the user name or password" | The camera's own user. Some makes need a separate ONVIF user |
 | "Nothing answers at that address and port" | The network: can the gateway reach it? |
 | No camera is found | Discovery only works in the same part of the network, and many cameras have it off. Type the address |
+| `doctor`: "gives other answers than the processor" | The fast engine is wrong with this model. The gateway already uses the processor instead. Try another version of the engine |
 | "The gateway can't keep up" | Smaller streams, fewer uses, a stronger computer |
 | "Looks turned away" although it isn't | The view really changed (a new wall, a big poster). Restart the gateway: it learns the view again |
 | A count that is always too high or low | The area: draw the *floor*, not the wall. People count by their feet |

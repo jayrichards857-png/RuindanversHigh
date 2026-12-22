@@ -31,9 +31,11 @@ from .load import Load, hardware
 from .log import log
 from .outbox import Outbox
 from .store import Store
+from .words import check_name, plain, word, words
 from .worker import CameraWorker
 
-HEARTBEAT_S = 60
+HEARTBEAT_S = 30
+"""Also how soon the gateway notices that an administrator took a camera back."""
 KEY_AGE_S = 30 * 24 * 3600
 
 
@@ -185,9 +187,14 @@ class Gateway:
         """What RealPass is told about the cameras. Built field by field, so an address can't slip in."""
         out = []
         for c in self.cameras():
-            zones = [{"key": z["key"], "name": z["name"], "shape": z["shape"], "run_on": z["run_on"], "points": [] if z["run_on"] == "camera" else z["points"]} for z in c["zones"]]
-            details = {k: v for k, v in c.get("details", {}).items() if k in ("manufacturer", "model", "firmware", "protocols", "analytics", "width", "height", "fps", "codec")}
-            out.append({"key": c["key"], "name": c["name"], "source": c["source"], "details": details, "zones": zones})
+            zones = [{"key": z["key"], "name": plain(z["name"]) or z["key"], "shape": z["shape"], "run_on": z["run_on"], "points": [] if z["run_on"] == "camera" else z["points"]} for z in c["zones"]]
+            d = c.get("details", {})
+            details: dict[str, Any] = {k: plain(d[k]) for k in ("manufacturer", "model") if d.get(k)}
+            details |= {"firmware": word(d.get("firmware", ""), "+"), "codec": word(d.get("codec", ""))[:20]}
+            details |= {k: words(d[k]) for k in ("protocols", "analytics") if d.get(k)}
+            details |= {k: d[k] for k in ("width", "height", "fps") if isinstance(d.get(k), int | float)}
+            details = {k: v for k, v in details.items() if v}
+            out.append({"key": c["key"], "name": plain(c["name"]) or c["key"], "source": c["source"], "details": details, "zones": zones})
         return out
 
     def ability(self) -> dict[str, Any]:
@@ -200,7 +207,7 @@ class Gateway:
         for m in self.registry.all():
             now = active is not None and (m.name, m.version) == (active.name, active.version)
             ready = now and self.detector is not None
-            found.append({"name": m.name, "version": m.version, "ready": ready, **({} if ready else {"problem": self.model_problem[:200] if now and self.model_problem else "Not chosen."})})
+            found.append({"name": m.name, "version": m.version, "ready": ready, **({} if ready else {"problem": plain(self.model_problem, 200) if now and self.model_problem else "Not chosen."})})
         cams = self.cameras()
         if cams and all(c["source"] == "synthetic" for c in cams):
             found.insert(0, {"name": models.FigureFinder.name, "version": models.FigureFinder.version, "ready": True})
@@ -355,9 +362,7 @@ class Gateway:
 
 def clean_camera(o: dict[str, Any]) -> dict[str, Any]:
     """Checks what somebody typed in for a camera."""
-    name = str(o.get("name", "")).strip()[:60]
-    if not name:
-        raise ValueError("Give the camera a name.")
+    name = check_name(o.get("name"), "the camera")
     source = o.get("source")
     if source not in ("onvif", "rtsp", "dvr", "encoder", "synthetic"):
         raise ValueError("Choose what kind of camera it is.")

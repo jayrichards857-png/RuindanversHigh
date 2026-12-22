@@ -29,6 +29,8 @@ def make(folder: Path, name="tiny", version="1.0.0", outputs=("dets", "labels"),
         const("axis", np.array([1], np.int64)),
         const("flat", np.array([1, n, 1], np.int64)),
         const("cut", np.float32(228 / 255)),
+        const("every", np.array([0, 1, 2, 3], np.int64)),
+        const("zero", np.float32(0)),
         const("steep", np.float32(120)),
         const("no", np.full((1, n, 1), -12, np.float32)),
         const("all_boxes", boxes),
@@ -42,7 +44,10 @@ def make(folder: Path, name="tiny", version="1.0.0", outputs=("dets", "labels"),
         helper.make_node("Sub", ["e", "cut"], ["f"]),
         helper.make_node("Mul", ["f", "steep"], ["person"]),
         helper.make_node("Concat", ["no", "person", "no"], [outputs[1]], axis=2),
-        helper.make_node("Identity", ["all_boxes"], [outputs[0]]),
+        # The boxes never change, but a model whose output doesn't depend on the picture is refused by OpenVINO.
+        helper.make_node("ReduceMean", ["c", "every"], ["g"], keepdims=0),
+        helper.make_node("Mul", ["g", "zero"], ["h"]),
+        helper.make_node("Add", ["all_boxes", "h"], [outputs[0]]),
     ]
     f = TensorProto.FLOAT
     graph = helper.make_graph(nodes, "tiny", [helper.make_tensor_value_info("input", f, [1, 3, H, W])], [helper.make_tensor_value_info(outputs[0], f, [1, n, 4]), helper.make_tensor_value_info(outputs[1], f, [1, n, 3])], init)

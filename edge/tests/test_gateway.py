@@ -11,6 +11,7 @@ from fake_onvif import FakeOnvif
 from fake_realpass import FakeRealPass
 from fake_rtsp import FakeRtsp
 
+from realpass_edge.ai.runtime import offered
 from realpass_edge.gateway import Gateway, clean_camera
 from realpass_edge.store import Store
 
@@ -176,7 +177,7 @@ def test_a_real_stream_a_real_model_and_a_camera_that_goes_away(store, server, t
             until(lambda: seen(server, "doorway.crossing"), 30)
             assert seen(server, "area.occupancy")[0]["processing"] == {"location": "edge-gateway", "model": "tiny", "model_version": "1.0.0"}
             assert all(e["event_data"]["reliability"] != "high" for e in seen(server, "area.occupancy")), "nobody measured this model"
-            assert g.detector.runtime == "cpu" and server.heartbeats[-1]["runtime"] == "cpu"
+            assert g.detector.runtime == offered()[0].id == server.heartbeats[-1]["runtime"]
             rtsp.paused = True
             until(lambda: [e for e in seen(server, "camera.status") if e["event_data"]["status"] == "offline"], 30)
             n = len(seen(server, "area.occupancy"))

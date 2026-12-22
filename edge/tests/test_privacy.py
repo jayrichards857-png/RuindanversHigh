@@ -34,6 +34,8 @@ def _hook(name, args):
         # A number is a file that was opened by its name a moment before.
         if isinstance(path, int):
             return
+        if "__pycache__" in str(path):  # Python keeps its own compiled code there
+            return
         if (mode and any(c in mode for c in "wax+")) or (isinstance(flags, int) and flags & 0o3):
             opened.append(str(path))
     elif name == "socket.connect":

@@ -59,6 +59,31 @@ jobs:
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - run: npm run test:unit
 
+  gateway:
+    name: Gateway tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.10", install: "-e .[cpu,test]" } # what JetPack 6 comes with
+          - { python: "3.12", install: "--require-hashes -r requirements.txt" } # exactly what the image installs
+    defaults: { run: { working-directory: edge } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v6
+        with: { python-version: "${{ matrix.python }}" }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install ${{ matrix.install }}
+      - run: pip install -e .[cpu,test]
+      - run: ruff check .
+      - run: pytest
+      - name: Known vulnerabilities in packages
+        if: matrix.python == '3.12'
+        run: pip install pip-audit && pip-audit --require-hashes -r requirements.txt
+
   browser:
     name: Browser tests (${{ matrix.kind }})
     runs-on: ubuntu-latest
@@ -78,6 +103,15 @@ jobs:
       - run: npm ci
       - run: npm run ${{ matrix.build }}
       - run: npm install -g playwright@1.63.0 && playwright install --with-deps chromium
+      - uses: actions/setup-python@v6
+        if: matrix.kind == 'server'
+        with: { python-version: "3.12" }
+      - name: The gateway, for the test of everything together
+        if: matrix.kind == 'server'
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          pip install -e 'edge[cpu,test]'
+          echo "REALPASS_EDGE_PYTHON=$(which python)" >> "$GITHUB_ENV"
       - run: npm run test:e2e ${{ matrix.args }}
 
   images:
@@ -89,6 +123,15 @@ jobs:
         with: { persist-credentials: false }
       - run: docker build --target app -t realpass .
       - run: docker build --target jobs -t realpass-jobs .
+      - run: docker build -f edge/deploy/Dockerfile -t realpass-edge edge
+      - name: The gateway starts with only what it needs
+        run: |
+          run="docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:size=16m realpass-edge"
+          $run --version
+          $run model list
+          $run doctor | tee doctor.txt || true
+          grep "ok  ONNX Runtime: Processor" doctor.txt && grep "ok  Reading camera streams" doctor.txt
+          docker compose -f edge/deploy/compose.yaml config --quiet
       - name: The whole setup starts and answers over HTTPS
         run: |
           umask 077

@@ -65,7 +65,8 @@ const { check, finish } = suite('secure');
 
   await step('a lost connection', async () => {
     await go(d, 'secure');
-    const row = d.locator('main li[data-status="unknown"]', { has: d.getByRole('button', { name: /^I looked in/, disabled: false }) }).first();
+    // Not a bathroom: in a demo school somebody may walk in meanwhile, and that ends a check.
+    const row = d.locator('main li[data-status="unknown"]', { has: d.getByRole('button', { name: /^I looked in/, disabled: false }), hasNotText: /bathroom/i }).first();
     const id = await row.getAttribute('data-area');
     const same = (status, ms) => d.locator(`main li[data-area="${id}"][data-status="${status}"]`).waitFor({ timeout: ms }).then(() => true, () => false);
     await row.getByRole('button', { name: /^I looked in/ }).click();
@@ -75,7 +76,7 @@ const { check, finish } = suite('secure');
     check('Without a connection, "verified empty" goes back to "unknown"', await same('unknown', 40000));
     check('The screen says why', await seen(d, /This screen lost its connection/));
     await d.context().setOffline(false);
-    check('It comes back with the connection', await same('verified-empty', 15000));
+    check('It comes back with the connection', await same('verified-empty', 15000), (await d.locator(`main li[data-area="${id}"]`).innerText()).replace(/\s+/g, ' '));
   });
 
   const real = errors.filter((e) => !/Failed to load resource/.test(e));

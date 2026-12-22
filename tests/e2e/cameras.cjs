@@ -1,7 +1,7 @@
 // Cameras and sensors, the building and the five area states, against a running
 // RealPass server. A small stand-in plays the gateway:
 // it signs up with its code and sends what a real one would. (The real gateway
-// software is tested against a real server in edge/tests.)
+// software runs in gateway.cjs.)
 // Usage: node tests/e2e/cameras.cjs http://localhost:3000
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');

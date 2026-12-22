@@ -16,7 +16,7 @@
   },
   "cameras": [
     {
-      "key": "cam-1f2e3d4c5b",
+      "key": "cam-example-hall",
       "name": "Second-floor hall, east",
       "source": "onvif",
       "details": {

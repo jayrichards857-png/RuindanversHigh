@@ -210,7 +210,10 @@ const STUDENTS = 'Last Name,First Name,Grade Level,Student Email,Homeroom Teache
 
   await step('finishing', async () => {
     await go(admin, 'dashboard');
+    // The list goes away at once. Reloading before the server has it would bring it back.
+    const saved = admin.waitForResponse((x) => x.url().endsWith('/api/commands') && x.request().method() === 'POST');
     await setup(admin).getByRole('button', { name: 'Hide this list' }).click();
+    await saved;
     await admin.getByText('Set up your school').waitFor({ state: 'detached' });
     await admin.reload();
     await admin.getByText('Students out of class').waitFor();

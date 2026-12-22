@@ -1,0 +1,28 @@
+# Starts the gateway with only what it needs.
+#
+#   docker compose -f deploy/compose.yaml run --rm gateway enroll --server https://your-realpass.example
+#   docker compose -f deploy/compose.yaml run --rm gateway password
+#   GATEWAY_IP=10.0.4.2 docker compose -f deploy/compose.yaml up -d
+name: realpass-edge
+services:
+  gateway:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    image: realpass-edge
+    command: ["run", "--page-host", "${GATEWAY_IP:-127.0.0.1}"]
+    restart: unless-stopped
+    # Looking for cameras uses a group address, which only works in the computer's own network.
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The same number twice means: never swap. Pictures in memory must not reach the disk.
+    mem_limit: 3g
+    memswap_limit: 3g
+    ulimits: { core: 0 }
+    stop_grace_period: 30s
+    volumes: ["data:/var/lib/realpass-edge"]
+    # Memory, not disk. Made once, kept small.
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "3" } }
+volumes:
+  data:

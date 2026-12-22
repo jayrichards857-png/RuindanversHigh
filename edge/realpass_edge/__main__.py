@@ -26,7 +26,7 @@ def run(store: Store, a: argparse.Namespace) -> int:
     from .gateway import Gateway
     from .setup_page import serve
 
-    g = Gateway(store)
+    g = Gateway(store, max(5, min(60, a.every)))
     if not a.no_page:
         if not store.settings.get("page_password"):
             print("The setup page is off until it has a password: realpass-edge password")
@@ -193,6 +193,7 @@ def main() -> int:
     c = s.add_parser("run", help="start the gateway")
     c.add_argument("--page-host", default=os.environ.get("REALPASS_EDGE_PAGE_HOST", "127.0.0.1"), help="this gateway's address in the school's network, to open the setup page from another computer")
     c.add_argument("--page-port", type=int, default=8480)
+    c.add_argument("--every", type=float, default=30, help="seconds between two contacts with RealPass, 5 to 60 (default 30)")
     c.add_argument("--no-page", action="store_true", help="no setup page. Best once everything is set up")
     c.set_defaults(do_it=run)
     c = s.add_parser("enroll", help="sign up with RealPass")

@@ -4,6 +4,9 @@
 //   npm run test:e2e -- monitor accounts               only these
 //   npm run build:static && npm run test:e2e -- --static   the offline preview in out/
 //
+// "gateway" starts the real gateway software (edge/) and needs FFmpeg and a
+// Python it is installed in: REALPASS_EDGE_PYTHON=/path/to/python
+//
 // Needs PostgreSQL (TEST_DATABASE_URL, default the one from compose.yaml) and
 // Playwright with Chromium: npm i -g playwright && playwright install chromium
 import { execFileSync, spawn } from "node:child_process";
@@ -17,7 +20,7 @@ import { CLIENT } from "../fake-google.mjs";
 
 const args = process.argv.slice(2);
 const isStatic = args.includes("--static");
-const ALL = isStatic ? ["site", "demo", "mobile"] : ["security", "schools", "cameras", "secure", "accounts", "setup", "google", "clever", "demo", "monitor", "site", "mobile"];
+const ALL = isStatic ? ["site", "demo", "mobile"] : ["security", "schools", "cameras", "secure", ...(process.env.REALPASS_EDGE_PYTHON ? ["gateway"] : []), "accounts", "setup", "google", "clever", "demo", "monitor", "site", "mobile"];
 const suites = args.filter((a) => !a.startsWith("--"));
 const AT_ONCE = Number(process.env.E2E_AT_ONCE) || 3;
 /** Where the build is, when it isn't here. */

@@ -38,6 +38,7 @@ from .gateway import Gateway, clean_camera
 from .log import log
 from .places import REFUSED, sounds_private
 from .store import Store, write_private
+from .words import check_name
 
 SESSION_S = 30 * 60
 STILL_EVERY_S = 5
@@ -294,9 +295,7 @@ HOURS = re.compile(r"^(|always|([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d)$
 def clean_zone(z: Any) -> dict[str, Any]:
     if not isinstance(z, dict):
         raise ValueError("An area is missing something.")
-    name = str(z.get("name", "")).strip()[:60]
-    if not name:
-        raise ValueError("Give every area and line a name.")
+    name = check_name(z.get("name"), "every area and line")
     if sounds_private(name):
         raise ValueError(REFUSED)
     if z.get("shape") not in ("area", "line") or z.get("run_on", "gateway") not in ("gateway", "camera"):

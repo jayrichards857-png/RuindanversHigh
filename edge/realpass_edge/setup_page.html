@@ -13,12 +13,12 @@ h1 { font-size:26px; margin:0 0 4px } h2 { font-size:19px; margin:0 0 4px } h3 {
 p { margin:6px 0; color:var(--ink2) } .small { font-size:13px }
 section,.box { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; margin-top:16px }
 label { display:block; font-weight:600; font-size:14px; margin-top:12px }
-input,select { width:100%; font:inherit; padding:9px 11px; border:1px solid #bcc4d4; border-radius:9px; margin-top:4px; background:#fff; color:inherit }
+input,select { width:100%; font:inherit; font-weight:400; padding:9px 11px; border:1px solid #bcc4d4; border-radius:9px; margin-top:4px; background:#fff; color:inherit }
 input[type=checkbox] { width:auto; margin-right:8px }
 button { font:inherit; font-weight:600; padding:9px 15px; border-radius:9px; border:1px solid #bcc4d4; background:#fff; color:var(--ink); cursor:pointer }
 button.main { background:var(--brand); border-color:var(--brand); color:#fff } button:disabled { opacity:.5; cursor:default }
 button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible { outline:3px solid #9dbdfb; outline-offset:1px }
-.row { display:flex; flex-wrap:wrap; gap:10px; align-items:center } .grid { display:grid; gap:0 14px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)) }
+.row { margin-top:8px; display:flex; flex-wrap:wrap; gap:10px; align-items:center } .grid { display:grid; gap:0 14px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)) }
 .tag { font-size:12px; font-weight:600; border:1px solid var(--line); border-radius:99px; padding:2px 9px } .good { color:var(--good) } .bad { color:var(--bad) } .warn { color:var(--warn) }
 .note { background:#fff6e2; border:1px solid #f0d9a4; border-radius:10px; padding:10px 12px; color:#5d3a00 }
 #say { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:#fff; border-radius:10px; padding:11px 18px; max-width:92vw } #say.bad { background:var(--bad); color:#fff }
@@ -38,7 +38,8 @@ const el = (tag, props = {}, ...kids) => {
   e.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
   return e;
 };
-let quiet;
+let view = 0, quiet;
+const show = (...kids) => { view++; $app.replaceChildren(...kids); };
 const say = (text, bad = false) => { $say.textContent = text; $say.className = bad ? "bad" : ""; $say.hidden = false; clearTimeout(quiet); quiet = setTimeout(() => ($say.hidden = true), bad ? 9000 : 4000); };
 async function ask(what, body = {}, blob = false) {
   const res = await fetch(what === "status" ? "/api/status" : "/api/" + what, what === "status" ? {} : { method: "POST", headers: { "content-type": "application/json", "x-realpass-setup": "1" }, body: JSON.stringify(body) });
@@ -57,15 +58,16 @@ const field = (text, props = {}) => { const id = "f" + Math.random().toString(36
 
 function signIn() {
   const pw = field("Password", { type: "password", autocomplete: "current-password", required: true });
-  $app.replaceChildren(el("h1", {}, "Gateway setup"), el("section", {}, el("form", { onsubmit: busy(async () => { await ask("sign-in", { password: pw.input.value }); await home(); }) }, el("p", {}, "This page belongs to the RealPass gateway at your school."), pw, el("p", { className: "small" }, "It is set on the gateway itself with: realpass-edge password"), el("button", { className: "main" }, "Sign in"))));
+  show(el("h1", {}, "Gateway setup"), el("section", {}, el("form", { onsubmit: busy(async () => { await ask("sign-in", { password: pw.input.value }); await home(); }) }, el("p", {}, "This page belongs to the RealPass gateway at your school."), pw, el("p", { className: "small" }, "It is set on the gateway itself with: realpass-edge password"), el("button", { className: "main" }, "Sign in"))));
   pw.input.focus();
 }
 
 const STATUS = { online: ["Working", "good"], answers: ["Answers, not in use", ""], offline: ["Doesn't send", "bad"], degraded: ["Slow", "warn"], obstructed: ["Looks covered", "bad"], moved: ["Looks turned away", "bad"], dark: ["Dark", "warn"], frozen: ["Frozen picture", "bad"], "not checked": ["Not in use", ""] };
 async function home() {
-  const s = await ask("status");
+  const before = view, s = await ask("status");
+  if (view !== before) return; // Something else was opened in the meantime.
   const signedUp = Boolean(s.server);
-  $app.replaceChildren(
+  show(
     el("div", { className: "row" }, el("h1", {}, s.name || "Gateway setup"), el("span", { className: "tag" }, s.mode === "live" ? "Live" : "Test mode"), el("button", { onclick: busy(async () => { await ask("sign-out"); signIn(); }) }, "Sign out")),
     el("p", {}, `RealPass: ${s.connection}${s.waiting.depth ? ` ${s.waiting.depth} messages wait to be sent.` : ""}`),
     el("p", {}, s.model ? `Finds people with ${s.model}.` : `Can't count people on real cameras: ${s.model_problem}`),
@@ -119,9 +121,9 @@ function edit(s, c) {
   streams.input.addEventListener("change", pick); streams.hidden = true;
   const fill = el("button", { type: "button", onclick: busy(async () => { path.input.value = (await ask("channel", { brand: brand.input.value, channel: Number(channel.input.value) })).path; }) }, "Fill in the path");
   const net = el("div", { className: "grid" }, host, port, user, pass), rec = el("div", {}, el("div", { className: "grid" }, brand, channel), el("p"), fill), one = el("div", {}, onvif, el("p"), askIt, streams);
-  const show = () => { const k = kind.input.value; net.hidden = path.hidden = k === "synthetic"; rec.hidden = !["dvr", "encoder"].includes(k); one.hidden = k !== "onvif"; };
-  kind.input.addEventListener("change", show); show();
-  $app.replaceChildren(el("h1", {}, c.key ? `Change ${c.name}` : "Add a camera"), el("section", {}, el("form", { onsubmit: busy(async () => {
+  const fit = () => { const k = kind.input.value; net.hidden = path.hidden = k === "synthetic"; rec.hidden = !["dvr", "encoder"].includes(k); one.hidden = k !== "onvif"; };
+  kind.input.addEventListener("change", fit); fit();
+  show(el("h1", {}, c.key ? `Change ${c.name}` : "Add a camera"), el("section", {}, el("form", { onsubmit: busy(async () => {
     const k = kind.input.value;
     await ask("save", { ...common(), source: k, name: name.input.value, path: path.input.value.trim(), details, onvif_port: k === "onvif" ? Number(onvif.input.value) : undefined });
     say("Saved. A picture arrived."); await home();
@@ -146,7 +148,7 @@ async function draw(c) {
       if (z.shape === "line" && pts.length === 2) { // The arrow shows which way counts as "in".
         const [[ax, ay], [bx, by]] = pts, l = Math.hypot(bx - ax, by - ay) || 1, mx = (ax + bx) / 2, my = (ay + by) / 2, nx = (by - ay) / l, ny = -(bx - ax) / l, tx = mx + nx * 60, ty = my + ny * 60;
         g.beginPath(); g.moveTo(mx, my); g.lineTo(tx, ty); g.lineTo(tx - nx * 16 + ny * 10, ty - ny * 16 - nx * 10); g.moveTo(tx, ty); g.lineTo(tx - nx * 16 - ny * 10, ty - ny * 16 + nx * 10); g.stroke();
-        g.fillStyle = g.strokeStyle; g.font = "bold 20px system-ui"; g.textAlign = "center"; g.fillText("in", tx + nx * 18, ty + ny * 18 + 6);
+        g.fillStyle = g.strokeStyle; g.font = "bold 20px system-ui"; g.textAlign = "center"; g.fillText("in", tx + nx * 22, ty + ny * 22 + 6);
       }
     }
   };
@@ -159,11 +161,11 @@ async function draw(c) {
       el("p"), el("div", { className: "row" }, z.shape === "line" && z.run_on === "gateway" && el("button", { onclick: () => { z.points.reverse(); paint(); } }, "Turn the arrow around"), el("button", { onclick: () => { zones.splice(i, 1); rows(); paint(); } }, "Delete")));
   }));
   const begin = (shape) => { now = { name: "", shape, run_on: "gateway", points: [] }; done.hidden = shape !== "area"; paint(); say(shape === "area" ? "Click the corners of the floor people stand on. Then press Finish the area." : "Click where the line starts and where it ends."); canvas.focus(); };
-  const finish = () => { if (now.shape === "area" && now.points.length < 3) return say("An area needs at least 3 corners.", true); now.name = now.shape === "area" ? "Floor" : "Doorway"; zones.push(now); now = null; done.hidden = true; rows(); paint(); };
+  const finish = () => { $say.hidden = true; if (now.shape === "area" && now.points.length < 3) return say("An area needs at least 3 corners.", true); now.name = now.shape === "area" ? "Floor" : "Doorway"; zones.push(now); now = null; done.hidden = true; rows(); paint(); };
   const done = el("button", { hidden: true, onclick: finish }, "Finish the area");
   canvas.addEventListener("pointerdown", (e) => { if (!now) return; const r = canvas.getBoundingClientRect(), f = (v) => Math.min(1, Math.max(0, v)); now.points.push([f((e.clientX - r.left) / r.width), f((e.clientY - r.top) / r.height)]); if (now.shape === "line" && now.points.length === 2) finish(); paint(); });
   const forget = () => { picture?.close(); picture = null; };
-  $app.replaceChildren(el("h1", {}, c.name), el("p", {}, "The picture is only for drawing. It is shown here once and saved nowhere."), el("section", {}, canvas, el("p"), el("div", { className: "row" },
+  show(el("h1", {}, c.name), el("p", {}, "The picture is only for drawing. It is shown here once and saved nowhere."), el("section", {}, canvas, el("p"), el("div", { className: "row" },
     el("button", { className: "main", onclick: busy(async () => { const b = await ask("still", { key: c.key }, true); forget(); picture = await createImageBitmap(b); canvas.height = Math.round((canvas.width * picture.height) / picture.width); paint(); }) }, "Take one picture"),
     el("button", { onclick: () => begin("area") }, "Draw an area"), el("button", { onclick: () => begin("line") }, "Draw a line"), done,
     c.onvif_port && el("button", { onclick: () => { zones.push({ name: "Counted by the camera", shape: "line", run_on: "camera", points: [] }); rows(); } }, "Line the camera counts itself"),
@@ -181,7 +183,7 @@ function compare(c) {
   const tell = (r) => (out.textContent = `You: ${r.yours}. Difference: ${r.difference}${r.percent === null ? "" : ` (${r.percent}%)`}, from ${r.times} ${r.times === 1 ? "number" : "numbers"} in ${r.minutes} minutes.`);
   work.append(a, b, el("p"), el("div", { className: "row" }, el("button", { onclick: busy(async () => tell(await ask("compare", { ...base(), ...numbers() }))) }, "Compare now"), el("button", { onclick: busy(async () => { tell(await ask("compare", { ...base(), ...numbers(), do: "finish" })); work.hidden = true; say("Saved: only the two numbers."); }) }, "Compare and finish")));
   zone.input.addEventListener("change", set);
-  $app.replaceChildren(el("h1", {}, "Compare with your own count"), el("section", {}, el("p", {}, "Stand where the camera looks and count yourself. Nothing is recorded: only your number and the gateway's number are kept. For an area, do it at least 20 times at busy and quiet moments. For a line, count for at least one break."), zone, el("p"), el("button", { className: "main", onclick: busy(async () => { await ask("compare", { ...base(), do: "start" }); work.hidden = false; say("Counting starts now."); }) }, "Start"), work, out), el("p"), el("button", { onclick: busy(home) }, "Back"));
+  show(el("h1", {}, "Compare with your own count"), el("section", {}, el("p", {}, "Stand where the camera looks and count yourself. Nothing is recorded: only your number and the gateway's number are kept. For an area, do it at least 20 times at busy and quiet moments. For a line, count for at least one break."), zone, el("p"), el("button", { className: "main", onclick: busy(async () => { await ask("compare", { ...base(), do: "start" }); work.hidden = false; say("Counting starts now."); }) }, "Start"), work, out), el("p"), el("button", { onclick: busy(home) }, "Back"));
   set();
 }
 home().catch(() => signIn());

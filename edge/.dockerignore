@@ -1,0 +1,5 @@
+# Only the program itself goes into an image.
+*
+!realpass_edge
+!requirements.txt
+**/__pycache__

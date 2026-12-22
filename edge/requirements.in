@@ -1,0 +1,6 @@
+# What the CPU image installs. After a change: see "Updating packages" in edge/README.md
+av
+cryptography
+defusedxml
+numpy
+onnxruntime

@@ -10,7 +10,7 @@ import tiny_model
 from realpass_edge.ai import detector as models
 from realpass_edge.ai.detector import FigureFinder, Person, bilinear
 from realpass_edge.ai.registry import ModelProblem, Registry, read_manifest
-from realpass_edge.ai.runtime import KINDS, RuntimeProblem, Session
+from realpass_edge.ai.runtime import KINDS, RuntimeProblem, Session, offered
 from realpass_edge.ai.tracker import LONGEST_MS, Tracker
 from realpass_edge.cameras.picture import Picture
 from realpass_edge.cameras.synthetic import Scene, Walker
@@ -191,7 +191,7 @@ def test_a_real_onnx_model_finds_the_figures(tmp_path, store):
     m = r.add(*tiny_model.make(tmp_path))
     r.use(m)
     d, problem = models.load(r)
-    assert d and not problem and d.runtime == "cpu"
+    assert d and not problem and d.runtime == offered()[0].id, "the best one that is installed, and it really runs"
     scene = Scene([Walker(0, 10, (0.2, 0.7), (0.8, 0.7)), Walker(0, 10, (0.8, 0.95), (0.2, 0.95))])
     for t in (0.0, 2.0, 8.0):
         found = sorted(p.box for p in d.find(Picture.of(scene.draw(t), 0), 0.5))

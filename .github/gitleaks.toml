@@ -3,6 +3,10 @@
 useDefault = true
 
 [allowlist]
-description = "The example key published in the two-step sign-in standard (RFC 6238), used by a test"
+description = "The example key published in the two-step sign-in standard (RFC 6238), used by a test, and a made-up camera name"
 regexTarget = "match"
-regexes = ['''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''']
+regexes = [
+  '''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''',
+  # The made-up name of a camera in edge/contract/examples, in an older commit. Not a secret: nothing opens with it.
+  '''cam-1f2e3d4c5b''',
+]

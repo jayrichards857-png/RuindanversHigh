@@ -1,0 +1,23 @@
+# The gateway for NVIDIA Jetson. NOT TESTED on a device yet: see docs/hardware.md.
+#
+# BASE must be an image made for the JetPack version on your Jetson that already
+# has ONNX Runtime with TensorRT. There is no default on purpose: a wrong one
+# starts, and then quietly runs on the processor.
+#
+#   docker build -f deploy/Dockerfile.jetson --build-arg BASE=… -t realpass-edge-jetson .
+#   docker run --runtime nvidia … realpass-edge-jetson doctor      must say "TensorRT", not "Processor"
+
+ARG BASE
+FROM ${BASE}
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app REALPASS_EDGE_DATA=/var/lib/realpass-edge
+WORKDIR /app
+# Stops here when the image doesn't have what it should.
+RUN python3 -c "import onnxruntime as o, sys; p = o.get_available_providers(); print(o.__version__, p); sys.exit('TensorrtExecutionProvider' not in p)"
+# Not onnxruntime and not numpy: the ones in BASE belong together.
+RUN python3 -m pip install --no-cache-dir "av>=14" "cryptography>=43" "defusedxml>=0.7.1"
+COPY realpass_edge realpass_edge
+RUN useradd --system --uid 10001 --groups video --create-home --home-dir /var/lib/realpass-edge realpass && chmod 700 /var/lib/realpass-edge
+USER realpass
+VOLUME /var/lib/realpass-edge
+ENTRYPOINT ["python3", "-m", "realpass_edge"]
+CMD ["run"]

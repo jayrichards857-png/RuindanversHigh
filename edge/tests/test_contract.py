@@ -27,6 +27,22 @@ def test_refused(path):
     assert not schema(path.stem.split(".")[0]).is_valid(json.loads(path.read_text()))
 
 
+def test_an_odd_camera_can_t_block_the_whole_list(store):
+    g = Gateway(store)
+    odd = ["Dome rtsp://10.0.0.9", "10.0.0.9", "a@b", "x\\\\y", "password: hunter22", "Tür 5 \x00\n (1)", "p" * 90, "1.1.1.1.1.1.1.1", "pass=pass=x", "", "V5.7.12.110 build 2"]
+    for i, x in enumerate(odd):
+        cam = clean_camera({"name": f"Hall {i}", "source": "rtsp", "host": "10.0.0.4", "port": 554, "path": f"/s{i}"})
+        cam["name"] = x or "Hall"  # as if an older version had let it through
+        cam["details"] = {"manufacturer": x, "model": x, "firmware": x, "codec": x, "protocols": ["rtsp", x], "analytics": [x, "tt:Rule(1)"], "width": 640, "fps": 10}
+        cam["zones"] = [{"key": "z-1", "name": x, "shape": "line", "run_on": "camera", "points": []}]
+        g.save_camera(cam)
+    schema("inventory").validate(Cloud("https://realpass.example", "k", g.clock).message(ability=g.ability(), cameras=g.inventory()))
+    assert "hunter22" not in json.dumps(g.inventory())
+    for bad in ("Hall 10.0.0.9", "Hall password=x", "rtsp://x", ""):
+        with pytest.raises(ValueError):
+            clean_camera({"name": bad, "source": "synthetic"})
+
+
 def test_everything_the_gateway_builds_fits(store, tmp_path):
     g = Gateway(store)
     cloud = Cloud("https://realpass.example", "rpd_x", g.clock)

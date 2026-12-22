@@ -13,3 +13,9 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+  - package-ecosystem: pip
+    directory: /edge
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /edge/deploy
+    schedule: { interval: weekly }

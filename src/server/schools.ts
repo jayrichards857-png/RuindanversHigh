@@ -16,7 +16,7 @@ import { SERVER_COMMAND, recordAccess } from "./access-log";
 import { newId, newToken, refreshSession, sha256, type Session } from "./auth";
 import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
-import { clearDemoRecords, currentRev, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, sameWorld, saveUserState, saveWorld, withUserState, type SchoolRow, type UserState } from "./repo";
+import { clearDemoRecords, currentRev, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, sameWorld, saveUserState, saveWorld, withUserState, type SchoolRow, type UserState, unchangedView } from "./repo";
 import { buildSnapshot, type Snapshot } from "./snapshot";
 
 const MIN = 60_000;
@@ -294,6 +294,32 @@ export async function withSchool<T = undefined>(db: Db | Tx, session: Session, f
     await saveReadMarks(t, school, live, user, world);
     return { snapshot, result };
   });
+}
+
+const STEP_MS = 2000;
+const g = globalThis as unknown as { __realpassStepped?: Map<string, number> };
+/** When this server last moved each school's clock forward. */
+const stepped = (g.__realpassStepped ??= new Map());
+
+/**
+ * What a screen gets when it refreshes, which every open screen does every few
+ * seconds. Moving the school forward in time (reminders, expired requests)
+ * takes the school's turn, so one refresh does that for everyone and the
+ * others only read. They still always see the newest saved records: the
+ * database's number is compared first.
+ */
+export async function viewSchool(db: Db, session: Session): Promise<Snapshot> {
+  const realNow = Date.now();
+  if (realNow - (stepped.get(session.schoolId) ?? 0) < STEP_MS) {
+    const view = await inSchool(db, session.schoolId, (t) => unchangedView(t, session.schoolId, session.userId));
+    if (view && !(session.demo && !view.school.is_demo)) {
+      const { world, dir, school, user } = view;
+      const personas = personasFor(session, dir);
+      return compute(dir, personas, world, () => buildSnapshot({ ...world, state: withUserState(world.state, session.role, user) }, session, { ...dir, personas }, school, realNow));
+    }
+  }
+  stepped.set(session.schoolId, realNow);
+  return (await withSchool(db, session)).snapshot;
 }
 
 /** The session's school, checked. */

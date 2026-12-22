@@ -14,7 +14,12 @@ import type { SignInResult } from "./sign-in";
 const MAX_BODY = 64 * 1024;
 
 export function json(data: unknown, status = 200, headers: Record<string, string> = {}, cookies: string[] = []) {
-  const res = new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+  return jsonText(JSON.stringify(data), status, headers, cookies);
+}
+
+/** For an answer that is JSON text already. */
+export function jsonText(text: string, status = 200, headers: Record<string, string> = {}, cookies: string[] = []) {
+  const res = new Response(text, { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
   for (const c of cookies) res.headers.append("set-cookie", c);
   return res;
 }

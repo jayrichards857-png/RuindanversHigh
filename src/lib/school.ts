@@ -442,7 +442,8 @@ let appliedKey = "";
  * separately; this only swaps names and building details.
  */
 export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDirectory["personas"]>) {
-  const key = `${dir.school.id}:${dir.rev ?? ""}:${dir.teachers.length}:${dir.students.length}:${JSON.stringify(personas ?? null)}:${dir.school.name}`;
+  const key = `${dir.school.id}:${dir.rev ?? ""}:${dir.teachers.length}:${dir.students.length}:${dir.school.name}`;
+  // Who is asking differs for every request, so it is set each time. The rest only when the school or its roster changed.
   Object.assign(PERSONA, { monitor: { name: "Hall monitor" } }, clone(dir.personas), personas ? clone(personas) : {});
   if (key === appliedKey) return;
   appliedKey = key;

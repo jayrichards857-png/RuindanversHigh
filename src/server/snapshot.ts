@@ -43,7 +43,7 @@ export interface Snapshot {
   };
   directory: SchoolDirectory;
   state: DemoState;
-  sim: { mode: SimMode; lastTick: number; facilities: Record<FacilityId, FacilityState>; walkthrough: Partial<Record<FacilityId, number>> | null; zones?: Record<string, ZoneState> | null };
+  sim: { mode: SimMode; facilities: Record<FacilityId, FacilityState>; walkthrough: Partial<Record<FacilityId, number>> | null; zones?: Record<string, ZoneState> | null };
 }
 
 const POLICY_ACTIONS: AuditEntry["action"][] = ["policy.changed", "destination.updated", "destination.status", "schedule.changed", "permissions.changed", "coverage.changed"];
@@ -184,7 +184,7 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
     directory: { ...directory, nameMap: [] },
     state,
     // Hallway camera watch areas go to administrators only.
-    sim: { mode: world.sim.mode, lastTick: world.sim.lastTick, facilities, walkthrough, zones: role === "admin" ? (world.sim.zones ?? null) : null },
+    sim: { mode: world.sim.mode, facilities, walkthrough, zones: role === "admin" ? (world.sim.zones ?? null) : null },
   };
 }
 

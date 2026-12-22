@@ -600,10 +600,10 @@ function useActivity() {
 
 type ApiData<T> = T & { error?: string; code?: string };
 
-export async function api<T = unknown>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: ApiData<T> }> {
+export async function api<T = unknown>(path: string, body?: unknown, more?: Record<string, string>): Promise<{ ok: boolean; status: number; data: ApiData<T> }> {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: body === undefined ? (Date.now() - activity.last < 60_000 ? { "x-realpass-active": "1" } : {}) : { "content-type": "application/json", "x-realpass": "1" },
+    headers: body === undefined ? { ...more, ...(Date.now() - activity.last < 60_000 ? { "x-realpass-active": "1" } : {}) } : { "content-type": "application/json", "x-realpass": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
     cache: "no-store",
@@ -618,6 +618,8 @@ export async function api<T = unknown>(path: string, body?: unknown): Promise<{ 
 }
 
 const POLL_MS = 2500;
+/** A student without a pass has nothing to wait for. Most open screens are theirs, so this is most of the load. */
+const QUIET_POLL_MS = 9000;
 const ENDED = "You were signed out. Please sign in again.";
 
 export function ServerDemoProvider({ initial, onExit, children }: { initial: Snapshot; onExit: (message?: string) => void; children: ReactNode }) {
@@ -638,7 +640,10 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   applyDirectory(snap.directory);
   prepare(state);
 
-  const accept = useCallback((s: Snapshot) => {
+  /** The version of what is on screen, as the server names it. Unknown after a change made here. */
+  const have = useRef<string | undefined>(undefined);
+  const accept = useCallback((s: Snapshot, version?: string) => {
+    have.current = version;
     skewRef.current = s.serverNow - Date.now();
     snapRef.current = s;
     stateRef.current = s.state;
@@ -664,24 +669,32 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   // Poll for changes made by other people, devices and (demo) the simulation.
   useEffect(() => {
     let stop = false;
+    let last = Date.now();
     const tick = async () => {
       if (stop || document.visibilityState === "hidden" || pending.current > 0) return;
+      const { session, state: seen } = snapRef.current;
+      const waiting = seen.passes.some((p) => p.studentId !== "anonymous" && (p.status === "active" || p.status === "pending"));
+      if (session.role === "student" && !session.demo && !waiting && Date.now() - last < QUIET_POLL_MS) return;
+      last = Date.now();
       const started = epoch.current;
       try {
-        const r = await api<{ snapshot: Snapshot }>("/api/state");
+        const r = await api<{ snapshot?: Snapshot; version?: string; unchanged?: boolean; serverNow?: number }>("/api/state", undefined, have.current ? { "x-realpass-have": have.current } : undefined);
         if (stop) return;
         // A poll that overlapped a change says nothing reliable; the next one will.
         if (started !== epoch.current || pending.current > 0) return;
         if (r.status === 401) return exitRef.current(ENDED);
         // The school just started requiring two-step sign-in: the start screen handles it.
         if (r.data.code === "two-step-setup") return window.location.reload();
-        if (r.ok && started === epoch.current && pending.current === 0) accept(r.data.snapshot);
+        if (!r.ok) return;
+        if (r.data.unchanged) skewRef.current = r.data.serverNow! - Date.now();
+        else if (r.data.snapshot) accept(r.data.snapshot, r.data.version);
       } catch {
         /* offline for a moment: keep showing the last copy */
       }
     };
     const id = window.setInterval(tick, POLL_MS);
     const onVisible = () => {
+      last = 0;
       if (document.visibilityState === "visible") void tick();
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -693,6 +706,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   }, [accept]);
 
   const run = useCallback((work: () => Promise<void>) => {
+    have.current = undefined; // the screen shows the change before the server has it
     pending.current += 1;
     epoch.current += 1;
     queue.current = queue.current.then(async () => {

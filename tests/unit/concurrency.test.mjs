@@ -116,3 +116,63 @@ describe("saving safely", () => {
     assert.equal(await rev(), before);
   });
 });
+
+describe("screens refreshing", () => {
+  const { routes, sql, getDb } = app;
+  const refresh = (cookie, have) => call(routes.state, { method: "GET", cookie, headers: have ? { "x-realpass-have": have } : {} });
+
+  test("a refresh doesn't wait while someone else is changing the school", async () => {
+    const s = await newSchool(app, "RFR-1");
+    await refresh(s.admin);
+    const { inSchool, lockSchool } = await import("@/server/db");
+    let release;
+    const held = new Promise((ok) => (release = ok));
+    const holding = inSchool(getDb(), s.schoolId, async (t) => {
+      await lockSchool(t);
+      await held;
+    });
+    const from = Date.now();
+    const seen = await Promise.all([s.admin, s.teacher, s.student].map((c) => refresh(c)));
+    const took = Date.now() - from;
+    release();
+    await holding;
+    assert.deepEqual(seen.map((x) => x.status), [200, 200, 200]);
+    assert.ok(took < 1000, `${took} ms`);
+    assert.deepEqual(seen.map((x) => x.data.snapshot.session.role), ["admin", "teacher", "student"], "each person gets their own view");
+    assert.deepEqual(seen.map((x) => x.data.snapshot.directory.personas.teacherId !== "" || x.data.snapshot.session.role !== "teacher"), [true, true, true]);
+  });
+
+  test("a change is in the very next refresh, for everyone, also when another server made it", async () => {
+    const s = await newSchool(app, "RFR-2");
+    await refresh(s.teacher);
+    await call(routes.command, { cookie: s.admin, body: { type: "chat-send", text: "from this server" } });
+    assert.ok(JSON.stringify((await refresh(s.teacher)).data).includes("from this server"));
+    // Another server: the database moves on without this one knowing.
+    const m = (await sql.one("SELECT data_json FROM chat_messages WHERE school_id = ?", s.schoolId)).data_json;
+    await sql.run("UPDATE chat_messages SET data_json = ? WHERE school_id = ?", JSON.stringify({ ...m, text: "from another server" }), s.schoolId);
+    await sql.run("UPDATE school_runtime SET rev = rev + 1 WHERE school_id = ?", s.schoolId);
+    assert.ok(JSON.stringify((await refresh(s.teacher)).data).includes("from another server"));
+    await sql.run("UPDATE students SET first_name = 'Renamed' WHERE school_id = ?", s.schoolId);
+    await sql.run("UPDATE schools SET roster_rev = roster_rev + 1 WHERE id = ?", s.schoolId);
+    assert.ok(JSON.stringify((await refresh(s.teacher)).data).includes("Renamed"));
+  });
+
+  test("when nothing changed only the time goes back, and never to someone with another view", async () => {
+    const s = await newSchool(app, "RFR-3");
+    const first = await refresh(s.teacher);
+    const again = await refresh(s.teacher, first.data.version);
+    assert.deepEqual([Object.keys(again.data).sort(), again.data.unchanged], [["serverNow", "unchanged"], true]);
+    assert.ok((await refresh(s.admin, first.data.version)).data.snapshot, "an administrator with a teacher's version gets the full view");
+    await call(routes.command, { cookie: s.student, body: { type: "request-pass", destinationId: "nurse", reason: "Not feeling well", urgent: true } });
+    const changed = await refresh(s.teacher, first.data.version);
+    assert.equal(changed.data.snapshot.state.passes.length, 1);
+    assert.equal((await refresh(s.teacher, changed.data.version)).data.unchanged, true);
+  });
+
+  test("someone who was removed or signed out gets nothing more", async () => {
+    const s = await newSchool(app, "RFR-4");
+    const { version } = (await refresh(s.teacher)).data;
+    await sql.run("UPDATE memberships SET status = 'removed' WHERE school_id = ? AND role = 'teacher'", s.schoolId);
+    assert.equal((await refresh(s.teacher, version)).status, 401);
+  });
+});

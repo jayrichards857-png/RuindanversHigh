@@ -177,6 +177,23 @@ export async function currentRev(t: Tx, schoolId: string): Promise<number | null
   return (await t.one<{ rev: number }>("SELECT rev FROM school_runtime WHERE school_id = $1", [schoolId]))?.rev ?? null;
 }
 
+/**
+ * Everything needed to show one person their school again, when nothing
+ * changed since this server last loaded it. One query, no waiting. Null means:
+ * something changed, load it the careful way (withSchool).
+ */
+export async function unchangedView(t: Tx, schoolId: string, userId: string): Promise<{ world: World; dir: SchoolDirectory; school: SchoolRow; user: UserState } | null> {
+  const { world, directory } = cacheOf(schoolId);
+  if (!world || !directory) return null;
+  const r = await t.one<SchoolRow & { rev: number; user_state: UserState | null }>(
+    "SELECT s.*, r.rev, u.data_json AS user_state FROM schools s JOIN school_runtime r ON r.school_id = s.id LEFT JOIN user_state u ON u.school_id = s.id AND u.user_id = $2 WHERE s.id = $1",
+    [schoolId, userId],
+  );
+  if (!r || r.rev !== world.rev || directory.key !== `${r.roster_rev}:${r.name}`) return null;
+  return { world: world.world, dir: directory.dir, school: r, user: r.user_state ?? NOTHING_READ };
+}
+const NOTHING_READ: UserState = { visited: [], notifRead: [] };
+
 /** The school's working set, and the revision it was loaded at. */
 export async function loadWorld(t: Tx, schoolId: string): Promise<{ world: World; rev: number } | null> {
   const rev = await currentRev(t, schoolId);
@@ -374,7 +391,7 @@ export async function purgeExpired(t: Tx, schoolId: string, settings: Settings, 
 
 export async function loadUserState(t: Tx, schoolId: string, userId: string): Promise<UserState> {
   const r = await t.one<{ data_json: UserState }>("SELECT data_json FROM user_state WHERE school_id = $1 AND user_id = $2", [schoolId, userId]);
-  return r?.data_json ?? { visited: [], notifRead: [] };
+  return r?.data_json ?? NOTHING_READ;
 }
 
 export async function saveUserState(t: Tx, schoolId: string, userId: string, u: UserState) {

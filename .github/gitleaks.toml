@@ -1,7 +1,8 @@
-# What the secret scan may ignore: made-up passwords and tokens in tests.
+# What the secret scan may ignore. Keep this list exact: never a whole folder.
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = "Fictional passwords and tokens used by the automated tests"
-paths = ['''^tests/''']
+[allowlist]
+description = "The example key published in the two-step sign-in standard (RFC 6238), used by a test"
+regexTarget = "match"
+regexes = ['''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''']

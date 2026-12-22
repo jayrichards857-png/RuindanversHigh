@@ -76,7 +76,11 @@ const { check, finish } = suite('secure');
     check('Without a connection, "verified empty" goes back to "unknown"', await same('unknown', 40000));
     check('The screen says why', await seen(d, /This screen lost its connection/));
     await d.context().setOffline(false);
-    check('It comes back with the connection', await same('verified-empty', 15000), (await d.locator(`main li[data-area="${id}"]`).innerText()).replace(/\s+/g, ' '));
+    // The simulated people walk on meanwhile. If one of them came by, the check has ended, and the screen has to say so.
+    const ended = d.locator(`main li[data-area="${id}"]`, { hasText: 'That no longer counts: something was noticed there' });
+    const back = await Promise.any([same('verified-empty', 15000), ended.waitFor({ timeout: 15000 }).then(() => true, () => false)].map(async (w) => (await w) || Promise.reject(new Error('no')))).then(() => true, () => false);
+    const now = (await d.locator(`main li[data-area="${id}"]`).innerText()).replace(/\s+/g, ' ');
+    check('With the connection, the screen says what is true now', back && !now.includes('lost its connection'), now);
   });
 
   const real = errors.filter((e) => !/Failed to load resource/.test(e));

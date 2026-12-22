@@ -1,5 +1,6 @@
 import { databaseProblems, getDb } from "@/server/db";
 import { handle, json } from "@/server/http";
+import { log } from "@/server/log";
 
 export const runtime = "nodejs";
 
@@ -8,9 +9,9 @@ export const GET = handle(async () => {
   try {
     const problems = await databaseProblems(getDb());
     if (!problems.length) return json({ ok: true });
-    console.error("[realpass] not ready:", problems.join(" "));
+    log.error("not ready", new Error(problems.join(" ")));
   } catch (e) {
-    console.error("[realpass] not ready:", e instanceof Error ? e.message : e);
+    log.error("not ready", e);
   }
   return json({ ok: false }, 503);
 });

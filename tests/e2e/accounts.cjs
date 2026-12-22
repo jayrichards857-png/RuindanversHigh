@@ -74,6 +74,7 @@ function appCode(secret, ahead = 0) {
       await admin.getByLabel('Subject', { exact: true }).fill('Biology');
       await admin.getByLabel('Room', { exact: true }).fill('Room 210');
     }
+    if (role === 'student') await admin.getByLabel('Homeroom teacher').selectOption({ index: 1 });
     await admin.getByRole('button', { name: 'Create invitation link' }).click();
     await admin.getByText(`Emailed to ${email}`).waitFor();
     return admin.locator('code').first().innerText();
@@ -116,7 +117,7 @@ function appCode(secret, ahead = 0) {
     await fill(FIRST, NEXT);
     check('The password is changed', await shows(admin, 'signed out on every other device'));
     check('The other device is signed out', await shows(phone, 'You were signed out. Please sign in again.'));
-    check('…and can sign in again right there', await phone.getByLabel('Password').isVisible());
+    check('…and can sign in again right there', await phone.getByLabel('Password').waitFor().then(() => true, () => false));
     await phone.context().close();
     check('The owner gets an email about it', /password was changed/.test((await mail.to(`admin@${at}`)) ?? ''));
   });
@@ -222,6 +223,35 @@ function appCode(secret, ahead = 0) {
     check('The link opens', await shows(teacher, 'Choose a new password'));
   });
 
+  await step('a family asks for the records', async () => {
+    const student = await person();
+    await admin.reload(); // closes the sign-in help from before
+    await inside(admin);
+    await join(student, await invite(admin, 'Sam Student', `sam@${at}`, 'student'));
+    await student.context().close();
+    await admin.reload();
+    await inside(admin);
+    await admin.getByRole('button', { name: /^Search/ }).first().click();
+    const search = admin.getByRole('dialog', { name: 'Search' });
+    await search.getByRole('combobox').fill('Sam Stu');
+    await search.getByRole('option', { name: /Sam Student/ }).click();
+    await admin.getByRole('button', { name: 'Download records' }).click();
+    await admin.getByLabel('Your own password').fill(NEXT);
+    const [file] = await Promise.all([admin.waitForEvent('download'), admin.getByRole('button', { name: 'Download', exact: true }).click()]);
+    const data = JSON.parse(require('node:fs').readFileSync(await file.path(), 'utf8'));
+    check('The download holds that student', data.student.firstName === 'Sam' && data.account.email === `sam@${at}`, file.suggestedFilename());
+    await admin.getByRole('button', { name: 'Erase student' }).click();
+    const erase = admin.getByRole('button', { name: 'Erase for good' });
+    check('Erasing waits for the exact name', await erase.isDisabled());
+    await admin.getByLabel('Type Sam Student to confirm').fill('Sam Student');
+    await admin.getByLabel('Your own password').fill(NEXT);
+    await erase.click();
+    check('The student is erased', await shows(admin, 'Sam Student and 0 passes were erased'));
+    await admin.goto(`${BASE}/app#people`);
+    await admin.getByText('Tessa Teacher').first().waitFor();
+    check('…and gone from the list of people', await admin.locator('main').getByText('Sam Student').waitFor({ state: 'detached' }).then(() => true, () => false));
+  });
+
   await step('leaving the computer', async () => {
     const away = await person();
     await away.clock.install();
@@ -255,7 +285,7 @@ function appCode(secret, ahead = 0) {
     await p.getByRole('tab', { name: /People and sign-ins/ }).click();
     await p.getByText('Reset link made').first().waitFor();
     const t = await text(p);
-    check('Everything is in the sign-in record', ['Password changed', 'Two-step turned on', 'Two-step turned off', 'Recovery code used', 'Password reset', 'Reset link made'].every((x) => t.includes(x)));
+    check('Everything is in the sign-in record', ['Password changed', 'Two-step turned on', 'Two-step turned off', 'Recovery code used', 'Password reset', 'Reset link made', 'Records exported', 'Records erased'].every((x) => t.includes(x)));
     await p.context().close();
   });
 

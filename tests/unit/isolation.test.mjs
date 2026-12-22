@@ -12,8 +12,13 @@ const { inSchool, databaseProblems, connectionProblems } = await import("@/serve
 const A = await newSchool(app, "AAA-1");
 const B = await newSchool(app, "BBB-1");
 const db = getDb();
-// Tables that hold no school's records. Everything else must be protected.
-const SHARED = ["schema_migrations", "rate_limits"];
+// Tables that hold no school's records, with exactly the columns they may have. Everything else must be protected.
+const SHARED_COLUMNS = {
+  schema_migrations: ["applied_at", "id"],
+  rate_limits: ["count", "expires_at", "key", "window_start"],
+  job_runs: ["finished_at", "job", "note", "ok", "started_at"],
+};
+const SHARED = Object.keys(SHARED_COLUMNS);
 const tables = (await sql.all("SELECT c.relname AS name, c.relrowsecurity AS protected FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')")).filter((t) => !SHARED.includes(t.name));
 const keyOf = (t) => (t === "schools" ? "id" : "school_id");
 
@@ -39,6 +44,13 @@ describe("the database keeps schools apart by itself", () => {
       assert.ok(t.protected, `${t.name} has no row-level security`);
       const cols = (await sql.all("SELECT column_name AS c, is_nullable AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ?", t.name)).map((x) => [x.c, x.n]);
       assert.deepEqual(cols.find(([c]) => c === keyOf(t.name)), [keyOf(t.name), "NO"], `${t.name} needs a school`);
+    }
+  });
+
+  test("the few shared tables hold nothing about a school", async () => {
+    for (const [name, columns] of Object.entries(SHARED_COLUMNS)) {
+      const cols = (await sql.all("SELECT column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? ORDER BY 1", name)).map((x) => x.c);
+      assert.deepEqual(cols, columns, `${name} changed: does it hold school data now?`);
     }
   });
 

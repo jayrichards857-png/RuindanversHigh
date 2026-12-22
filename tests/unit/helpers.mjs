@@ -15,7 +15,7 @@ const ROUTES = {
   revokeInvite: "invitations/revoke", members: "members", removeMember: "members/remove", devices: "devices", revokeDevice: "devices/revoke",
   hardware: "hardware/occupancy", state: "state", command: "commands", enter: "demo/enter", session: "session", health: "health", access: "access-log",
   lookup: "schools/lookup", switchRole: "demo/switch-role", verify: "auth/verify", forgot: "auth/forgot", reset: "auth/reset", resetPreview: "auth/reset-preview",
-  account: "account", password: "account/password", twoStep: "account/two-step", sessions: "account/sessions", help: "members/help",
+  account: "account", password: "account/password", twoStep: "account/two-step", sessions: "account/sessions", help: "members/help", exportStudent: "students/export", eraseStudent: "students/erase",
 };
 
 const urlOf = (base, database, user, password) => {

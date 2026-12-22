@@ -15,11 +15,12 @@
  * (DATABASE_ADMIN_URL), which the running app does not need.
  */
 import { Pool, types, escapeLiteral, type PoolClient, type PoolConfig } from "pg";
+import { log } from "./log";
 
 types.setTypeParser(20, Number); // BIGINT: our times and counters fit in a JavaScript number
 
 /** The newest file in db/migrations. A test checks that this is up to date. */
-export const LATEST_MIGRATION = "0002_accounts";
+export const LATEST_MIGRATION = "0003_operations";
 
 export interface Queryable {
   all<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
@@ -63,7 +64,7 @@ export function connect(url: string, options: PoolConfig = {}): Db {
     ...options,
   });
   // A connection that breaks while idle is replaced by the pool. Without a listener it would stop the server.
-  pool.on("error", (e) => console.error("[realpass] database connection lost:", e.message));
+  pool.on("error", (e) => log.error("database connection lost", e));
 
   return {
     ...queryable(pool as unknown as { query: PoolClient["query"] }),

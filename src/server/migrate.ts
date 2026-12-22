@@ -22,8 +22,7 @@ export async function migrate(adminUrl: string, appUrl?: string): Promise<string
   try {
     // Only one migration at a time, however many servers are being deployed.
     await c.query("SELECT pg_advisory_lock(hashtext('realpass-migrate'))");
-    await quietly(c, "CREATE ROLE realpass_app NOLOGIN");
-    if (appUrl) await ensureLogin(c, new URL(appUrl));
+    await prepareRoles(c, appUrl);
     await c.query("CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)");
     const done = new Set((await c.query<{ id: string }>("SELECT id FROM schema_migrations")).rows.map((r) => r.id));
     const applied: string[] = [];
@@ -44,6 +43,12 @@ export async function migrate(adminUrl: string, appUrl?: string): Promise<string
   } finally {
     await c.end();
   }
+}
+
+/** The limited role, and the app's own login with it. Roles belong to the whole PostgreSQL server, not to one database. */
+export async function prepareRoles(c: Client, appUrl?: string) {
+  await quietly(c, "CREATE ROLE realpass_app NOLOGIN");
+  if (appUrl) await ensureLogin(c, new URL(appUrl));
 }
 
 /** Creates a role unless it exists already (roles are shared by every database on the server). */

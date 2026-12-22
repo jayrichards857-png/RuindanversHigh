@@ -36,6 +36,8 @@ export type AccessEventType =
   | "two-step.off"
   | "two-step.recovery-used"
   | "sessions.ended"
+  | "records.exported"
+  | "records.erased"
   | "sign-out";
 
 export interface AccessEvent {

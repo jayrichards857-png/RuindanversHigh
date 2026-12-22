@@ -8,6 +8,7 @@ import { getDb, isBusy } from "./db";
 import { StaleSaveError } from "./repo";
 import { BROWSER_COOKIE, BROWSER_DAYS, LimitError } from "./limits";
 import { HttpError } from "./errors";
+import { log } from "./log";
 import type { SignInResult } from "./sign-in";
 
 const MAX_BODY = 64 * 1024;
@@ -25,7 +26,7 @@ export function errorResponse(e: unknown) {
   if (e instanceof StaleSaveError) return json({ error: e.message }, 409);
   if (isBusy(e)) return json({ error: "The server is busy. Please try again in a moment." }, 503, { "retry-after": "2" });
   if (e instanceof SyntaxError) return json({ error: "Request body is not valid JSON." }, 400);
-  console.error("[realpass] unexpected error", e);
+  log.error("unexpected error", e);
   return json({ error: "Something went wrong on the server. Please try again." }, 500);
 }
 

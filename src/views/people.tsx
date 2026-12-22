@@ -7,9 +7,9 @@ import { GroupHeading } from "@/components/destination";
 import { Field, Modal, Select, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { formatClock } from "@/lib/format";
-import { FACILITIES, TEACHERS, bathroomGroups, getFacility } from "@/lib/school";
+import { FACILITIES, STUDENTS, TEACHERS, bathroomGroups, getFacility } from "@/lib/school";
 import type { FacilityId, Role } from "@/lib/types";
-import { api, useSession } from "@/state/demo";
+import { api, useDemo, useSession } from "@/state/demo";
 
 interface Member {
   id: string;
@@ -89,9 +89,12 @@ function ServerPeople({ demo }: { demo: boolean }) {
     }
   }, [demo]);
 
+  // Again when someone joins, or a student is erased.
+  useDemo();
+  const roster = `${STUDENTS.length}/${TEACHERS.length}`;
   useEffect(() => {
     void Promise.resolve().then(load);
-  }, [load]);
+  }, [load, roster]);
 
   const post = async (path: string, body: unknown, done: string) => {
     const r = await api(path, body);

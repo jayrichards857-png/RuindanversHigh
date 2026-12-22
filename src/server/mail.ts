@@ -3,6 +3,7 @@
  * Without one nothing pretends to be sent: administrators copy links instead.
  */
 import { createTransport, type Transporter } from "nodemailer";
+import { log } from "./log";
 
 /** Links in emails need the site's real address, so production also needs REALPASS_PUBLIC_URL. */
 export const mailReady = () => Boolean(process.env.SMTP_URL?.trim() && process.env.MAIL_FROM?.trim() && (process.env.NODE_ENV !== "production" || process.env.REALPASS_PUBLIC_URL?.trim()));
@@ -47,7 +48,7 @@ export async function sendMail(m: Mail): Promise<boolean> {
     });
     return true;
   } catch (e) {
-    console.error("[realpass] an email could not be sent:", (e as { code?: string }).code ?? "unknown reason"); // never the address
+    log.error("an email could not be sent", new Error((e as { code?: string }).code ?? "unknown reason")); // the original message can contain the address
     return false;
   }
 }

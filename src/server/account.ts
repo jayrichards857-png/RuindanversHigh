@@ -14,6 +14,7 @@ import { inSchool, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
 import type { Visitor } from "./http";
 import { limitGuesses, takeByAddress, takeForAccount } from "./limits";
+import { log } from "./log";
 import { mailReady, publicUrl, sendMail } from "./mail";
 import { findSchoolByCode } from "./repo";
 import { secretsReady } from "./secrets";
@@ -179,7 +180,7 @@ export async function forgotPassword(db: Db, body: unknown, v: Visitor) {
       lines: [`Hello ${user.name},`, `Someone asked to reset your RealPass password at ${school.name}. The link works once, for one hour.`, "If it wasn't you, ignore this email. Your password stays the same."],
       link: { label: "Choose a new password", url: resetUrl(token) },
     });
-  })().catch((e: Error) => console.error("[realpass] a password reset email failed:", e.message));
+  })().catch((e) => log.error("a password reset email failed", e));
 }
 
 interface ResetRow {

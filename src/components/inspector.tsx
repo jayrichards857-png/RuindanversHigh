@@ -7,13 +7,14 @@ import { displayStatus, elapsedMs } from "@/lib/passes";
 import { EXCEPTION_META, classLimitFor, exceptionState, exceptionSummary, passLimitMin, resolvePolicy, thresholds } from "@/lib/policy";
 import { DESTINATIONS, KIND_LABEL, STUDENTS, bathroomsFor, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
 import { useCapabilities } from "@/state/capabilities";
-import { useDemo, useFacilities, useNow } from "@/state/demo";
+import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { navigateTo } from "@/state/router";
 import { PlaceOptions } from "./destination";
 import { ExceptionForm } from "./exception-form";
 import { Drawer, Select, useConfirm, useToast } from "./overlay";
 import { OpsStatusBadge, PassActions } from "./pass-actions";
 import { DestinationIcon } from "./passes";
+import { StudentRecords } from "./student-records";
 import { Avatar, Badge, Button, FloorDot, LevelBadge, PassStatusBadge, cx } from "./ui";
 
 export type InspectTarget = { kind: "student" | "pass" | "teacher" | "destination"; id: string };
@@ -116,6 +117,7 @@ function StudentPanel({ id }: { id: string }) {
   const confirm = useConfirm();
   const toast = useToast();
   const inspector = useInspector();
+  const session = useSession();
   const s = getStudent(id);
   const usable = bathroomsFor(id);
   const floorBath = usable.find((b) => getDestination(b).floor === getTeacher(s.teacherId).floor) ?? usable[0] ?? DESTINATIONS[0].id;
@@ -252,6 +254,11 @@ function StudentPanel({ id }: { id: string }) {
           <p className="text-sm text-ink-3">Substitutes cannot view pass history (Settings → Permissions).</p>
         )}
       </Section>
+      {caps.role === "admin" && !session.demo && (
+        <Section title="Student records">
+          <StudentRecords id={id} name={studentName(id)} onErased={inspector.close} />
+        </Section>
+      )}
       {adding && <ExceptionForm studentId={id} onClose={() => setAdding(false)} />}
     </>
   );

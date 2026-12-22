@@ -9,15 +9,25 @@
  *        --timezone America/Chicago --admin-email principal@example.org
  *   npm run account:reset -- --code LHS-2027 --email principal@example.org [--two-step-off]
  *        a reset link for someone nobody else at the school can help
+ *   npm run maintenance                     remove what is past its retention time (the server also does this hourly)
+ *   npm run db:backup -- [FOLDER] [--check] encrypted backup, old ones removed; --check also test-restores it (owner)
+ *   npm run db:backup-check -- [FILE|FOLDER]  restore into a temporary database and compare (owner)
+ *   npm run db:restore -- FILE              restore into a new, empty database (owner)
+ *   npm run school:export -- --code CODE --out school.json          everything a school has (owner)
+ *   npm run school:delete -- --code CODE --name "Exact name"        delete a school for good (owner)
  *   npm run keys:new                        a new random key for .env.local
  *
  * DATABASE_URL is the app's limited user. DATABASE_ADMIN_URL is the owner.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { serverReset } from "@/server/account";
+import { checkBackup, createBackup, listBackups, pruneBackups, restoreBackup } from "@/server/backup";
 import { closeDb, getDb } from "@/server/db";
+import { log } from "@/server/log";
+import { finishJob, runMaintenance, startJob } from "@/server/maintenance";
 import { migrate } from "@/server/migrate";
+import { deleteSchool, exportSchool } from "@/server/records";
 import { findSchoolByCode } from "@/server/repo";
 import { createRealSchool, resetDemoSchool, seedDemoSchools } from "@/server/schools";
 import { importSqlite } from "./import-sqlite";
@@ -88,11 +98,62 @@ async function main() {
       console.log(url);
       return;
     }
+    case "maintenance": {
+      const r = await runMaintenance(getDb(), { force: true });
+      console.log(`Removed ${r.removed} records that were due. ${r.failed ? `${r.failed} schools failed, see above.` : ""}`);
+      if (r.failed) process.exitCode = 1;
+      return;
+    }
+    case "backup": {
+      const dir = rest[0] ?? process.env.BACKUP_DIR ?? "backups";
+      await startJob(getDb(), "backup");
+      try {
+        const b = await createBackup(owner(), dir);
+        const removed = await pruneBackups(dir, Number(process.env.BACKUP_KEEP_DAYS) || 35);
+        const checked = rest.includes("--check") ? await checkBackup(b.file, owner()) : null;
+        const note = `${Math.ceil(b.bytes / 1024)} KB${checked ? `, restored and checked in ${checked.seconds} s` : ""}`;
+        await finishJob(getDb(), "backup", true, note);
+        console.log(`${b.file} (${note})${removed.length ? `. Removed ${removed.length} old backups.` : ""}`);
+      } catch (e) {
+        log.error("backup failed", e);
+        await finishJob(getDb(), "backup", false, "failed");
+        throw e;
+      }
+      return;
+    }
+    case "backup-check": {
+      const file = rest[0]?.endsWith(".backup") ? rest[0] : (await listBackups(rest[0] ?? process.env.BACKUP_DIR ?? "backups"))[0]?.file;
+      if (!file) throw new Error("No backup found. Usage: npm run db:backup-check -- FILE-OR-FOLDER");
+      const { manifest, seconds } = await checkBackup(file, owner());
+      const rows = Object.values(manifest.rows).reduce((a, b) => a + b, 0);
+      console.log(`${file} is good: restored into a temporary database in ${seconds} s. ${Object.keys(manifest.rows).length} tables and ${rows} rows all match, as of ${new Date(manifest.takenAt).toISOString()}.`);
+      return;
+    }
+    case "restore": {
+      if (!rest[0]) throw new Error("Usage: npm run db:restore -- FILE   (DATABASE_ADMIN_URL must name a new, empty database)");
+      const m = await restoreBackup(rest[0], owner(), process.env.DATABASE_URL?.trim());
+      console.log(`Restored everything as of ${new Date(m.takenAt).toISOString()}. Now run: npm run db:migrate`);
+      return;
+    }
+    case "export-school": {
+      const [code, out] = [flag("code"), flag("out")];
+      if (!code || !out) throw new Error("Usage: npm run school:export -- --code CODE --out school.json");
+      writeFileSync(out, JSON.stringify(await exportSchool(owner(), code), null, 2), { mode: 0o600, flag: "wx" });
+      console.log(`Wrote ${out}. It holds student records: store and send it safely.`);
+      return;
+    }
+    case "delete-school": {
+      const [code, name] = [flag("code"), flag("name")];
+      if (!code || !name) throw new Error('Usage: npm run school:delete -- --code CODE --name "Exact school name"   (this cannot be undone)');
+      const r = await deleteSchool(owner(), code, name);
+      console.log(`Deleted ${r.name} and its ${r.rows} records. Backups made before now still hold them until they are too old and removed.`);
+      return;
+    }
     case "new-key":
       console.log(randomBytes(32).toString("base64"));
       return;
     default:
-      console.log("Commands: account-reset --code --email [--two-step-off] | new-key | migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
+      console.log("Commands: account-reset | maintenance | backup | backup-check | restore | export-school | delete-school | new-key | migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
       process.exitCode = command ? 1 : 0;
   }
 }

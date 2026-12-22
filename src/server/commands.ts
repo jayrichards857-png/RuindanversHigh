@@ -34,7 +34,7 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
   if (DEMO_ONLY.includes(cmd.type) && !isDemoSchool) forbid("Simulation controls exist only in demo schools.");
 
   const state = world.state;
-  const actor: Actor = actorFor(state, role);
+  const actor: Actor = { ...actorFor(state, role), id: session.userId };
   const myTeacher = role === "teacher" ? PERSONA.teacherId : null;
   const myStudent = role === "student" ? PERSONA.studentId : null;
   const settings = state.settings;

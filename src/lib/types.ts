@@ -371,6 +371,8 @@ export interface AuditEntry {
   at: number;
   actor: string;
   actorRole: string;
+  /** Account that did it. Set by the server from the session; missing in the offline demo and for automatic events. */
+  actorId?: string;
   action: AuditAction;
   /** Human-readable affected record, e.g. "Pass P-1012 · Maya Chen". */
   target: string;

@@ -193,7 +193,7 @@ export function acceptInvitation(db: Db, body: unknown, from: Omit<Guess, "email
       db.prepare("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)").run(membershipId, school.id, userId, inv.role, studentId, teacherId, now);
     }
     db.prepare("UPDATE invitations SET accepted_at = ? WHERE id = ?").run(now, inv.id);
-    recordAccess(db, school.id, "member.joined", { actor: name, target: name, detail: `${ROLE_NAME[inv.role]}, ${inv.email}`, address: from.address });
+    recordAccess(db, school.id, "member.joined", { actor: name, target: name, detail: `${ROLE_NAME[inv.role]}, ${inv.email}${details.name && details.name !== name ? `, invited as ${details.name}` : ""}`, address: from.address });
     return { membershipId, userId };
   });
 }

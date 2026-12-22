@@ -57,15 +57,31 @@ describe("password guessing", () => {
     assert.ok(checked(s) <= 8, `${checked(s)} of 30 guesses were checked`);
   });
 
-  test("one address trying many accounts is stopped", async () => {
+  test("one address trying many accounts is stopped, but never people on browsers they have used before", async () => {
+    const { LIMITS } = await import("@/server/limits");
+    assert.ok(LIMITS.address.max >= 200, "a school network must be able to make ordinary mistakes");
+    const from = { "x-forwarded-for": "203.0.113.50" };
+    getDb().exec("DELETE FROM rate_limits"); // earlier tests used up some of these accounts' attempts
+    const first = await login(B, "teacher", PASSWORD, from);
+    assert.equal(first.status, 200);
+    const teacher = first.cookie;
     const s = [];
-    for (let i = 0; i < 110; i++) s.push((await login(B, `person${i}@bbb-1.test`, "Password123", { "x-forwarded-for": "203.0.113.50" })).status);
-    assert.ok(s.includes(429), "never limited");
-    assert.ok(checked(s) >= 60, "a school network must be able to make ordinary mistakes");
+    for (let i = 0; i < 20; i++) {
+      s.push((await login(B, `person${i}@bbb-1.test`, "Password123", from)).status);
+      if (i === 9) getDb().prepare("UPDATE rate_limits SET count = ? WHERE key LIKE 'address:%' AND count = 10").run(LIMITS.address.max - 5); // skip ahead
+    }
+    assert.equal(checked(s), 15);
+    assert.equal((await login(B, "admin", PASSWORD, from)).status, 429, "a browser never used before is limited");
+    assert.equal((await login(B, "teacher", PASSWORD, from, teacher)).status, 200);
+    getDb().exec("DELETE FROM rate_limits WHERE key LIKE 'address:%'");
   });
 
   test("a limit ends after its 15 minutes", async () => {
-    const until = Number((await login(B, "teacher", "wrong", { "x-forwarded-for": newAddress() })).headers.get("retry-after"));
+    getDb().exec("DELETE FROM rate_limits");
+    for (let i = 0; i < 8; i++) await login(B, "teacher", `wrong-${i}`, { "x-forwarded-for": newAddress() });
+    const blocked = await login(B, "teacher", PASSWORD, { "x-forwarded-for": newAddress() });
+    assert.equal(blocked.status, 429, "the account is at its limit");
+    const until = Number(blocked.headers.get("retry-after"));
     assert.ok(until > 0 && until <= 15 * 60, `Retry-After ${until}`);
     getDb().exec("UPDATE rate_limits SET window_start = window_start - 15 * 60000");
     assert.equal((await login(B, "teacher", PASSWORD, { "x-forwarded-for": newAddress() })).status, 200);
@@ -108,6 +124,7 @@ describe("change history", () => {
     assert.equal(e.target, "Room 101 class limit");
     assert.equal(e.next, "2 at once");
     assert.equal(e.actorRole, "Teacher");
+    assert.equal(e.actorId, one("SELECT id FROM users WHERE email = ?", A.email("teacher")).id, "the entry names the account, since names can be the same");
   });
 
   test("a settings change is always recorded, even when the request leaves that out", async () => {
@@ -373,10 +390,13 @@ describe("smaller fixes", () => {
 
   test("demo schools are off by default in production", async () => {
     const { NODE_ENV, REALPASS_DEMO_SCHOOLS } = process.env;
+    const open = (await call(r.enter, { body: { code: "RPS-DEMO-1042", role: "admin" } })).cookie;
+    assert.equal((await call(r.state, { method: "GET", cookie: open })).status, 200);
     process.env.NODE_ENV = "production";
     delete process.env.REALPASS_DEMO_SCHOOLS;
     try {
       assert.equal((await call(r.enter, { url: "https://pass.school.test/", body: { code: "RPS-DEMO-1042", role: "admin" } })).status, 404);
+      assert.equal((await call(r.state, { method: "GET", cookie: open })).status, 401, "a demo session opened earlier ends too");
     } finally {
       Object.assign(process.env, { NODE_ENV: NODE_ENV ?? "", REALPASS_DEMO_SCHOOLS });
     }

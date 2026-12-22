@@ -51,7 +51,7 @@ export function pageCsp(nonce: string, opts: { dev?: boolean; connectTo?: string
     // Bar widths and chart colors are style attributes on elements, which cannot carry a nonce.
     // Browsers that know the two rules below use them: attributes are allowed, injected <style> blocks are not.
     "style-src": "'self' 'unsafe-inline'",
-    "style-src-elem": `'self' 'nonce-${nonce}'${opts.dev ? " 'unsafe-inline'" : ""}`,
+    "style-src-elem": opts.dev ? "'self' 'unsafe-inline'" : `'self' 'nonce-${nonce}'`,
     "style-src-attr": "'unsafe-inline'",
     "img-src": "'self' data:",
     "font-src": "'self'",

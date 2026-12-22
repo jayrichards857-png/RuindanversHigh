@@ -56,11 +56,11 @@ export function recordAccess(db: Db, schoolId: string, type: AccessEventType, e:
 
 /** Records a wrong password for an account at every school the account belongs to. */
 export function recordFailedSignIn(db: Db, userId: string, blocked: boolean, e: { address: string; detail?: string }) {
-  const rows = db.prepare("SELECT m.school_id, u.name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.user_id = ? AND m.status = 'active' AND u.is_demo = 0").all(userId) as { school_id: string; name: string }[];
+  const rows = db.prepare("SELECT m.school_id, u.name, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.user_id = ? AND m.status = 'active' AND u.is_demo = 0").all(userId) as { school_id: string; name: string; email: string }[];
   for (const r of rows) {
     const entry = { actor: "Someone not signed in", target: r.name, address: e.address };
-    recordAccess(db, r.school_id, "sign-in.failed", { ...entry, detail: e.detail ?? "Wrong password" });
-    if (blocked) recordAccess(db, r.school_id, "sign-in.blocked", { ...entry, detail: "Too many wrong passwords. No more tries for up to 15 minutes from browsers this account has not used before." });
+    recordAccess(db, r.school_id, "sign-in.failed", { ...entry, detail: `${e.detail ?? "Wrong password"} (${r.email})` });
+    if (blocked) recordAccess(db, r.school_id, "sign-in.blocked", { ...entry, detail: "Too many wrong passwords. No more tries for up to 15 minutes." });
   }
 }
 

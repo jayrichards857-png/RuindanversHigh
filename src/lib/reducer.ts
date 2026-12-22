@@ -27,6 +27,8 @@ const MAX_ALERTS = 220;
 export interface Actor {
   name: string;
   role: string;
+  /** The account, when someone signed in did it. Names are not unique; this is. */
+  id?: string;
 }
 
 export const SYSTEM: Actor = { name: "RealPass system", role: "System" };
@@ -87,7 +89,7 @@ function log(state: DemoState, event: Omit<ActivityEvent, "id">): DemoState {
 }
 
 function audit(state: DemoState, now: number, actor: Actor, entry: HistoryEntry): DemoState {
-  const row: AuditEntry = { ...entry, id: `AU-${state.seq}`, at: now, actor: actor.name, actorRole: actor.role };
+  const row: AuditEntry = { ...entry, id: `AU-${state.seq}`, at: now, actor: actor.name, actorRole: actor.role, actorId: actor.id };
   return { ...state, seq: state.seq + 1, audit: [row, ...state.audit].slice(0, MAX_AUDIT) };
 }
 

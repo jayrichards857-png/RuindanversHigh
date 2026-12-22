@@ -439,6 +439,11 @@ describe("real schools: invitations, sign-in, roles, hardware", () => {
   });
 
   test("with no sensor connected, bathroom requests go to the teacher (never assumed empty)", async () => {
+    // The default rules hold routine passes for the first minutes of class, and after
+    // dismissal. Here those rules would make the result depend on when the test runs.
+    const rules = structuredClone((await getState(adminCookie)).state.settings.periodRules);
+    for (const k of Object.keys(rules)) Object.assign(rules[k], { mode: "standard", noPassFirstMin: 0 });
+    assert.equal((await command(adminCookie, { type: "update-settings", patch: { periodRules: rules } })).status, 200);
     const r = await command(studentCookie, { type: "request-pass", destinationId: "b1-girls", reason: "Restroom break" });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     const pass = r.data.snapshot.state.passes.at(-1);

@@ -14,7 +14,7 @@ import { WEEKDAY_LABEL, PERIOD_CATEGORY_LABEL, formatMinuteOfDay } from "./sched
 import { FACILITIES, findTeacher } from "./school";
 import type { AuditAction, AuditEntry, AutoApprovalSettings, BellPeriod, BellSchedule, GradeKey, GradeRule, PeriodCategory, PeriodRule, Permissions, Settings, Weekday } from "./types";
 
-export type HistoryEntry = Omit<AuditEntry, "id" | "at" | "actor" | "actorRole">;
+export type HistoryEntry = Omit<AuditEntry, "id" | "at" | "actor" | "actorRole" | "actorId">;
 
 export const PERMISSION_GROUPS: { title: "Teachers" | "Substitutes" | "Students"; items: { key: keyof Permissions; label: string; description: string }[] }[] = [
   {

@@ -23,8 +23,13 @@ export const LIMITS = {
   account: { max: 8, windowMs: 15 * MIN },
   /** Wrong passwords for one account from a browser it has used before. */
   browser: { max: 8, windowMs: 15 * MIN },
-  /** Wrong passwords for any account from one address. High, because a whole school can share one address. */
-  address: { max: 100, windowMs: 15 * MIN },
+  /**
+   * Wrong passwords for any account from one address, from browsers those
+   * accounts have not used before. High, because a whole school can share one
+   * address: too low, and ordinary typos (or one student doing it on purpose)
+   * would keep everyone there from signing in.
+   */
+  address: { max: 300, windowMs: 15 * MIN },
   /** Invitation links that do not exist, from one address. */
   invitation: { max: 30, windowMs: 15 * MIN },
   /** Demo sessions opened from one address. */
@@ -92,11 +97,11 @@ export function limitGuesses(db: Db, g: Guess, check: () => boolean, onWrong?: (
   const known = isKnownBrowser(db, g.browser, g.email);
   const [limit, who]: [Limit, string] = known ? ["browser", `${sha256(g.browser!)}|${g.email}`] : ["account", g.email];
   const { wait, left } = tx(db, () => {
-    const byAddress = take(db, "address", g.address);
-    if (byAddress.wait) return byAddress;
     const byAccount = take(db, limit, who);
-    if (byAccount.wait) giveBack(db, "address", g.address); // not checked, so it doesn't use up the school's shared allowance
-    return byAccount;
+    if (byAccount.wait || known) return byAccount;
+    const byAddress = take(db, "address", g.address);
+    if (byAddress.wait) giveBack(db, limit, who); // not checked, so it doesn't count against the account
+    return byAddress.wait ? byAddress : byAccount;
   });
   if (wait) throw new LimitError("Too many sign-in attempts.", wait);
   if (!check()) {
@@ -105,7 +110,7 @@ export function limitGuesses(db: Db, g: Guess, check: () => boolean, onWrong?: (
   }
   tx(db, () => {
     forget(db, limit, who);
-    giveBack(db, "address", g.address);
+    if (!known) giveBack(db, "address", g.address);
   });
   return true;
 }

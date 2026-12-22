@@ -39,6 +39,6 @@ export const POST = handle(async (req) => {
   const old = currentSession(req);
   if (old) deleteSession(db, old.tokenHash);
   const { token, expiresAt } = createSession(db, row.membership_id, false);
-  recordAccess(db, school.id, "sign-in.succeeded", { actor: row.name, target: row.name, address });
+  recordAccess(db, school.id, "sign-in.succeeded", { actor: row.name, target: row.name, detail: email, address });
   return json({ ok: true, school: school.name }, 200, {}, [sessionCookie(req, token, expiresAt), browserCookie(req, rememberBrowser(db, browser, row.user_id))]);
 });

@@ -86,8 +86,8 @@ export function AuditLogView() {
 
   const csv = () =>
     toCsv(
-      ["Timestamp", "Actor", "Role", "Action", "Affected record", "Destination", "Previous value", "New value", "Reason"],
-      rows.map((e) => [new Date(e.at).toISOString(), e.actor, e.actorRole, AUDIT_LABEL[e.action], e.target, e.destinationId ? getDestination(e.destinationId).name : "", e.prev ?? "", e.next ?? "", e.reason ?? ""]),
+      ["Timestamp", "Actor", "Role", "Account ID", "Action", "Affected record", "Destination", "Previous value", "New value", "Reason"],
+      rows.map((e) => [new Date(e.at).toISOString(), e.actor, e.actorRole, e.actorId ?? "", AUDIT_LABEL[e.action], e.target, e.destinationId ? getDestination(e.destinationId).name : "", e.prev ?? "", e.next ?? "", e.reason ?? ""]),
     );
 
   return (

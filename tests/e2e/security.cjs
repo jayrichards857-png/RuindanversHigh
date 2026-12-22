@@ -191,7 +191,7 @@ const signIn = (base, who, password, opts = {}) => post(base, '/api/auth/login',
     const after = /After: (.+)/.exec(promised)?.[1].trim();
     check('the change history records exactly what the dialog showed', Boolean(before && after) && recorded.includes(`${before} → ${after}`) && recorded.includes('Browser test') && recorded.includes('Avery Admin'), recorded.replace(/\s+/g, ' '));
     await page.getByRole('tab', { name: 'People and sign-ins' }).click();
-    await page.getByText('Failed sign-in').first().waitFor();
+    await page.getByRole('cell', { name: 'Failed sign-in', exact: true }).first().waitFor();
     const log = await page.locator('main').innerText();
     check('administrators see failed and blocked sign-ins, joins and invitations', /Failed sign-in/.test(log) && /Sign-in blocked/.test(log) && /Joined/.test(log) && /Invited/.test(log));
     check('the list shows networks, never a full address', /198\.51\.\d+\.x/.test(log) && !/198\.51\.\d+\.\d/.test(log));

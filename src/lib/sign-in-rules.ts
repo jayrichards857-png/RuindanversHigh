@@ -4,7 +4,7 @@ import type { Role, SignInRules } from "./types";
  * How long someone may do nothing before they are signed out, and who must use
  * two-step sign-in. Administrators can change both in School settings.
  */
-export const DEFAULT_SIGN_IN: SignInRules = { idleMinutes: { student: 120, teacher: 240, admin: 60 }, twoStep: "off" };
+export const DEFAULT_SIGN_IN: SignInRules = { idleMinutes: { student: 120, teacher: 240, monitor: 240, admin: 60 }, twoStep: "off" };
 
 export const IDLE_CHOICES = [15, 30, 60, 120, 240, 720] as const;
 

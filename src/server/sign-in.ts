@@ -37,7 +37,8 @@ export interface Account {
 
 /** Starts a session, writes it in the sign-in record and remembers the browser. */
 export async function openSession(t: Tx, user: Account, via: SignInWay, v: Visitor, detail?: string): Promise<Omit<Opened, "school">> {
-  await recordAccess(t, "sign-in.succeeded", { actor: user.name, target: user.name, detail: detail ? `${user.email}, ${detail}` : user.email, address: v.address });
+  // Someone who just joined already has a "Joined" line.
+  if (via !== "invitation") await recordAccess(t, "sign-in.succeeded", { actor: user.name, target: user.name, detail: detail ? `${user.email}, ${detail}` : user.email, address: v.address });
   const { token, expiresAt } = await createSession(t, user.membership_id, via, v);
   return { kind: "session", token, expiresAt, browser: await rememberBrowser(t, v.browser, user.id) };
 }

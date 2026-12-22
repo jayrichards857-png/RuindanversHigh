@@ -1,4 +1,4 @@
-export type Role = "student" | "teacher" | "admin";
+export type Role = "student" | "teacher" | "monitor" | "admin";
 
 export type View =
   // student
@@ -286,7 +286,8 @@ export type AlertType =
   | "movement-pattern"
   | "pass-demand"
   | "pass-discrepancy"
-  | "area-lingering";
+  | "area-lingering"
+  | "staff-report";
 
 /** Where an alert's information comes from. Anonymous sources never name a student. */
 export type AlertSource = "pass-records" | "anonymous-sensors" | "pass-requests" | "staff" | "system";
@@ -327,6 +328,8 @@ export interface OpsAlert {
   sensorId?: string;
   /** Hallway camera watch area for anonymous lingering alerts. */
   zoneId?: string;
+  /** Account that sent a staff report. Only administrators receive it. */
+  reportedBy?: string;
   history: AlertEvent[];
 }
 

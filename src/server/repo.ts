@@ -208,7 +208,7 @@ export async function loadWorld(t: Tx, schoolId: string): Promise<{ world: World
     announcements,
     exceptions,
     coverage,
-    notifRead: { student: [], teacher: [], admin: [] },
+    notifRead: { student: [], teacher: [], monitor: [], admin: [] },
     chat,
     chatReadAt: { teacher: 0, admin: 0 },
   };
@@ -392,11 +392,11 @@ export function withUserState(state: DemoState, role: Role, u: UserState): DemoS
     ...state,
     role,
     visited: u.visited,
-    notifRead: { student: [], teacher: [], admin: [], [role]: u.notifRead },
+    notifRead: { student: [], teacher: [], monitor: [], admin: [], [role]: u.notifRead },
     chatReadAt: { teacher: role === "teacher" ? u.chatReadAt ?? 0 : 0, admin: role === "admin" ? u.chatReadAt ?? 0 : 0 },
   };
 }
 
 export function extractUserState(state: DemoState, role: Role): UserState {
-  return { visited: state.visited, notifRead: state.notifRead[role] ?? [], chatReadAt: role === "student" ? undefined : state.chatReadAt[role] };
+  return { visited: state.visited, notifRead: state.notifRead[role] ?? [], chatReadAt: role === "teacher" || role === "admin" ? state.chatReadAt[role] : undefined };
 }

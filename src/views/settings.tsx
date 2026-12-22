@@ -817,6 +817,7 @@ function PrivacyCategory() {
 const IDLE_ROLES: { role: Role; label: string; hint: string }[] = [
   { role: "admin", label: "Administrators", hint: "They can see and change everything, so keep this short." },
   { role: "teacher", label: "Teachers", hint: "Long enough to get through a morning." },
+  { role: "monitor", label: "Hall monitors", hint: "They only see who is out right now." },
   { role: "student", label: "Students", hint: "Shorter if students share computers." },
 ];
 
@@ -973,6 +974,12 @@ function ProfileCard() {
       ["Room", `${t.room} · floor ${t.floor}`],
       ["School", state.settings.general.schoolName],
     ];
+  } else if (state.role === "monitor") {
+    title = "Hall monitor profile";
+    rows = [
+      ["Name", PERSONA.monitor?.name ?? "Hall monitor"],
+      ["School", state.settings.general.schoolName],
+    ];
   } else {
     title = "Administrator profile";
     rows = [
@@ -983,7 +990,7 @@ function ProfileCard() {
     ];
   }
   return (
-    <Card title={title} icon={state.role === "admin" ? ShieldCheck : state.role === "teacher" ? Users : GraduationCap}>
+    <Card title={title} icon={state.role === "admin" ? ShieldCheck : state.role === "student" ? GraduationCap : Users}>
       <dl className="divide-y divide-line text-sm">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between gap-4 py-2.5">
@@ -1003,7 +1010,7 @@ function StudentPrivacy() {
       <ul className="space-y-3 text-[13px] text-ink-2">
         <li>
           <span className="font-semibold text-ink">Pass records</span>: destination, reason, request time, approval and return time. Your teacher and school administrators
-          can see them.
+          can see them. While you are out, other teachers and hall monitors can see your name, where you are going and how long you have been out, but not the reason.
         </li>
         <li>
           <span className="font-semibold text-ink">How busy places are</span>: comes from anonymous counts at bathroom entrances. They never identify you and are never linked

@@ -78,6 +78,7 @@ export const VIEW_LABELS = Object.fromEntries(Object.entries(VIEW_META).map(([k,
 export const ROLE_META: Record<Role, { label: string; short: string; icon: LucideIcon }> = {
   student: { label: "Student", short: "Student", icon: GraduationCap },
   teacher: { label: "Teacher", short: "Teacher", icon: Presentation },
+  monitor: { label: "Hall monitor", short: "Monitor", icon: Footprints },
   admin: { label: "Administrator", short: "Admin", icon: ShieldCheck },
 };
 
@@ -96,6 +97,11 @@ function personaFor(role: Role, substitute?: string) {
     }
     const [first, last] = t.name.split(" ");
     return { first, last, name: t.displayName, detail: `${t.subject} · ${t.room}` };
+  }
+  if (role === "monitor") {
+    const name = PERSONA.monitor?.name ?? "Hall monitor";
+    const words = name.replace(/^(Ms|Mr|Mrs|Mx|Dr)\.\s*/, "").split(" ");
+    return { first: words[0], last: words[words.length - 1], name, detail: "Hall monitor" };
   }
   const parts = PERSONA.admin.name.replace(/^(Ms|Mr|Mrs|Dr)\.\s*/, "").split(" ");
   return { first: parts[0], last: parts[parts.length - 1], name: PERSONA.admin.name, detail: PERSONA.admin.title };
@@ -131,6 +137,7 @@ function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "w
       ...(chatUnread ? { chat: { text: String(chatUnread), tone: "brand" as const } } : {}),
     };
   }
+  if (role === "monitor") return {};
   const cur = currentPassFor(state, PERSONA.studentId);
   if (cur) return { dashboard: { text: cur.status === "pending" ? "Pending" : "Active", tone: cur.status === "pending" ? "warn" : "brand" } };
   return {};
@@ -140,6 +147,7 @@ function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "w
 const PRIMARY: Record<Role, View[]> = {
   student: ["dashboard", "request-pass", "pass-history", "guidelines"],
   teacher: ["dashboard", "active-passes", "chat", "my-class"],
+  monitor: ["dashboard", "preferences"],
   admin: ["dashboard", "active-passes", "alerts", "bathroom-intelligence"],
 };
 
@@ -217,6 +225,7 @@ function MoreMenu({ role, view, onNavigate, compact }: { role: Role; view: View;
   const more = ROLE_VIEWS[role].filter((v) => !PRIMARY[role].includes(v));
   const activeInMore = more.includes(view);
   const anyBadge = more.map((v) => badges[v]).find(Boolean);
+  if (!more.length) return null;
 
   return (
     <div ref={ref} className={cx("relative", compact && "flex flex-1")}>
@@ -730,16 +739,19 @@ export function AppShell({
             <BrandMark className="size-9 shrink-0" />
             <span className="hidden font-display text-lg font-bold tracking-tight text-navy-900 min-[420px]:inline">RealPass</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="ml-1 flex h-10 items-center gap-2 rounded-full bg-canvas px-3 text-sm text-ink-3 ring-1 ring-line transition-colors hover:text-ink lg:w-56 lg:px-4 xl:w-44 2xl:w-60"
-            aria-label={role === "student" ? "Search (Ctrl+K)" : "Search students (Ctrl+K)"}
-            title="Search (Ctrl+K)"
-          >
-            <Search className="size-[18px] shrink-0" aria-hidden />
-            <span className="hidden flex-1 truncate text-left lg:inline">{role === "student" ? "Search" : "Search students"}</span>
-          </button>
+          {/* A hall monitor has their own name filter: there is no roster to search. */}
+          {role !== "monitor" && (
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="ml-1 flex h-10 items-center gap-2 rounded-full bg-canvas px-3 text-sm text-ink-3 ring-1 ring-line transition-colors hover:text-ink lg:w-56 lg:px-4 xl:w-44 2xl:w-60"
+              aria-label={role === "student" ? "Search (Ctrl+K)" : "Search students (Ctrl+K)"}
+              title="Search (Ctrl+K)"
+            >
+              <Search className="size-[18px] shrink-0" aria-hidden />
+              <span className="hidden flex-1 truncate text-left lg:inline">{role === "student" ? "Search" : "Search students"}</span>
+            </button>
+          )}
           <nav aria-label="Main navigation" className="order-last -mx-3 hidden w-full border-t border-line px-3 md:flex xl:order-none xl:mx-0 xl:w-auto xl:flex-1 xl:justify-center xl:border-0 xl:px-0">
             {role === "admin" ? (
               ADMIN_GROUPS.map((g) => <GroupButton key={g.id} g={g} active={groupFor(view).id === g.id} badge={groupBadge(g, badges)} onClick={() => onNavigate(g.views[0])} />)
@@ -793,7 +805,7 @@ export function AppShell({
         )}
       </nav>
 
-      {searchOpen && <SearchPalette role={role} onNavigate={onNavigate} viewLabels={VIEW_LABELS} onClose={closeSearch} />}
+      {searchOpen && role !== "monitor" && <SearchPalette role={role} onNavigate={onNavigate} viewLabels={VIEW_LABELS} onClose={closeSearch} />}
 
       <ResetDialog
         open={resetOpen}

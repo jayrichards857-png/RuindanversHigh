@@ -30,6 +30,7 @@ import {
   type World,
 } from "@/lib/engine";
 import { reducer, type Action, type Actor } from "@/lib/reducer";
+import type { ReportKind } from "@/lib/reports";
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { PERSONA, applyDirectory, syncDirectory, type SchoolDirectory } from "@/lib/school";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
@@ -78,6 +79,8 @@ export interface DemoActions {
   readChat: () => void;
   /** Post a "can someone check?" message to Teacher Chat and acknowledge the alert. */
   askStaffToCheck: (alertId: string) => void;
+  /** Hall monitors: tell the administrators about something they saw. */
+  report: (r: { kind: ReportKind; placeId: string; note?: string; passId?: string }) => void;
   setPaused: (paused: boolean) => void;
   reset: () => void;
   visit: (key: string) => void;
@@ -482,6 +485,7 @@ function buildActions(ref: DepsHolder): DemoActions {
           type: "chat-read",
         });
     },
+    report: (r) => d.exec([{ type: "REPORT", now: d.now(), actor: actor(), ...r }], { type: "report", ...r }),
     askStaffToCheck: (alertId) => {
       const s = d.state();
       const me = chatIdentity(s);

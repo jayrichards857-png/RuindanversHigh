@@ -20,7 +20,7 @@ export const POST = handle(async (req) => {
   const body = await readJson(req);
   if (!isObj(body)) throw new HttpError(400, "Request body must be an object.");
   const code = str(body, "code", { max: 40 })!.toUpperCase();
-  const role = oneOf(body, "role", ["student", "teacher", "admin"] as const)!;
+  const role = oneOf(body, "role", ["student", "teacher", "monitor", "admin"] as const)!;
   if (!isDemoCode(code)) throw new HttpError(403, "That is not a demo code. Real schools sign in with email and password.");
   const db = getDb();
   await takeByAddress(db, "demo", visitor(req).address, "Too many demo sessions were opened from this network.");

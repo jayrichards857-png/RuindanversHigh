@@ -30,6 +30,7 @@ interface DemoSchoolSpec {
   teachers?: Record<string, Person>;
   /** Assistant principal, principal, office manager, IT director, district administrator. */
   admins?: [Person, Person, Person, Person, Person];
+  monitor?: string;
   substitutes?: string[];
   /** 50 students in template roster order: [first, last]. Restroom use follows the template. */
   students?: [string, string][];
@@ -71,6 +72,7 @@ const SPECS: DemoSchoolSpec[] = [
       "t-bello": ["Ms.", "Marisol", "Quintero"],
       "t-kowalski": ["Mr.", "Callum", "Fairbairn"],
     },
+    monitor: "Ms. Opal Trask",
     admins: [
       ["Dr.", "Celeste", "Moreau"],
       ["Mr.", "Victor", "Ames"],
@@ -135,6 +137,7 @@ const SPECS: DemoSchoolSpec[] = [
       "t-bello": ["Ms.", "Odette", "Fontaine"],
       "t-kowalski": ["Mr.", "Wesley", "Tamura"],
     },
+    monitor: "Mr. Hollis Vance",
     admins: [
       ["Dr.", "Adaeze", "Nnamdi"],
       ["Ms.", "Frances", "Lyle"],
@@ -249,6 +252,7 @@ export function demoDirectory(code: DemoCode): SchoolDirectory {
     const [title, first, last] = spec.admins[0];
     dir.personas.admin = { name: `${title} ${first} ${last}`, title: "Assistant Principal", short: `${title} ${last}` };
   }
+  if (spec.monitor) dir.personas.monitor = { name: spec.monitor };
   if (spec.substitutes) {
     T.substitutes.forEach((s, i) => add(s, spec.substitutes![i]));
     dir.substitutes = [...spec.substitutes];

@@ -20,7 +20,7 @@ export function useCapabilities() {
     extend: role === "admin" || (teacher && perms.teacherGrantExtensions && !sub),
     setClassLimit: role === "admin" || (teacher && perms.teacherSetClassLimit && !sub),
     viewHistory: role !== "teacher" || !sub || perms.substituteViewHistory,
-    seeOccupancy: role === "admin" || (teacher ? perms.teacherSeeOccupancy : perms.studentSeeOccupancy),
+    seeOccupancy: role === "admin" || (teacher || role === "monitor" ? perms.teacherSeeOccupancy : perms.studentSeeOccupancy),
     selfReturn: perms.studentSelfReturn,
     manageExceptions: role === "admin" || (teacher && !sub),
   };

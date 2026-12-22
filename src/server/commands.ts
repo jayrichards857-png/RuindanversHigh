@@ -10,10 +10,12 @@ import { reducer, type Action, type Actor } from "@/lib/reducer";
 import { findTeacher, getDestination, getStudent, PERSONA, STUDENTS } from "@/lib/school";
 import { actorFor, chatIdentity } from "@/lib/actors";
 import type { DemoState, FacilityId, Pass, Settings } from "@/lib/types";
+import { reportPlaceName } from "@/lib/reports";
 import { signInRules } from "@/lib/sign-in-rules";
 import { HttpError } from "./errors";
 import type { UnitContext } from "./schools";
 import { secretsReady } from "./secrets";
+import { monitorSees } from "./snapshot";
 import { SIMULATION_KEYS, checkPatchKeys, validatePolicy, validateSettings } from "./validate-settings";
 
 const forbid = (msg = "You don't have permission to do that."): never => {
@@ -129,7 +131,7 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
       if (!isDemoSchool && keys.some((k) => SIMULATION_KEYS.includes(k))) forbid("Simulation settings exist only in demo schools.");
       // In a demo school anyone may adjust the simulation itself (not the school's rules).
       const simulationOnly = isDemoSchool && keys.length > 0 && keys.every((k) => SIMULATION_KEYS.includes(k));
-      if (role === "student" && !simulationOnly) forbid();
+      if ((role === "student" || role === "monitor") && !simulationOnly) forbid();
       if (role === "teacher" && !simulationOnly) {
         if (keys.length !== 1 || keys[0] !== "classLimits" || !settings.permissions.teacherSetClassLimit) forbid("Teachers can only change their own class limit.");
         const next = patch.classLimits as Record<string, number>;
@@ -220,6 +222,14 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
         { type: "ALERT_ACTION", now, alertId: a.id, op: "acknowledge", actor, note: "Asked staff to check in Teacher Chat" },
       );
       world = { ...world, sim: queueCheckReply(world.sim, me!.name, req!.floor, realNow) };
+      return { world };
+    }
+    case "report": {
+      if (!reportPlaceName(cmd.placeId)) notFound("Place");
+      if (cmd.kind === "other" && !cmd.note?.trim()) throw new HttpError(400, "Say what you saw.");
+      // Only about passes a hall monitor can see.
+      if (cmd.passId && !monitorSees(pass(cmd.passId), now)) notFound("Pass");
+      act({ type: "REPORT", now, actor, kind: cmd.kind, placeId: cmd.placeId, note: cmd.note, passId: cmd.passId });
       return { world };
     }
     case "correct-occupancy":

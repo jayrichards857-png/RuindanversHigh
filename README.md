@@ -5,7 +5,7 @@
 It has three parts:
 
 - a **public website** (home, platform, how it works, pricing, request a demo);
-- the **app** at `/app` (also `/demo`): a school picker, then that school's student, teacher and administrator screens;
+- the **app** at `/app` (also `/demo`): a school picker, then that school's student, teacher, hall monitor and administrator screens;
 - a **backend** (Next.js route handlers + PostgreSQL) that stores every school separately, with accounts, roles, server-side permission checks and an audit trail.
 
 > **Status: a working pilot candidate, not production-ready.** Authentication, tenant isolation and authorization are implemented and covered by automated tests, but they have not had an independent security review, and no email provider, single sign-on or real school system has been connected. See [Before a real pilot](#before-a-real-pilot).
@@ -71,7 +71,7 @@ Open http://localhost:3000/app and choose a demo school. The three demo schools 
 
 Each demo school has its own students, staff, bathrooms' names, cameras, passes, alerts, chat, announcements, settings and change history. Every person in them is fictional. Demo schools use **simulated** sensors and background activity, and they are labeled "Demo school" on every screen.
 
-Open one from the picker as a student, teacher or administrator, or type its code. **Switch school** (top bar) returns to the picker; the school keeps its data.
+Open one from the picker as a student, teacher, hall monitor or administrator, or type its code. **Switch school** (top bar) returns to the picker; the school keeps its data.
 
 **Demo codes are not passwords.** A demo code only opens that fictional demo school, through three fixed demo accounts with no password. It can never open a real school: the server refuses a real school's code on the demo endpoint, a demo session is rejected by any non-demo school, and there is no universal administrator password or bypass anywhere. Demo schools are **off in production** unless you set `REALPASS_DEMO_SCHOOLS=on`.
 
@@ -87,7 +87,7 @@ A real school starts empty: no students, no passes, no simulated anything.
 
    It prints a one-time invitation link (valid 7 days). There is no default password.
 2. The administrator opens the link and chooses a password (at least 10 characters, a letter and a number).
-3. The administrator invites teachers and students from **School Settings → People and devices**. Each invitation is a link shown once. **RealPass does not send email**; copy the link and send it yourself.
+3. The administrator invites teachers, hall monitors, students and other administrators from **School Settings → People and devices**. Each invitation is a link shown once. If the server has an email account (`SMTP_URL`), RealPass also emails it. Otherwise copy the link and send it yourself.
 4. People sign in from the picker: school code → email → password. The school code only identifies the school; access always needs the person's own account.
 
 Students are linked to a homeroom teacher when invited, so invite teachers first.
@@ -122,8 +122,8 @@ Students are linked to a homeroom teacher when invited, so invite teachers first
 - Every table has a `school_id`, every query filters by it, and every link between two records includes it.
 - An account belongs to one school. Someone who works at two schools has two accounts, so one school can never reset or lock an account at another.
 - A session belongs to exactly one school. The server takes the school from the session, never from the request.
-- Every change is a command checked on the server: role (student / teacher / administrator), ownership (students only their own passes, teachers only their own class), and the school's permission settings (for example whether teachers may end passes or grant extensions).
-- What is sent back is redacted per role: students see only their own passes (others appear as anonymous counts) and no alerts or chat; teachers don't see other classes' reasons or notes.
+- Every change is a command checked on the server: role (student / teacher / hall monitor / administrator), ownership (students only their own passes, teachers only their own class), and the school's permission settings (for example whether teachers may end passes or grant extensions).
+- What is sent back is redacted per role: students see only their own passes (others appear as anonymous counts) and no alerts or chat; teachers see students from other classes only while they are out on a pass, and never why; hall monitors see who is out now or came back in the last 15 minutes, and never the reason, notes, accommodations or history.
 - Automated tests check that each demo school's records, settings and people never appear in another school, and that demo sessions can't reach real schools.
 
 ### Authentication
@@ -277,6 +277,16 @@ Administrators set, per school and per bathroom: people inside at most, pass tim
 - **Home:** *Waiting for you* (approve, ask or deny on the tile, with a one-line reason when a bathroom request came to them), *Out of class* with timers, *Back from a pass*, and the class list.
 - **Passes**, **Chat**, **My Class**, **Check-ins**.
 
+### Hall monitor
+
+For staff who walk the halls. One screen, made for a phone:
+
+- **Check a pass:** type the 4-digit code a student shows. The answer comes from pass records only.
+- **Out right now:** who is out, from which room, to where, and how long. Not why.
+- **Report something** to the office: someone needs help, something is broken or unsafe, a crowd, or a question about a pass. A report is an alert that a person reads. It never changes a pass or a record by itself.
+
+Hall monitors can't approve, deny or end passes, change settings, or open reports, chat, the class lists or the change history. The server refuses all of these, not only the screen.
+
 ### Administrator
 
 Five navigation groups, each with its own sub-pages:
@@ -352,9 +362,10 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 
 | Command | What it checks | Last result |
 | --- | --- | --- |
-| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 15 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 8 with several server processes on one database, 1 for moving from SQLite, 24 on accounts (passwords, reset links, email, two-step sign-in, sessions), 10 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), and 2 for bathrooms separated by gender | 149/149 |
+| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 15 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 9 on what each role can see and do, 8 with several server processes on one database, 1 for moving from SQLite, 24 on accounts (passwords, reset links, email, two-step sign-in, sessions), 10 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), and 2 for bathrooms separated by gender | 157/157 |
 | `node tests/e2e/security.cjs <url> [<second url>]` | Attacks running servers: headers and page policy, injected scripts, framing, a class joining at once, 60 changes at once, password guessing from made-up addresses, the change history and sign-in records. Give two servers on one database to test both | 34/34 |
 | `node tests/e2e/accounts.cjs <url>` | Joining, changing and resetting passwords, emails, two-step sign-in and recovery codes, requiring it, devices, sign-in rules, helping someone who is locked out, and downloading and erasing a student's records. The top of the file says what the server needs | 39/39 |
+| `node tests/e2e/monitor.cjs <url>` | The hall monitor's screen: who is out, checking a code, reporting to the office and seeing that it was read, pages they can't open, and fitting a phone and every width in between | 16/16 |
 | `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_URL` in the environment | 73/73 |
 | `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathrooms separated by gender, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 61/61 server, 61/61 static |
 | `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, demo phone number, no overflow | 75/75 |

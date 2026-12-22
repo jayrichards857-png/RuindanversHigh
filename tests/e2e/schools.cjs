@@ -226,8 +226,8 @@ const SCHOOLS = [
     await r.getByRole('button', { name: 'Create my account' }).click();
     await r.locator('p[role=alert]').waitFor();
     check('Weak password refused', /at least 10 characters/.test(await r.locator('p[role=alert]').innerText()));
-    await r.getByLabel('Password').first().fill('lakeside pilot 2027');
-    await r.getByLabel('Password again', { exact: true }).fill('lakeside pilot 2027');
+    await r.getByLabel('Password').first().fill('violet kettle 2027');
+    await r.getByLabel('Password again', { exact: true }).fill('violet kettle 2027');
     await r.getByRole('button', { name: 'Create my account' }).click();
     await r.getByRole('button', { name: 'Sign out' }).waitFor();
     const text = await body(r);
@@ -262,7 +262,7 @@ const SCHOOLS = [
     await r.getByRole('button', { name: 'Sign in' }).click();
     await r.locator('p[role=alert]').waitFor();
     check('Wrong password refused with a generic message', /incorrect/.test(await r.locator('p[role=alert]').innerText()));
-    await r.getByLabel('Password').fill('lakeside pilot 2027');
+    await r.getByLabel('Password').fill('violet kettle 2027');
     await r.getByRole('button', { name: 'Sign in' }).click();
     await r.getByRole('button', { name: 'Sign out' }).waitFor();
     check('Signs back in with email and password', (await body(r)).includes('Lakeside Pilot High'));

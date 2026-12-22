@@ -9,13 +9,14 @@ import { CAMERAS, HALLWAY_SENSORS, HALLWAY_ZONES } from "@/lib/school";
 import type { AlertType, OpsAlert } from "@/lib/types";
 import { useDemo, useSession } from "@/state/demo";
 
-const GROUPS: Record<"passes" | "bathrooms" | "ai" | "other", AlertType[]> = {
+const GROUPS: Record<"passes" | "bathrooms" | "ai" | "staff" | "other", AlertType[]> = {
   passes: ["pass-overdue", "pass-unresolved", "return-unconfirmed", "pass-approaching"],
   bathrooms: ["bathroom-activity", "pass-discrepancy", "capacity", "closure", "occupancy-unreliable"],
   ai: ["hallway-activity", "movement-pattern", "pass-demand", "area-lingering"],
+  staff: ["staff-report"],
   other: ["feed-paused"],
 };
-type Group = "all" | "passes" | "bathrooms" | "ai";
+type Group = "all" | "passes" | "bathrooms" | "ai" | "staff";
 type Status = "active" | "resolved";
 
 export function AlertsView() {
@@ -65,6 +66,7 @@ export function AlertsView() {
             { value: "passes", label: "Passes" },
             { value: "bathrooms", label: "Bathrooms" },
             { value: "ai", label: "AI activity" },
+            { value: "staff", label: "Staff reports" },
           ]}
         />
       </div>

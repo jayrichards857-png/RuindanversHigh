@@ -15,7 +15,7 @@ const SETTINGS_KEYS: (keyof Settings)[] = [
 ];
 const ESCALATION = ["reminderBeforeMin", "overdueGraceMin", "unresolvedAfterMin", "returnConfirmMin"];
 const PERIODS = ["first", "morning", "lunch", "afternoon", "passing", "dismissal"];
-const ROLES = ["student", "teacher", "admin"];
+const ROLES = ["student", "teacher", "monitor", "admin"];
 const GRADES = ["9", "10", "11", "12"];
 const WEEKDAYS = ["1", "2", "3", "4", "5"];
 const PERMISSIONS = ["teacherSetClassLimit", "teacherGrantExtensions", "teacherEndPasses", "teacherSeeOccupancy", "substituteApprove", "substituteViewHistory", "studentSelfReturn", "studentSeeOccupancy"];
@@ -135,7 +135,7 @@ export function validateSettings(input: unknown): Settings {
   if (s.signIn !== undefined) {
     const si = obj(s.signIn, "signIn", ["idleMinutes", "twoStep"]);
     const idle = obj(si.idleMinutes, "idleMinutes", ROLES);
-    for (const k of ROLES) num(idle, k, { min: 5, max: 720, int: true });
+    for (const k of ROLES) num(idle, k, { min: 5, max: 720, int: true, optional: true }); // missing = the default
     oneOf(si, "twoStep", ["off", "admins", "staff"] as const);
   }
   return s as unknown as Settings;

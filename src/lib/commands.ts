@@ -4,6 +4,7 @@
  * builds the reducer action itself (actor, student, time) and saves the result.
  * The browser never chooses who it is acting as.
  */
+import { REPORT_KIND_IDS, type ReportKind } from "./reports";
 import type { Announcement, DestinationPolicy, ExceptionKind, FacilityId, Role, Settings, StudentException } from "./types";
 
 export type AlertOp = "acknowledge" | "assign" | "resolve" | "reopen" | "note";
@@ -34,6 +35,7 @@ export type Command =
   | { type: "chat-send"; text: string }
   | { type: "chat-read" }
   | { type: "ask-staff-to-check"; alertId: string }
+  | { type: "report"; kind: ReportKind; placeId: string; note?: string; passId?: string }
   | { type: "correct-occupancy"; facilityId: FacilityId; observed: number; reason: string }
   | { type: "set-paused"; paused: boolean }
   | { type: "reset-demo" }
@@ -54,7 +56,7 @@ export const COMMAND_ROLES: Record<CommandType, Role[]> = {
   verify: ["teacher", "admin"],
   extend: ["teacher", "admin"],
   hold: ["teacher", "admin"],
-  "update-settings": ["student", "teacher", "admin"],
+  "update-settings": ["student", "teacher", "monitor", "admin"],
   "update-policy": ["admin"],
   alert: ["teacher", "admin"],
   "publish-announcement": ["admin"],
@@ -64,14 +66,15 @@ export const COMMAND_ROLES: Record<CommandType, Role[]> = {
   "review-exception": ["admin"],
   "set-coverage": ["teacher", "admin"],
   "end-coverage": ["teacher", "admin"],
-  "mark-read": ["student", "teacher", "admin"],
+  "mark-read": ["student", "teacher", "monitor", "admin"],
   "chat-send": ["teacher", "admin"],
   "chat-read": ["teacher", "admin"],
   "ask-staff-to-check": ["teacher", "admin"],
+  report: ["monitor"],
   "correct-occupancy": ["admin"],
-  "set-paused": ["student", "teacher", "admin"],
-  "reset-demo": ["student", "teacher", "admin"],
-  visit: ["student", "teacher", "admin"],
+  "set-paused": ["student", "teacher", "monitor", "admin"],
+  "reset-demo": ["student", "teacher", "monitor", "admin"],
+  visit: ["student", "teacher", "monitor", "admin"],
 };
 
 /** Commands that only make sense in a demo school (simulation controls). */
@@ -198,6 +201,8 @@ export function parseCommand(input: unknown): Command {
         },
       };
     }
+    case "report":
+      return { type, kind: oneOf(o, "kind", REPORT_KIND_IDS)!, placeId: id(o, "placeId"), note: optText(o, "note", 300), passId: str(o, "passId", { max: 80, pattern: ID, optional: true }) };
     case "withdraw-announcement":
       return { type, id: id(o, "id") };
     case "add-exception": {

@@ -18,6 +18,14 @@ const MIN = 60_000;
  * calmly: it is not proof of misconduct.
  */
 export function PassCheckDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal title="Check a pass code" description="Ask the student to open their pass and read you the 4-digit code at the bottom." onClose={onClose} size="sm">
+      <PassCheck />
+    </Modal>
+  );
+}
+
+export function PassCheck() {
   const { state } = useDemo();
   const now = useNow();
   const [code, setCode] = useState("");
@@ -28,7 +36,7 @@ export function PassCheckDialog({ onClose }: { onClose: () => void }) {
   const ended = matches.filter((p) => p.status !== "active").sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0];
 
   return (
-    <Modal title="Check a pass code" description="Ask the student to open their pass and read you the 4-digit code at the bottom." onClose={onClose} size="sm">
+    <>
       <form
         className="flex items-end gap-2"
         onSubmit={(e) => {
@@ -79,7 +87,7 @@ export function PassCheckDialog({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <p className="mt-4 text-xs text-ink-3">Answers come from pass records only. Anonymous hallway counts can&apos;t confirm or identify anyone.</p>
-    </Modal>
+    </>
   );
 }
 

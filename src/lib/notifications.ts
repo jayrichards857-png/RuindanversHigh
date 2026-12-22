@@ -38,6 +38,7 @@ export interface Notification {
 export const ROLE_CATEGORIES: Record<Role, NotifCategory[]> = {
   student: ["passes", "availability", "announcements", "policy"],
   teacher: ["approvals", "time", "returns", "availability", "activity", "chat", "policy", "announcements", "system"],
+  monitor: ["availability", "announcements"],
   admin: ["approvals", "time", "returns", "availability", "activity", "chat", "policy", "system", "announcements"],
 };
 
@@ -46,6 +47,7 @@ const POLICY_ACTIONS: AuditEntry["action"][] = ["policy.changed", "destination.u
 function alertCategory(a: OpsAlert): NotifCategory {
   if (a.type === "pass-overdue" || a.type === "pass-unresolved") return "time";
   if (a.type === "return-unconfirmed") return "returns";
+  if (a.type === "staff-report") return "activity";
   if (a.type === "closure" || a.type === "capacity" || a.type === "bathroom-activity") return "availability";
   if (a.type === "hallway-activity" || a.type === "movement-pattern" || a.type === "pass-demand" || a.type === "pass-discrepancy" || a.type === "area-lingering") return "activity";
   return "system";
@@ -90,6 +92,8 @@ export function buildNotifications(
       view: role === "admin" ? "building" : role === "student" ? "request-pass" : "dashboard",
     });
   }
+
+  if (role === "monitor") return sortNotifs(out);
 
   /* Policy and configuration changes in the last day */
   for (const e of state.audit) {

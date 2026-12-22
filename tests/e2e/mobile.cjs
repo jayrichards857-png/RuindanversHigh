@@ -11,6 +11,7 @@ const DEMO = urlFor(BASE, '/demo', STATIC);
 const ROLES = {
   Student: ['dashboard', 'request-pass', 'pass-history', 'guidelines', 'preferences'],
   Teacher: ['dashboard', 'active-passes', 'attention', 'chat', 'my-class', 'preferences'],
+  'Hall monitor': ['dashboard', 'preferences'],
   Administrator: ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'],
 };
 

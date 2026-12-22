@@ -3,15 +3,20 @@
  * role gets only what it needs:
  *
  *  - Administrators: the whole school.
- *  - Teachers: all passes (names are needed to supervise the hallway) with
- *    reasons and notes only for their own class, their class's alerts and
- *    exceptions, staff chat, and policy changes from the change history.
+ *  - Teachers: everything about their own class. Of other classes only who is
+ *    out right now (names are needed to supervise the hallway), without
+ *    reasons or notes. Their class's alerts and exceptions, staff chat, and
+ *    policy changes from the change history.
+ *  - Hall monitors: who is out right now and where to, for checking passes,
+ *    and what became of the reports they sent. No reasons, no notes, no
+ *    accommodations, no roster, no history, no chat.
  *  - Students: their own passes and exceptions, anonymous counts of other
  *    active passes (needed to show availability and limits, no names or
  *    reasons), announcements for students, and policy notices. No roster,
- *    no alerts, no chat, no change history.
+ *    no alerts, no chat, no change history. Students and hall monitors also get
+ *    only the settings their screens use.
  */
-import type { FacilityId, FacilityState, Pass, DemoState, AuditEntry, ZoneState } from "@/lib/types";
+import type { FacilityId, FacilityState, Pass, DemoState, AuditEntry, Settings, ZoneState } from "@/lib/types";
 import type { SchoolDirectory } from "@/lib/school";
 import type { SimMode, World } from "@/lib/engine";
 import type { Session } from "./auth";
@@ -57,6 +62,32 @@ function anonymousPass(p: Pass): Pass {
   };
 }
 
+const JUST_ENDED = 15 * 60_000;
+/** Out now, or back so recently that a pass check should still explain it. */
+const inHallway = (p: Pass, now: number) => p.status === "active" || (p.startedAt !== undefined && p.endedAt !== undefined && now - p.endedAt < JUST_ENDED);
+export const monitorSees = inHallway;
+
+/** What staff outside the class may know about a pass. A new field stays hidden until it is added here. */
+const hallwayPass = (p: Pass): Pass => ({
+  id: p.id,
+  studentId: p.studentId,
+  teacherId: p.teacherId,
+  destinationId: p.destinationId,
+  reason: "",
+  status: p.status,
+  requestedAt: p.requestedAt,
+  startedAt: p.startedAt,
+  endedAt: p.endedAt,
+  limitMin: p.limitMin,
+});
+
+/** Sign-in rules and other classes' limits are not a student's or hall monitor's business. */
+const publicSettings = (s: Settings, teacherId?: string): Settings => ({
+  ...s,
+  signIn: undefined,
+  classLimits: teacherId && s.classLimits[teacherId] !== undefined ? { [teacherId]: s.classLimits[teacherId] } : {},
+});
+
 function trimFacility(f: FacilityState, keep: boolean): FacilityState {
   if (!keep) return { ...f, occupancy: 0, history: [], events: [] };
   return { ...f, history: f.history.slice(-31), events: f.events.slice(0, 5) };
@@ -68,21 +99,44 @@ const withoutAccount = (e: AuditEntry): AuditEntry => ({ ...e, actorId: undefine
 export function buildSnapshot(world: World, session: Session, dir: SchoolDirectory, school: SchoolRow, realNow: number): Snapshot {
   const s = world.state;
   const role = session.role;
+  const schoolNow = realNow + s.clockOffset;
   let state: DemoState = s;
   let directory = dir;
   let facilities = world.sim.facilities;
 
   if (role === "teacher") {
     const mine = session.teacherId ?? dir.personas.teacherId;
+    const myPasses = new Set(s.passes.filter((p) => p.teacherId === mine).map((p) => p.id));
     const myStudents = new Set(dir.students.filter((x) => x.teacherId === mine).map((x) => x.id));
     state = {
       ...s,
-      passes: s.passes.map((p) => (p.teacherId === mine ? p : { ...p, reason: "", note: undefined, info: undefined, autoNote: undefined })),
+      passes: s.passes.filter((p) => p.teacherId === mine || inHallway(p, schoolNow)).map((p) => (p.teacherId === mine ? p : hallwayPass(p))),
+      activity: s.activity.filter((e) => e.passId && myPasses.has(e.passId)),
+      settings: { ...s.settings, signIn: undefined },
       alerts: s.alerts.filter((a) => a.scope === "class" && a.teacherId === mine),
       exceptions: s.exceptions.filter((e) => myStudents.has(e.studentId)),
       audit: s.audit.filter((e) => POLICY_ACTIONS.includes(e.action) || (e.studentId && myStudents.has(e.studentId))).map(withoutAccount),
       announcements: s.announcements.filter((a) => a.audience !== "students"),
     };
+    if (!s.settings.permissions.teacherSeeOccupancy) facilities = mapFacilities(facilities, false);
+  } else if (role === "monitor") {
+    const passes = s.passes.filter((p) => inHallway(p, schoolNow)).map(hallwayPass);
+    const out = new Set(passes.map((p) => p.studentId));
+    state = {
+      ...s,
+      passes,
+      activity: [],
+      // Their own reports, so they can see that someone picked them up. Not the office's notes.
+      alerts: s.alerts.filter((a) => a.type === "staff-report" && a.reportedBy === session.userId).map((a) => ({ ...a, resolutionNote: undefined, assignee: undefined, history: a.history.slice(0, 1) })),
+      audit: [],
+      exceptions: [],
+      coverage: [],
+      chat: [],
+      chatReadAt: { teacher: 0, admin: 0 },
+      announcements: s.announcements.filter((a) => a.audience !== "students"),
+      settings: publicSettings(s.settings),
+    };
+    directory = { ...dir, students: dir.students.filter((x) => out.has(x.id)) };
     if (!s.settings.permissions.teacherSeeOccupancy) facilities = mapFacilities(facilities, false);
   } else if (role === "student") {
     const me = session.studentId ?? dir.personas.studentId;
@@ -99,6 +153,7 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
       coverage: s.coverage.filter((c) => c.teacherId === self?.teacherId),
       chat: [],
       chatReadAt: { teacher: 0, admin: 0 },
+      settings: publicSettings(s.settings, self?.teacherId),
     };
     directory = { ...dir, students: self ? [self] : [], nameMap: [] };
     facilities = mapFacilities(facilities, s.settings.permissions.studentSeeOccupancy, true);

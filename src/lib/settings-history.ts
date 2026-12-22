@@ -156,7 +156,7 @@ export function describeSettingsChange(prev: Settings, next: Settings): HistoryE
     },
     signIn: () => {
       const [a, b] = [signInRules(prev.signIn), signInRules(next.signIn)];
-      const who = { student: "students", teacher: "teachers", admin: "administrators" };
+      const who = { student: "students", teacher: "teachers", monitor: "hall monitors", admin: "administrators" };
       for (const r of Object.keys(who) as Role[]) if (a.idleMinutes[r] !== b.idleMinutes[r]) add("settings.changed", `Sign out ${who[r]} after no activity`, idleText(a.idleMinutes[r]), idleText(b.idleMinutes[r]));
       if (a.twoStep !== b.twoStep) add("settings.changed", "Two-step sign-in", TWO_STEP_TEXT[a.twoStep], TWO_STEP_TEXT[b.twoStep]);
     },

@@ -54,6 +54,7 @@ export const PERSONA = {
   studentId: "s-jordan",
   teacherId: "t-okafor",
   admin: { name: "Dr. Elena Marsh", title: "Assistant Principal", short: "Dr. Marsh" },
+  monitor: { name: "Mr. Walter Quill" },
 };
 
 export const TEACHERS: Teacher[] = [
@@ -376,7 +377,7 @@ export interface SchoolDirectory {
   /** Goes up whenever a teacher or student changes (real schools and server demos). */
   rev?: number;
   school: { id: string; code: string; name: string; district: string; districtId: string; enrollment: number; demo: boolean; timezone: string };
-  personas: { studentId: string; teacherId: string; admin: { name: string; title: string; short: string } };
+  personas: { studentId: string; teacherId: string; admin: { name: string; title: string; short: string }; /** Missing in schools created before hall monitors existed. */ monitor?: { name: string } };
   teachers: Teacher[];
   students: Student[];
   substitutes: string[];
@@ -442,7 +443,7 @@ let appliedKey = "";
  */
 export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDirectory["personas"]>) {
   const key = `${dir.school.id}:${dir.rev ?? ""}:${dir.teachers.length}:${dir.students.length}:${JSON.stringify(personas ?? null)}:${dir.school.name}`;
-  Object.assign(PERSONA, clone(dir.personas), personas ? clone(personas) : {});
+  Object.assign(PERSONA, { monitor: { name: "Hall monitor" } }, clone(dir.personas), personas ? clone(personas) : {});
   if (key === appliedKey) return;
   appliedKey = key;
   Object.assign(SCHOOL, clone(dir.school));

@@ -20,7 +20,7 @@ const FACILITIES: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", 
 
 const facilityName = (id: FacilityId) => TEMPLATE_DIRECTORY.facilities.find((f) => f.id === id)!.name;
 
-export const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", admin: "Administrator" };
+export const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", monitor: "Hall monitor", admin: "Administrator" };
 
 function requireAdmin(session: Session) {
   if (session.role !== "admin") throw new HttpError(403, "Only administrators can manage people and devices.");
@@ -55,7 +55,7 @@ export async function requireRealSchool(t: Tx) {
 export async function parseInvitation(t: Tx, body: unknown): Promise<InvitationInput> {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const email = str(body, "email", { max: 254, pattern: EMAIL })!.toLowerCase();
-  const role = oneOf(body, "role", ["student", "teacher", "admin"] as const)!;
+  const role = oneOf(body, "role", ["student", "teacher", "monitor", "admin"] as const)!;
   const name = str(body, "name", { max: 80, min: 2 })!;
   const details: InvitationInput["details"] = { name };
   if (role === "student") {

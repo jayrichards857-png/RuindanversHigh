@@ -1,4 +1,5 @@
 import { bathroomDecision, type OccupancyReading } from "./auto-approval";
+import { REPORT_KINDS, reportPlaceName, type ReportKind } from "./reports";
 import { STAGE_RANK, controllingLabel, isClosureBlock, passLimitMin, resolvePolicy, stageFor, thresholds, type PolicyBlock } from "./policy";
 import { formatClock } from "./format";
 import { describeSettingsChange, same, type HistoryEntry } from "./settings-history";
@@ -65,6 +66,7 @@ export type Action =
   | { type: "UPDATE_POLICY"; now: number; destinationId: string; patch: Partial<DestinationPolicy>; actor: Actor; reason?: string }
   | { type: "ALERT_ACTION"; now: number; alertId: string; op: "acknowledge" | "assign" | "resolve" | "reopen" | "note"; actor: Actor; assignee?: string; note?: string }
   | { type: "UPSERT_ALERT"; now: number; spec: AlertSpec }
+  | { type: "REPORT"; now: number; actor: Actor; kind: ReportKind; placeId: string; note?: string; passId?: string }
   | { type: "RESOLVE_ALERT"; now: number; key: string; note: string }
   | { type: "PUBLISH_ANNOUNCEMENT"; now: number; announcement: Omit<Announcement, "id" | "createdAt" | "createdBy">; actor: Actor }
   | { type: "WITHDRAW_ANNOUNCEMENT"; now: number; id: string; actor: Actor }
@@ -531,6 +533,32 @@ export function reducer(state: DemoState, action: Action): DemoState {
       let next: DemoState = { ...state, alerts: state.alerts.map((a) => (a.id === alert.id ? updated : a)) };
       next = audit(next, now, actor, { action: "alert.updated", target: alert.title, destinationId: alert.destinationId, prev: alert.status, next: updated.status, reason: action.note ? `${label}: ${action.note}` : label });
       return next;
+    }
+
+    case "REPORT": {
+      const { now, actor } = action;
+      const place = reportPlaceName(action.placeId);
+      const pass = action.passId ? state.passes.find((p) => p.id === action.passId) : undefined;
+      if (!place) return state;
+      const kind = REPORT_KINDS[action.kind];
+      const alert: OpsAlert = {
+        id: `AL-${state.seq}`,
+        key: `report:${state.seq}`,
+        type: "staff-report",
+        severity: kind.severity,
+        title: `${kind.label}: ${place}`,
+        detail: [pass && `${who(pass)}, ${where(pass)} pass.`, action.note ?? `Reported by ${actor.name}.`].filter(Boolean).join(" "),
+        why: `${actor.name} (${actor.role.toLowerCase()}) saw this and sent it from the hall monitor screen.`,
+        source: "staff",
+        scope: "admin",
+        passId: pass?.id,
+        reportedBy: actor.id,
+        createdAt: now,
+        updatedAt: now,
+        status: "open",
+        history: [{ at: now, by: actor.name, action: "Reported", note: action.note }],
+      };
+      return { ...state, seq: state.seq + 1, alerts: capAlerts([alert, ...state.alerts]) };
     }
 
     case "UPSERT_ALERT":

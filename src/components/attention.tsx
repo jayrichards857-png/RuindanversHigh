@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Footprints,
   HelpCircle,
+  Megaphone,
   MessagesSquare,
   Radar,
   ShieldAlert,
@@ -32,7 +33,7 @@ import { Button, cx } from "./ui";
 const MIN = 60_000;
 
 /** Alert types that belong on the administrator's "Needs attention" list. */
-const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand", "pass-discrepancy", "area-lingering"];
+const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand", "pass-discrepancy", "area-lingering", "staff-report"];
 
 export function needsAttention(state: DemoState): OpsAlert[] {
   const rank = { critical: 0, warning: 1, info: 2 };
@@ -61,6 +62,7 @@ const TYPE_ICON: Partial<Record<OpsAlert["type"], LucideIcon>> = {
   "pass-demand": ClipboardList,
   "pass-discrepancy": ArrowLeftRight,
   "area-lingering": Cctv,
+  "staff-report": Megaphone,
 };
 
 function AlertIcon({ type }: { type: OpsAlert["type"] }) {
@@ -134,7 +136,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
       reason: {
         label: "What happened?",
         required: true,
-        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" || alert.type === "pass-discrepancy" || alert.type === "area-lingering" ? ["Staff checked, all clear", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
+        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" || alert.type === "pass-discrepancy" || alert.type === "area-lingering" ? ["Staff checked, all clear", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : alert.type === "staff-report" ? ["Talked with the hall monitor", "Went to look, all clear", "Maintenance is on it"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
       },
     });
     if (r.ok) {
@@ -234,6 +236,8 @@ function nextAction(a: OpsAlert): Next | null {
     case "pass-overdue":
     case "pass-unresolved":
       return a.passId ? { kind: "pass", label: "Check on pass", icon: Timer } : null;
+    case "staff-report":
+      return a.passId ? { kind: "pass", label: "Open the pass", icon: ClipboardList } : null;
     case "return-unconfirmed":
       return a.passId ? { kind: "verify", label: "Confirm return", icon: UserCheck } : null;
     case "bathroom-activity":

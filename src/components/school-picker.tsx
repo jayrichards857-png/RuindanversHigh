@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, GraduationCap, KeyRound, Presentation, School, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Footprints, GraduationCap, KeyRound, Presentation, School, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DEMO_SCHOOLS, isDemoCode, type DemoCode } from "@/lib/demo-schools";
 import type { Role } from "@/lib/types";
@@ -23,6 +23,7 @@ interface Found {
 const ROLES: { role: Role; label: string; icon: LucideIcon; hint: string }[] = [
   { role: "student", label: "Student", icon: GraduationCap, hint: "Request a pass and check back in" },
   { role: "teacher", label: "Teacher", icon: Presentation, hint: "Approve requests and confirm returns" },
+  { role: "monitor", label: "Hall monitor", icon: Footprints, hint: "Check passes and tell the office" },
   { role: "admin", label: "Administrator", icon: ShieldCheck, hint: "Bathrooms, alerts, rules and reports" },
 ];
 

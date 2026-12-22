@@ -61,6 +61,7 @@ export function tzOffsetMs(timeZone: string, at = Date.now()): number {
 const DEMO_ACCOUNTS: { role: Role; label: string }[] = [
   { role: "student", label: "student" },
   { role: "teacher", label: "teacher" },
+  { role: "monitor", label: "monitor" },
   { role: "admin", label: "admin" },
 ];
 
@@ -74,36 +75,46 @@ function freshDemoWorld(dir: SchoolDirectory, code: DemoCode, realNow: number): 
 
 function demoName(dir: SchoolDirectory, role: Role): string {
   if (role === "admin") return dir.personas.admin.name;
+  if (role === "monitor") return dir.personas.monitor?.name ?? "Hall monitor";
   if (role === "teacher") return dir.teachers.find((t) => t.id === dir.personas.teacherId)!.displayName;
   const s = dir.students.find((x) => x.id === dir.personas.studentId)!;
   return `${s.firstName} ${s.lastName}`;
+}
+
+/** One fictional person per role. They have no password: demo schools are opened by code. */
+async function addDemoAccounts(t: Tx, id: string, dir: SchoolDirectory, realNow: number) {
+  for (const a of DEMO_ACCOUNTS) {
+    const userId = `demo_${id}_${a.label}`;
+    await t.run("INSERT INTO users (id, school_id, email, name, password_hash, is_demo, created_at) VALUES ($1, $2, NULL, $3, NULL, true, $4) ON CONFLICT DO NOTHING", [userId, id, `${demoName(dir, a.role)} (demo ${a.label})`, realNow]);
+    await t.run("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7) ON CONFLICT DO NOTHING", [
+      `m_${userId}`,
+      id,
+      userId,
+      a.role,
+      a.role === "student" ? dir.personas.studentId : null,
+      a.role === "teacher" ? dir.personas.teacherId : null,
+      realNow,
+    ]);
+  }
 }
 
 /** Creates any of the three demo schools that do not exist yet. Idempotent. */
 export async function seedDemoSchools(db: Db, realNow = Date.now()): Promise<string[]> {
   const created: string[] = [];
   for (const code of DEMO_CODES) {
-    if (await findSchoolByCode(db, code)) continue;
     const dir = demoDirectory(code);
     const id = dir.school.id;
+    if (await findSchoolByCode(db, code)) {
+      // Seeded by an earlier version: add the roles that are new since then.
+      await inSchool(db, id, (t) => addDemoAccounts(t, id, dir, realNow));
+      continue;
+    }
     await inSchool(db, id, async (t) => {
       // Servers starting together take turns; the later ones find it done.
       await t.one("SELECT pg_advisory_xact_lock(hashtext($1))", [`seed:${id}`]);
       if (await findSchoolByCode(t, code)) return;
       await insertSchool(t, dir, "simulated", realNow);
-      for (const a of DEMO_ACCOUNTS) {
-        const userId = `demo_${id}_${a.label}`;
-        await t.run("INSERT INTO users (id, school_id, email, name, password_hash, is_demo, created_at) VALUES ($1, $2, NULL, $3, NULL, true, $4)", [userId, id, `${demoName(dir, a.role)} (demo ${a.label})`, realNow]);
-        await t.run("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7)", [
-          `m_${userId}`,
-          id,
-          userId,
-          a.role,
-          a.role === "student" ? dir.personas.studentId : null,
-          a.role === "teacher" ? dir.personas.teacherId : null,
-          realNow,
-        ]);
-      }
+      await addDemoAccounts(t, id, dir, realNow);
       await saveWorld(t, id, null, freshDemoWorld(dir, code, realNow), 0);
       created.push(code);
     });
@@ -220,6 +231,7 @@ export function personasFor(session: Session, dir: SchoolDirectory): SchoolDirec
     studentId: session.studentId ?? "",
     teacherId: session.teacherId ?? "",
     admin: { name: session.userName, title: "Administrator", short: session.userName },
+    monitor: { name: session.userName },
   };
 }
 

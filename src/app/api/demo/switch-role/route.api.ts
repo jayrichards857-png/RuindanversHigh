@@ -14,7 +14,7 @@ export const POST = handle(async (req) => {
   if (!session.demo) throw new HttpError(403, "Role switching exists only in demo schools.");
   const body = await readJson(req);
   if (!isObj(body)) throw new HttpError(400, "Request body must be an object.");
-  const role = oneOf(body, "role", ["student", "teacher", "admin"] as const)!;
+  const role = oneOf(body, "role", ["student", "teacher", "monitor", "admin"] as const)!;
   const db = getDb();
   const m = await demoMembership(db, session.schoolId, role);
   if (!m) throw new HttpError(404, "Demo account missing.");

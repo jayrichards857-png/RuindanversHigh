@@ -18,6 +18,7 @@ import { BathroomIntelligenceView } from "@/views/bathrooms";
 import { BuildingView } from "@/views/building";
 import { ChatView } from "@/views/chat";
 import { HallwaysView } from "@/views/hallways";
+import { MonitorView } from "@/views/monitor";
 import { PeopleView } from "@/views/people";
 import { PoliciesView } from "@/views/policies";
 import { SettingsView } from "@/views/settings";
@@ -248,6 +249,8 @@ function Routed() {
       ) : (
         <TeacherDashboard onNavigate={navigate} />
       );
+  } else if (role === "monitor") {
+    content = view === "preferences" ? <SettingsView /> : <MonitorView />;
   } else {
     const ADMIN: Partial<Record<typeof view, React.ReactNode>> = {
       "active-passes": <AdminPassesView />,

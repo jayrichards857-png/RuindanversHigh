@@ -9,10 +9,11 @@ export function actorFor(state: DemoState, role: Role): Actor {
     const c = state.coverage.find((x) => x.teacherId === PERSONA.teacherId);
     return c ? { name: `${c.substitute} (substitute)`, role: "Substitute" } : { name: getTeacher(PERSONA.teacherId)?.displayName ?? "Teacher", role: "Teacher" };
   }
+  if (role === "monitor") return { name: PERSONA.monitor?.name ?? "Hall monitor", role: "Hall monitor" };
   return { name: studentName(PERSONA.studentId), role: "Student" };
 }
 
-/** Who is speaking in Teacher Chat for the current role (students have no access). */
+/** Who is speaking in Teacher Chat for the current role (students and hall monitors have no access). */
 export function chatIdentity(state: DemoState): { name: string; role: string; key: "teacher" | "admin" } | null {
   if (state.role === "admin") return { name: PERSONA.admin.short, role: PERSONA.admin.title, key: "admin" };
   if (state.role === "teacher") {

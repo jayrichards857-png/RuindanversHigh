@@ -38,7 +38,7 @@ interface Device {
   revoked: boolean;
 }
 
-const ROLE_LABEL: Record<Role, string> = { student: "Student", teacher: "Teacher", admin: "Administrator" };
+const ROLE_LABEL: Record<Role, string> = { student: "Student", teacher: "Teacher", monitor: "Hall monitor", admin: "Administrator" };
 const fmtDate = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 /**
@@ -340,6 +340,7 @@ function InviteCard({ onDone }: { onDone: () => void }) {
             <Select value={role} onChange={(e) => setRole(e.target.value as Role)} className="h-11 w-full">
               <option value="teacher">Teacher</option>
               <option value="student">Student</option>
+              <option value="monitor">Hall monitor</option>
               <option value="admin">Administrator</option>
             </Select>
           </Field>

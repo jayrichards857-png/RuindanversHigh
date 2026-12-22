@@ -11,11 +11,11 @@ interface Preview {
   schoolName: string;
   schoolCode: string;
   email: string;
-  role: "student" | "teacher" | "admin";
+  role: "student" | "teacher" | "monitor" | "admin";
   name: string;
 }
 
-const ROLE_LABEL = { student: "student", teacher: "teacher", admin: "administrator" } as const;
+const ROLE_LABEL = { student: "student", teacher: "teacher", monitor: "hall monitor", admin: "administrator" } as const;
 
 export function AcceptInvite() {
   const token = useLinkToken();

@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { formatClock, formatMinutes, formatShortDay, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs } from "@/lib/passes";
 import { EXCEPTION_META, classLimitFor, exceptionState, exceptionSummary, passLimitMin, resolvePolicy, thresholds } from "@/lib/policy";
-import { DESTINATIONS, KIND_LABEL, STUDENTS, bathroomsFor, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
+import { DESTINATIONS, KIND_LABEL, PERSONA, STUDENTS, bathroomsFor, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { navigateTo } from "@/state/router";
@@ -393,6 +393,7 @@ function PassPanel({ id }: { id: string }) {
 
 function TeacherPanel({ id }: { id: string }) {
   const { state } = useDemo();
+  const caps = useCapabilities();
   const now = useNow();
   const inspector = useInspector();
   const t = getTeacher(id);
@@ -409,7 +410,8 @@ function TeacherPanel({ id }: { id: string }) {
         <Row label="Supervision">{coverage ? `${coverage.substitute} (substitute since ${formatClock(coverage.since)})` : t.displayName}</Row>
         <Row label="Class limit">{classLimitFor(state.settings, id)} out at once</Row>
         <Row label="Out now">{active.length}</Row>
-        <Row label="Passes today">{today.length}</Row>
+        {/* Teachers only receive who is out from other classes, so a day total would be wrong for them. */}
+        {(caps.role === "admin" || id === PERSONA.teacherId) && <Row label="Passes today">{today.length}</Row>}
       </dl>
       <Section title={`Roster (${roster.length})`}>
         <ul className="divide-y divide-line rounded-xl border border-line">

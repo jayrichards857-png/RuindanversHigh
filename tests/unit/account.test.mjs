@@ -318,3 +318,49 @@ describe("where you are signed in", () => {
     assert.equal((await help(demo, m.id, "sign-out")).status, 403);
   });
 });
+
+describe("keys and passwords of the server itself", () => {
+  test("a new REALPASS_SECRET_KEY takes over every stored secret, and the old one can go", async () => {
+    const { changeKey, decryptSecret, encryptSecret } = await import("@/server/secrets");
+    const { connect } = await import("@/server/db");
+    const old = process.env.REALPASS_SECRET_KEY;
+    delete process.env.REALPASS_SECRET_KEY_OLD;
+    const id = (await one("SELECT user_id FROM memberships WHERE school_id = ? AND role = 'teacher'", A.schoolId)).user_id;
+    await run("UPDATE users SET totp_pending = ? WHERE id = ?", encryptSecret("KEEPME", id), id);
+    const owner = connect(app.database.admin, { max: 1 });
+    try {
+      Object.assign(process.env, { REALPASS_SECRET_KEY: Buffer.alloc(32, 7).toString("base64") });
+      await assert.rejects(changeKey(owner), /doesn't have/, "nothing is lost when the old key is missing");
+      process.env.REALPASS_SECRET_KEY_OLD = old;
+      assert.ok((await changeKey(owner)) >= 1);
+      delete process.env.REALPASS_SECRET_KEY_OLD;
+      const kept = await one("SELECT totp_pending FROM users WHERE id = ?", id);
+      assert.equal(decryptSecret(kept.totp_pending, id), "KEEPME");
+      assert.equal(await changeKey(owner), 0);
+    } finally {
+      await owner.close();
+      process.env.REALPASS_SECRET_KEY = old;
+      delete process.env.REALPASS_SECRET_KEY_OLD;
+    }
+  });
+
+  test("migrating gives the app's user the password from DATABASE_URL, new or changed", async () => {
+    const { migrate } = await import("@/server/migrate");
+    const { connect } = await import("@/server/db");
+    const user = `realpass_pw_${Date.now()}`;
+    const url = (password) => Object.assign(new URL(app.database.app), { username: user, password }).href;
+    const works = async (password) => {
+      const db = connect(url(password), { max: 1 });
+      return db.one("SELECT 1 AS ok").then(() => true, () => false).finally(() => db.close());
+    };
+    try {
+      await migrate(app.database.admin, url("first"));
+      assert.deepEqual([await works("first"), await works("second")], [true, false]);
+      await migrate(app.database.admin, url("second"));
+      assert.deepEqual([await works("first"), await works("second")], [false, true]);
+    } finally {
+      await run(`DROP OWNED BY ${user}`);
+      await run(`DROP ROLE ${user}`);
+    }
+  });
+});

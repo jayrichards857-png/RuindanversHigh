@@ -7,10 +7,11 @@
  * so a copy of the database alone is not enough. `npm run keys:new` makes one.
  *
  * To replace the key: put the current one in REALPASS_SECRET_KEY_OLD and the
- * new one in REALPASS_SECRET_KEY. Old values stay readable until they are
- * next saved.
+ * new one in REALPASS_SECRET_KEY, restart, and run `npm run keys:change`.
+ * Everything is then saved with the new key and the old one can go.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import type { Db } from "./db";
 
 const keyFrom = (v: string | undefined): Buffer | null => {
   const key = Buffer.from(v?.trim() ?? "", "base64");
@@ -38,4 +39,24 @@ export function decryptSecret(value: string, belongsTo: string): string {
   const raw = Buffer.from(body, "base64url");
   const d = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12)).setAAD(Buffer.from(belongsTo)).setAuthTag(raw.subarray(12, 28));
   return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
+}
+
+/** Where secrets are kept: the table, its column, and the column a value belongs to. */
+const KEPT = [
+  { table: "users", column: "totp_secret", owner: "id" },
+  { table: "users", column: "totp_pending", owner: "id" },
+];
+
+/** Saves every secret again with the current key. Needs the database owner, because it goes through every school. */
+export async function changeKey(owner: Db): Promise<number> {
+  const key = keyFrom(process.env.REALPASS_SECRET_KEY);
+  if (!key) throw new Error("REALPASS_SECRET_KEY is not set.");
+  let changed = 0;
+  await owner.tx(null, async (t) => {
+    for (const { table, column, owner: of } of KEPT) {
+      const old = await t.all<{ of: string; value: string }>(`SELECT ${of} AS of, ${column} AS value FROM ${table} WHERE ${column} NOT LIKE $1 FOR UPDATE`, [`v1.${idOf(key)}.%`]);
+      for (const r of old) changed += await t.run(`UPDATE ${table} SET ${column} = $2 WHERE ${of} = $1`, [r.of, encryptSecret(decryptSecret(r.value, r.of), r.of)]);
+    }
+  });
+  return changed;
 }

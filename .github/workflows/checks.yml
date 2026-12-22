@@ -1,0 +1,117 @@
+# Runs on every push and pull request. Nothing here has access to production.
+name: Checks
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 6 * * 1" # Mondays: new vulnerabilities appear without anyone changing the code
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  # A throwaway database that exists only while the job runs.
+  TEST_DATABASE_URL: postgresql://postgres:postgres-ci@localhost:5432/postgres
+
+jobs:
+  code:
+    name: Code and dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npx next typegen && npx tsc --noEmit
+      - name: Known vulnerabilities in packages
+        run: npm audit --audit-level=moderate
+      - name: Packages come from npm, unchanged
+        run: npm audit signatures
+
+  unit:
+    name: Unit and database tests
+    runs-on: ubuntu-24.04 # has PostgreSQL 16 tools
+    timeout-minutes: 15
+    services: &postgres
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres-ci }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Backup tools for PostgreSQL 16
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - run: npm run test:unit
+
+  browser:
+    name: Browser tests (${{ matrix.kind }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: server, build: build, args: "" }
+          - { kind: offline preview, build: "build:static", args: "-- --static" }
+    services: *postgres
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run ${{ matrix.build }}
+      - run: npm install -g playwright@1.63.0 && playwright install --with-deps chromium
+      - run: npm run test:e2e ${{ matrix.args }}
+
+  images:
+    name: Container images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: docker build --target app -t realpass .
+      - run: docker build --target jobs -t realpass-jobs .
+      - name: The whole setup starts and answers over HTTPS
+        run: |
+          umask 077
+          {
+            echo "REALPASS_DOMAIN=localhost"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+            echo "REALPASS_SECRET_KEY=$(openssl rand -base64 32)"
+            echo "REALPASS_BACKUP_KEY=$(openssl rand -base64 32)"
+          } > deploy/.env
+          docker compose -f deploy/compose.yaml up -d
+          curl --fail --silent --insecure --retry 10 --retry-all-errors --retry-delay 2 https://localhost/api/health
+          for i in $(seq 30); do docker compose -f deploy/compose.yaml logs backups | grep -q "restored and checked" && break; sleep 2; done
+          docker compose -f deploy/compose.yaml logs backups | grep "restored and checked"
+      - name: Logs
+        if: failure()
+        run: docker compose -f deploy/compose.yaml logs --tail 50
+
+  secrets:
+    name: No passwords or keys in the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --redact --no-banner --config /repo/.github/gitleaks.toml

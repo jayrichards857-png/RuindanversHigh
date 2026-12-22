@@ -1,0 +1,7 @@
+# What the secret scan may ignore: made-up passwords and tokens in tests.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fictional passwords and tokens used by the automated tests"
+paths = ['''^tests/''']

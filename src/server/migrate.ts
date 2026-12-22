@@ -62,11 +62,27 @@ async function quietly(c: Client, sql: string): Promise<boolean> {
   }
 }
 
+/** False only when PostgreSQL refuses this user or password. Any other problem shows up later, with its own message. */
+async function canSignIn(app: URL): Promise<boolean> {
+  const c = new Client({ connectionString: app.href, connectionTimeoutMillis: 5000 });
+  try {
+    await c.connect();
+    return true;
+  } catch (e) {
+    return !["28P01", "28000"].includes((e as { code?: string }).code ?? "");
+  } finally {
+    await c.end().catch(() => {});
+  }
+}
+
 async function ensureLogin(c: Client, app: URL) {
   const user = decodeURIComponent(app.username);
   const owner = (await c.query<{ u: string }>("SELECT current_user AS u")).rows[0].u;
   if (!user || user === owner) throw new Error("DATABASE_URL and DATABASE_ADMIN_URL must use different users. The app must not be the owner.");
-  await quietly(c, `CREATE ROLE ${escapeIdentifier(user)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD ${escapeLiteral(decodeURIComponent(app.password))}`);
+  const password = escapeLiteral(decodeURIComponent(app.password));
+  const created = await quietly(c, `CREATE ROLE ${escapeIdentifier(user)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD ${password}`);
+  // It exists, but the password in DATABASE_URL is a new one (or it could not sign in at all): that one counts from now on.
+  if (!created && !(await canSignIn(app))) await c.query(`ALTER ROLE ${escapeIdentifier(user)} LOGIN PASSWORD ${password}`);
   const member = (await c.query("SELECT pg_has_role($1, 'realpass_app', 'MEMBER') AS ok", [user])).rows[0].ok as boolean;
   if (!member) await c.query(`GRANT realpass_app TO ${escapeIdentifier(user)}`);
 }

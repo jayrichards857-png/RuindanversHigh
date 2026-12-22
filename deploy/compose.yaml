@@ -1,0 +1,107 @@
+# RealPass on one machine: database, app, HTTPS and nightly backups.
+#
+#   cp deploy/.env.example deploy/.env      then fill it in
+#   docker compose -f deploy/compose.yaml up -d --build
+#   docker compose -f deploy/compose.yaml run --rm jobs npm run -s school:create -- --help
+#
+# Only Caddy is reachable from outside. For a managed database, remove `db`
+# and set the two database addresses in x-app and x-owner (with ?sslmode=verify-full).
+name: realpass
+
+x-app: &app-env
+  DATABASE_URL: postgresql://realpass_web:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deploy/.env}@db:5432/realpass
+  REALPASS_PUBLIC_URL: https://${REALPASS_DOMAIN:?Set REALPASS_DOMAIN in deploy/.env}
+  REALPASS_SECRET_KEY: ${REALPASS_SECRET_KEY:?Set REALPASS_SECRET_KEY in deploy/.env}
+  REALPASS_ERROR_WEBHOOK: ${REALPASS_ERROR_WEBHOOK:-}
+  SMTP_URL: ${SMTP_URL:-}
+  MAIL_FROM: ${MAIL_FROM:-}
+
+# The owner's password goes to the commands only, never to the running app.
+x-owner: &owner-env
+  <<: *app-env
+  DATABASE_ADMIN_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}@db:5432/realpass
+  REALPASS_BACKUP_KEY: ${REALPASS_BACKUP_KEY:?Set REALPASS_BACKUP_KEY in deploy/.env}
+  BACKUP_DIR: /backups
+
+x-locked-down: &locked-down
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: { driver: local, options: { max-size: 20m, max-file: "10" } }
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: realpass
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes: ["db:/var/lib/postgresql/data"]
+    networks: [inside]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d realpass"]
+      interval: 5s
+      retries: 20
+
+  # Creates or updates the tables, then stops. The app waits for it.
+  migrate:
+    <<: *locked-down
+    build: { context: .., target: jobs }
+    image: realpass-jobs
+    command: ["npm", "run", "-s", "db:migrate"]
+    environment: *owner-env
+    networks: [inside]
+    depends_on: { db: { condition: service_healthy } }
+
+  app:
+    <<: *locked-down
+    build: { context: .., target: app }
+    image: realpass
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      REALPASS_TRUSTED_PROXIES: "1"
+      REALPASS_DEMO_SCHOOLS: "off"
+      # An error is reported when the last good backup is older than this.
+      BACKUP_EXPECTED_HOURS: "26"
+    networks: [inside, outside]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  # A backup every 24 hours, each one restored into a temporary database to prove that it works.
+  # They stay on this machine: copy them somewhere else as well (docs/backup-and-recovery.md).
+  backups:
+    <<: *locked-down
+    image: realpass-jobs
+    restart: unless-stopped
+    command: ["sh", "-c", "while true; do npm run -s db:backup -- --check; sleep 86400; done"]
+    environment: *owner-env
+    volumes: ["backups:/backups"]
+    networks: [inside, outside]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  # For commands you run by hand: docker compose -f deploy/compose.yaml run --rm jobs npm run -s <command>
+  jobs:
+    <<: *locked-down
+    image: realpass-jobs
+    profiles: [by-hand]
+    environment: *owner-env
+    volumes: ["backups:/backups"]
+    networks: [inside, outside]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment: { REALPASS_DOMAIN: "${REALPASS_DOMAIN}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    networks: [outside]
+    depends_on: { app: { condition: service_healthy } }
+
+networks:
+  inside: { internal: true } # the database can't reach the internet, and nothing outside can reach it
+  outside:
+
+volumes:
+  db:
+  backups:
+  caddy:

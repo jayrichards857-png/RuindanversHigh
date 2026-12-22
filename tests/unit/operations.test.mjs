@@ -18,7 +18,7 @@ after(async () => {
   rmSync(dir, { recursive: true });
 });
 
-const { runMaintenance } = await import("@/server/maintenance");
+const { backupProblem, finishJob, runMaintenance, startJob } = await import("@/server/maintenance");
 const { checkBackup, createBackup, listBackups, pruneBackups, restoreBackup } = await import("@/server/backup");
 const { deleteSchool, exportSchool } = await import("@/server/records");
 const DAY = 24 * 60 * 60_000;
@@ -59,6 +59,23 @@ describe("the hourly clean-up", () => {
     const later = await Promise.all(Array.from({ length: 6 }, () => runMaintenance(getDb())));
     assert.equal(later.filter((m) => m.ran).length, 1);
     assert.equal((await one("SELECT ok FROM job_runs WHERE job = 'maintenance'")).ok, true);
+  });
+
+  test("a backup that is missing, stuck, failed or too old is noticed", async () => {
+    const db = getDb();
+    const HOUR = 60 * 60_000;
+    const later = (h) => backupProblem(db, Date.now() + h * HOUR, 26);
+    await run("DELETE FROM job_runs WHERE job = 'backup'");
+    assert.equal(await backupProblem(db), null, "off unless BACKUP_EXPECTED_HOURS is set");
+    assert.match(await later(0), /No backup has been made/);
+    await startJob(db, "backup");
+    assert.equal(await later(1), null);
+    assert.match(await later(4), /never finished/);
+    await finishJob(db, "backup", true, "ok");
+    assert.equal(await later(25), null);
+    assert.match(await later(27), /27 hours old/);
+    await finishJob(db, "backup", false, "failed");
+    assert.match(await later(0), /failed/);
   });
 });
 

@@ -1,0 +1,11 @@
+# The web server in front of RealPass. It gets and renews the HTTPS
+# certificate by itself and sends http:// visitors to https://.
+{$REALPASS_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 2MB
+	}
+	# Caddy writes the visitor's real address itself and drops what the visitor
+	# claims, which is why REALPASS_TRUSTED_PROXIES is 1.
+	reverse_proxy {$REALPASS_UPSTREAM:app:3000}
+}

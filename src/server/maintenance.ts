@@ -54,6 +54,20 @@ async function forgetLeavers(t: Tx, schoolId: string): Promise<number> {
   return left.length;
 }
 
+/**
+ * A backup that fails says so itself. One that never starts says nothing, so
+ * the app looks for it. BACKUP_EXPECTED_HOURS: how old the last good backup may be.
+ */
+export async function backupProblem(db: Db, now = Date.now(), hours = Number(process.env.BACKUP_EXPECTED_HOURS) || 0): Promise<string | null> {
+  if (!hours) return null;
+  const last = await db.one<{ started_at: number; finished_at: number | null; ok: boolean | null }>("SELECT started_at, finished_at, ok FROM job_runs WHERE job = 'backup'");
+  if (!last) return "No backup has been made yet.";
+  if (last.ok === false) return "The last backup failed.";
+  const age = Math.floor((now - (last.finished_at ?? last.started_at)) / HOUR);
+  if (!last.finished_at && age >= 3) return "The last backup started but never finished.";
+  return age >= hours ? `The last good backup is ${age} hours old.` : null;
+}
+
 /** Everything that is due. One school's problem doesn't stop the others. */
 export async function runMaintenance(db: Db, { force = false, now = Date.now() } = {}): Promise<{ ran: boolean; removed: number; failed: number }> {
   if (!(await startJob(db, "maintenance", force ? 0 : 55 * 60_000, now))) return { ran: false, removed: 0, failed: 0 };
@@ -69,6 +83,8 @@ export async function runMaintenance(db: Db, { force = false, now = Date.now() }
   }
   // Rows someone is counting on right now are skipped and go next time.
   removed += await db.tx(null, (t) => t.run("DELETE FROM rate_limits WHERE key IN (SELECT key FROM rate_limits WHERE expires_at < $1 FOR UPDATE SKIP LOCKED)", [now]));
+  const backup = await backupProblem(db, now);
+  if (backup) log.error("backups need attention", new Error(backup));
   await finishJob(db, "maintenance", failed === 0, `${removed} removed, ${failed} schools failed`);
   return { ran: true, removed, failed };
 }

@@ -1,0 +1,31 @@
+# Asks the live server every 10 minutes whether it and its database work, and
+# fails (GitHub then emails you) when it doesn't answer. Off until you set the
+# repository variable UPTIME_URL, for example https://pass.example.org
+# (Settings → Secrets and variables → Actions → Variables).
+#
+# GitHub may run this late and pauses it after 60 days without a commit, so
+# use a real uptime service as well once schools depend on RealPass.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: vars.UPTIME_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          UPTIME_URL: ${{ vars.UPTIME_URL }}
+        run: |
+          curl --fail --silent --show-error --max-time 15 --retry 3 --retry-all-errors --retry-delay 20 "$UPTIME_URL/api/health"
+          host=$(echo "$UPTIME_URL" | sed -E 's#https?://([^/:]+).*#\1#')
+          end=$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+          days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
+          echo "The certificate is good for $days more days."
+          test "$days" -ge 10

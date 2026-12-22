@@ -55,7 +55,7 @@ Open http://localhost:3000/app and choose a demo school. The three demo schools 
 | `npm run school:create -- --name "…" --code … --admin-email … [--timezone …] [--admin-name …]` | Create a real school and print a one-time link for its first administrator |
 | `npm run lint` | ESLint |
 | `npm run test:unit` | Approval rules + backend tests (Node's built-in runner) |
-| `npm run test:e2e` | Browser checks against a server on port 3000 (Playwright + Chromium) |
+| `npm run test:e2e` | All browser checks, each on its own new database and server. After `npm run build`; add `-- monitor` for only one. After `npm run build:static`, `-- --static` checks the offline preview. Needs `npm i -g playwright && playwright install chromium` |
 
 ---
 
@@ -150,7 +150,10 @@ Copy `.env.example` to `.env.local`. The database addresses contain passwords, s
 | `DATABASE_URL` | required | PostgreSQL, as the app's limited user. In production, a database on another machine must use `?sslmode=verify-full` |
 | `DATABASE_ADMIN_URL` | unset | The database owner. For commands only (`db:migrate`, backups); leave it out of the web server |
 | `DATABASE_POOL_MAX` | `10` | Database connections per server |
-| `REALPASS_SECRET_KEY` | unset | Encrypts two-step sign-in keys (`npm run keys:new`). `REALPASS_SECRET_KEY_OLD` holds the previous one while you replace it |
+| `REALPASS_BACKUP_KEY`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS` | unset, `backups`, `35` | For the backup commands only |
+| `BACKUP_EXPECTED_HOURS` | unset | The app reports an error when the last good backup is older than this |
+| `REALPASS_ERROR_WEBHOOK` | unset | Gets a short message for every server error |
+| `REALPASS_SECRET_KEY` | unset | Encrypts two-step sign-in keys (`npm run keys:new`). To replace it: put the old one in `REALPASS_SECRET_KEY_OLD`, restart, run `npm run keys:change`, then remove it |
 | `SMTP_URL`, `MAIL_FROM` | unset | An account to send email from. Without them, administrators copy links themselves |
 | `REALPASS_PUBLIC_URL` | `http://localhost:3000` | The address people open. Used in links in emails and on the command line. Required in production to send email |
 | `REALPASS_DEMO_SCHOOLS` | `on` in development, `off` in production | `on` lets anyone open the fictional demo schools |
@@ -196,16 +199,13 @@ Only a bathroom id, a direction and a time (within 15 minutes of now) are accept
 
 ### Deploying
 
-RealPass needs a Node 22.18+ server and a PostgreSQL 16 database. Any number of servers, on any machines, can share one database.
+RealPass needs a Node 22.18+ server, a PostgreSQL 16 database and HTTPS. `deploy/compose.yaml` runs all of it on one machine, with automatic certificates and checked nightly backups. Step by step: **[docs/deployment.md](docs/deployment.md)**. Restoring: **[docs/backup-and-recovery.md](docs/backup-and-recovery.md)**.
 
-```bash
-npm ci
-npm run build
-npm run db:migrate
-npm run start
-```
+`GET /api/health` answers `{"ok":true}` when the server can use its database. Any number of app servers can share one database.
 
-Put it behind HTTPS: in production people can't sign in without it, because the session cookie is HTTPS-only. Set `REALPASS_TRUSTED_PROXIES` to match your setup. `GET /api/health` answers `{"ok":true}` when the server can use its database.
+### Automatic checks
+
+On every push GitHub runs the lint, type, unit, database and browser tests, builds and starts the containers, looks for known vulnerabilities in packages, and scans for leaked keys and common security mistakes (`.github/workflows/`). Dependabot proposes updates every week.
 
 ---
 
@@ -362,7 +362,7 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 
 | Command | What it checks | Last result |
 | --- | --- | --- |
-| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 15 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 9 on what each role can see and do, 12 with several server processes on one database and screens refreshing, 1 for moving from SQLite, 24 on accounts (passwords, reset links, email, two-step sign-in, sessions), 10 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), and 2 for bathrooms separated by gender | 161/161 |
+| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 15 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 9 on what each role can see and do, 12 with several server processes on one database and screens refreshing, 1 for moving from SQLite, 26 on accounts (passwords, reset links, email, two-step sign-in, sessions), 11 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), and 2 for bathrooms separated by gender | 164/164 |
 | `node tests/e2e/security.cjs <url> [<second url>]` | Attacks running servers: headers and page policy, injected scripts, framing, a class joining at once, 60 changes at once, password guessing from made-up addresses, the change history and sign-in records. Give two servers on one database to test both | 34/34 |
 | `node tests/e2e/accounts.cjs <url>` | Joining, changing and resetting passwords, emails, two-step sign-in and recovery codes, requiring it, devices, sign-in rules, helping someone who is locked out, and downloading and erasing a student's records. The top of the file says what the server needs | 39/39 |
 | `node tests/e2e/monitor.cjs <url>` | The hall monitor's screen: who is out, checking a code, reporting to the office and seeing that it was read, pages they can't open, and fitting a phone and every width in between | 16/16 |

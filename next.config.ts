@@ -12,7 +12,8 @@ import { API_CSP, HEADERS } from "./src/server/security-headers";
 const isStaticExport = process.env.REALPASS_STATIC === "1";
 
 const nextConfig: NextConfig = {
-  ...(isStaticExport ? { output: "export" as const } : {}),
+  // "standalone" is for the Dockerfile: a small folder with only what the server needs.
+  ...(isStaticExport ? { output: "export" as const } : process.env.REALPASS_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   // Website links: "./pricing.html" in the static export (works from any folder),
   // "/pricing" when served by Next.js. Read by src/site/links.ts.
   env: { REALPASS_LINKS: isStaticExport ? "static" : "server" },

@@ -16,6 +16,7 @@
  *   npm run school:export -- --code CODE --out school.json          everything a school has (owner)
  *   npm run school:delete -- --code CODE --name "Exact name"        delete a school for good (owner)
  *   npm run keys:new                        a new random key for .env.local
+ *   npm run keys:change                     save stored secrets with a new REALPASS_SECRET_KEY (owner)
  *
  * DATABASE_URL is the app's limited user. DATABASE_ADMIN_URL is the owner.
  */
@@ -23,13 +24,14 @@ import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { serverReset } from "@/server/account";
 import { checkBackup, createBackup, listBackups, pruneBackups, restoreBackup } from "@/server/backup";
-import { closeDb, getDb } from "@/server/db";
+import { closeDb, connect, getDb } from "@/server/db";
 import { log } from "@/server/log";
 import { finishJob, runMaintenance, startJob } from "@/server/maintenance";
 import { migrate } from "@/server/migrate";
 import { deleteSchool, exportSchool } from "@/server/records";
 import { findSchoolByCode } from "@/server/repo";
 import { createRealSchool, resetDemoSchool, seedDemoSchools } from "@/server/schools";
+import { changeKey } from "@/server/secrets";
 import { importSqlite } from "./import-sqlite";
 
 // The same settings file the app reads in development. Real environment variables win.
@@ -105,7 +107,7 @@ async function main() {
       return;
     }
     case "backup": {
-      const dir = rest[0] ?? process.env.BACKUP_DIR ?? "backups";
+      const dir = rest.find((x) => !x.startsWith("--")) ?? process.env.BACKUP_DIR ?? "backups";
       await startJob(getDb(), "backup");
       try {
         const b = await createBackup(owner(), dir);
@@ -152,8 +154,14 @@ async function main() {
     case "new-key":
       console.log(randomBytes(32).toString("base64"));
       return;
+    case "change-key": {
+      const db = connect(owner(), { max: 1 });
+      const n = await changeKey(db).finally(() => db.close());
+      console.log(`${n} stored secrets saved with the new key. REALPASS_SECRET_KEY_OLD is no longer needed.`);
+      return;
+    }
     default:
-      console.log("Commands: account-reset | maintenance | backup | backup-check | restore | export-school | delete-school | new-key | migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
+      console.log("Commands: account-reset | maintenance | backup | backup-check | restore | export-school | delete-school | new-key | change-key | migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
       process.exitCode = command ? 1 : 0;
   }
 }

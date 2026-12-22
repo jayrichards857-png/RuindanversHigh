@@ -1,0 +1,14 @@
+# Never part of an image: secrets, data, backups and what is built inside it anyway.
+.git
+.github
+.env*
+**/.env*
+node_modules
+.next
+out
+data
+backups
+*.backup
+deploy
+docs
+tests

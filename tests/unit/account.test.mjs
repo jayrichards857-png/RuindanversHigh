@@ -173,6 +173,7 @@ describe("two-step sign-in", () => {
   const rewind = (s, who) => run("UPDATE users SET totp_last_step = 0 WHERE school_id = ? AND email = ?", s.schoolId, s.email(who));
   let secret;
   let codes;
+  let used; // the code that turned it on
 
   test("the codes match the published examples (RFC 6238)", () => {
     const key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
@@ -187,7 +188,8 @@ describe("two-step sign-in", () => {
     assert.match(x.data.qr, /^<svg/);
     assert.equal((await act(A.admin, { action: "confirm", code: "000000" })).status, 400);
     assert.equal((await login(A, "admin")).data.needCode, undefined, "not on until a code worked");
-    codes = (await act(A.admin, { action: "confirm", code: code(secret) })).data.codes;
+    used = code(secret);
+    codes = (await act(A.admin, { action: "confirm", code: used })).data.codes;
     assert.equal(codes.length, 10);
     const row = JSON.stringify(await one("SELECT * FROM users WHERE email = ?", A.email("admin")));
     assert.ok(!row.includes(secret.replace(/ /g, "")) && !row.includes(codes[0].replace(/-/g, "")) && !row.includes(codes[0]));
@@ -200,7 +202,7 @@ describe("two-step sign-in", () => {
     assert.equal(x.cookie, null);
     assert.equal(await open(`rp_session=${x.data.challenge}`), 401);
     assert.equal((await call(r.reset, { body: { token: x.data.challenge, password: "quiet river stone 8" }, headers: from() })).status, 410, "it can't be used as a reset link");
-    assert.equal((await verify(x.data.challenge, code(secret))).status, 401, "the code used to turn it on can't be used again");
+    assert.equal((await verify(x.data.challenge, used)).status, 401, "the code used to turn it on can't be used again");
     await rewind(A, "admin");
     const now = code(secret);
     const both = await Promise.all([verify(x.data.challenge, now), verify(x.data.challenge, now)]);

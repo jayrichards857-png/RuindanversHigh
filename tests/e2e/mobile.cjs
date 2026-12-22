@@ -10,9 +10,9 @@ const { check, finish } = suite('mobile + views');
 const DEMO = urlFor(BASE, '/demo', STATIC);
 const ROLES = {
   Student: ['dashboard', 'request-pass', 'pass-history', 'guidelines', 'preferences'],
-  Teacher: ['dashboard', 'active-passes', 'attention', 'chat', 'my-class', 'preferences'],
-  'Hall monitor': ['dashboard', 'preferences'],
-  Administrator: ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'],
+  Teacher: ['dashboard', 'active-passes', 'attention', 'chat', 'my-class', 'secure', 'preferences'],
+  'Hall monitor': ['dashboard', 'secure', 'preferences'],
+  Administrator: ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'cameras', 'secure', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'],
 };
 
 (async () => {
@@ -84,15 +84,15 @@ const ROLES = {
     for (const t of ['Overview', 'Passes', 'Bathrooms', 'Settings', 'Advanced']) check('Admin bottom tab: ' + t, (await bottom().getByRole('button', { name: new RegExp(t) }).count()) === 1);
     await bottom().getByRole('button', { name: /Bathrooms/ }).tap();
     await wait(800);
-    check('Bathrooms on phone shows 3 cameras', (await page.locator('article[aria-label^="CAM-"] svg[role="img"]').count()) === 3);
+    check('Bathrooms on phone shows 7 doorway sensors', (await page.locator('article[aria-label^="DOOR-"] svg[role="img"]').count()) === 7);
     await page.getByRole('button', { name: /^Manage / }).first().tap();
     check('Manage dialog fits on screen', await fits(page.getByRole('dialog')));
     await page.keyboard.press('Escape');
   });
   await ctx.close();
 
-  // Every view, every role, several widths.
-  for (const w of [320, 390, 768, 1280, 1440]) {
+  // Every view, every role, several widths. Each in its own browser window, side by side.
+  await Promise.all([320, 390, 768, 1280, 1440].map(async (w) => {
     const c = await browser.newContext({ viewport: { width: w, height: 900 } });
     const p = await c.newPage();
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`${w}px ${m.text()}`); });
@@ -119,7 +119,7 @@ const ROLES = {
     }
     check(`All views fit at ${w}px`, over.length === 0, over.join(', '));
     await c.close();
-  }
+  }));
 
   check('No console errors', errors.length === 0, errors.slice(0, 4).join(' | '));
   await browser.close();

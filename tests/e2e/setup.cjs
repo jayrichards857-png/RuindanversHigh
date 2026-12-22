@@ -11,7 +11,7 @@ const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const { check, finish } = suite('setup');
 const CODE = `SET-${Date.now() % 1000000}`;
 const PASSWORD = 'violet kettle 2027';
-const VIEWS = ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log', 'request-pass', 'pass-history', 'guidelines', 'class-passes', 'my-class', 'coverage'];
+const VIEWS = ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'cameras', 'secure', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log', 'request-pass', 'pass-history', 'guidelines', 'class-passes', 'my-class', 'coverage'];
 
 const TEACHERS = 'Title,First Name,Last Name,Email,Subject,Room\nMs.,Rosa,Carter,rosa@set.example,Math,101\nMr.,Theo,Banks,theo@set.example,Art,210\n,Broken,Line,not-an-email,,\n';
 const STUDENTS = 'Last Name,First Name,Grade Level,Student Email,Homeroom Teacher\nLee,Ana,9,ana@set.example,rosa@set.example\nHome,No,11,no@set.example,\nMüller,Zoë,10,zoe@set.example,Mr. Banks\n';

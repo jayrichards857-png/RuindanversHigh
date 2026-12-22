@@ -134,7 +134,7 @@ const SCHOOLS = [
 
   await step('Hallway Intelligence', async () => {
     await go(a, 'bathroom-intelligence');
-    check('Bathrooms page labels its 3 cameras as bathroom entrance cameras', (await a.getByRole('heading', { name: 'Bathroom entrance cameras' }).count()) === 1);
+    check('Bathrooms page has doorway sensors, not cameras', (await a.getByRole('heading', { name: 'Doorway sensors' }).count()) === 1 && !/entrance camera/i.test(await body(a)));
     await a.getByRole('button', { name: 'Open hallway cameras' }).click();
     await a.waitForTimeout(600);
     check('Bathrooms page links to the hallway and stairwell cameras', (await a.locator('section[aria-labelledby="watch-h"] article').count()) === 12);
@@ -145,9 +145,9 @@ const SCHOOLS = [
     check('Monitoring status shown', /Monitoring\s*(Running|Paused)/.test(text));
     check('Anonymous crossings count', text.includes('anonymous count'));
     check('Traffic levels table', (await a.locator('section[aria-labelledby="traffic-h"] tbody tr').count()) === 7);
-    check('Three simulated camera feeds', (await a.locator('section[aria-labelledby="feeds-h"] article').count()) === 3);
+    check('Three simulated doorway sensors', (await a.locator('section[aria-labelledby="feeds-h"] article').count()) === 3);
     check('Never-monitored areas listed', text.includes('Never monitored: bathroom interiors'));
-    check('Privacy rules listed', text.includes('No facial recognition') && text.includes('Raw video is not kept by default'));
+    check('Privacy rules listed', text.includes('No facial recognition') && text.includes('Video is never kept'));
     const card = a.locator('section[aria-labelledby="review-h"] article').first();
     if (await card.count()) {
       const ct = await card.innerText();
@@ -182,19 +182,19 @@ const SCHOOLS = [
     check('Longer limit clears the flag', !(await watch.innerText()).includes('Flagged for a staff walk-by') && (await lingerCard.count()) === 0);
     await watch.getByLabel('Flag after').selectOption('5');
     await a.waitForTimeout(800);
-    await a.getByRole('button', { name: 'Pause camera feed' }).click();
+    await a.getByRole('button', { name: 'Pause simulated sensors' }).click();
     await a.waitForTimeout(800);
-    check('Pause camera feed', /Monitoring\s*Paused/.test(await body(a)));
-    await a.getByRole('button', { name: 'Resume camera feed' }).click();
+    check('Pause simulated sensors', /Monitoring\s*Paused/.test(await body(a)));
+    await a.getByRole('button', { name: 'Resume simulated sensors' }).click();
     await a.waitForTimeout(800);
-    check('Resume camera feed', /Monitoring\s*Running/.test(await body(a)));
+    check('Resume simulated sensors', /Monitoring\s*Running/.test(await body(a)));
     await a.getByRole('button', { name: 'Reset demo' }).click();
     check('Reset asks for confirmation', (await a.getByRole('alertdialog').count()) === 1);
     await a.getByRole('alertdialog').getByRole('button', { name: 'Keep current data' }).click();
   });
 
   await step('every admin page opens', async () => {
-    const views = ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'];
+    const views = ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'cameras', 'secure', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'];
     const broken = [];
     for (const v of views) {
       await go(a, v);

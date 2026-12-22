@@ -85,7 +85,7 @@ export default function HowItWorksPage() {
                 "Your bell schedules, destinations and pass rules are entered with you during onboarding.",
                 "Students and staff sign in on devices the school already has.",
                 "Doorway sensors are optional. Without them, bathroom requests use pass limits or go to the teacher.",
-                "If you add sensors, they are mounted in public hallways outside bathroom entrances, never inside. Hardware and installation are quoted separately.",
+                "If you add sensors, they are mounted at the door on the hallway side, never inside. They have no camera and take no pictures of any kind. Hardware and installation are quoted separately.",
               ]}
             />
           </Container>

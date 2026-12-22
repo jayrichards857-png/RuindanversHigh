@@ -101,10 +101,10 @@ const { check, finish } = suite('demo');
 
   let code = '';
   await step('automatic bathroom approval', async () => {
-    // Unreliable sensor (feed paused) → never assumed empty → teacher decides.
+    // Unreliable sensor (paused) → never assumed empty → teacher decides.
     await role('Administrator');
     await go('bathroom-intelligence');
-    await page.getByRole('button', { name: 'Pause camera feed' }).click();
+    await page.getByRole('button', { name: 'Pause simulated sensors' }).click();
     await wait(2500);
     let notice = await sendStudentRequest("Third-floor boys' bathroom", 'Restroom break');
     check('Paused sensor: student told a teacher decides', /Goes to .* to decide/.test(notice), notice.slice(0, 120));
@@ -161,7 +161,7 @@ const { check, finish } = suite('demo');
     await go('audit-log');
     check('Settings changes appear in the change history', await has('Automatic bathroom approval'));
     await go('bathroom-intelligence');
-    await page.getByRole('button', { name: 'Resume camera feed' }).click();
+    await page.getByRole('button', { name: 'Resume simulated sensors' }).click();
   });
 
   await step('bathroom quick controls', async () => {
@@ -192,9 +192,10 @@ const { check, finish } = suite('demo');
     check('Reopen works', (await page.locator('tr', { hasText: "Third-floor girls' bathroom" }).first().innerText()).includes('Open'));
   });
 
-  await step('bathrooms and cameras', async () => {
-    check('Banner text exact', await has('SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.'));
-    for (const c of ['CAM-1E', 'CAM-2E', 'CAM-3E']) check(`Camera panel ${c}`, (await page.locator(`article[aria-label^="${c}"] svg[role="img"]`).count()) === 1);
+  await step('bathrooms and doorway sensors', async () => {
+    check('Banner text exact', await has('SIMULATED DOORWAY SENSORS — NO LIVE SENSOR CONNECTION.'));
+    for (const [c, n] of [['DOOR-1', 2], ['DOOR-2', 2], ['DOOR-3', 3]]) check(`Doorway sensors ${c}`, (await page.locator(`article[aria-label^="${c}"] svg[role="img"]`).count()) === n);
+    check('No camera at a bathroom', !/CAM-\dE|entrance camera/i.test(await page.locator('main').innerText()));
     check('Interiors labeled NOT MONITORED', (await page.locator('svg text', { hasText: 'MONITORED' }).count()) >= 7);
     check('7 bathrooms in the table', (await page.locator('section[aria-labelledby="now-h"] tbody tr th[scope="row"]').count()) === 7);
     const order = await page.locator('section[aria-labelledby="now-h"] tbody th').evaluateAll((els) => els.map((e) => (e.scope === 'rowgroup' ? '# ' : '') + e.textContent));
@@ -202,8 +203,8 @@ const { check, finish } = suite('demo');
       && order.slice(1, 4).every((t) => /boys'/.test(t)) && order.slice(5, 8).every((t) => /girls'/.test(t)) && /gender-neutral/.test(order[9]), order.join(' | ').slice(0, 300));
     check('Sensor accuracy shown', (await page.getByText(/(High|Medium|Low) accuracy|Not enough data/).count()) >= 7);
     let seen = 0;
-    for (let i = 0; i < 20 && !seen; i++) { seen = await page.locator('.cam-marker').count(); if (!seen) await wait(1000); }
-    check('Anonymous crossing markers appear', seen > 0, String(seen));
+    for (let i = 0; i < 40 && !seen; i++) { seen = await page.locator('svg[aria-label*="someone just"]').count(); if (!seen) await wait(500); }
+    check('Anonymous crossings appear', seen > 0, String(seen));
     await page.locator('button:visible', { hasText: 'Correct occupancy' }).first().click();
     await page.getByRole('button', { name: 'Simulate walkthrough count' }).click();
     await page.getByRole('button', { name: 'Apply correction' }).click();

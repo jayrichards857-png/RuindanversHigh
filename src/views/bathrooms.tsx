@@ -320,7 +320,7 @@ export function DoorwayPanel({ sensorId, floor, location, running }: { sensorId:
   const since = now - 30 * MIN;
   const from = since - (since % MIN);
   return (
-    <article className="rounded-2xl border border-line bg-white px-4 py-3" aria-label={`${sensorId} ${FLOOR_LABEL[floor]} bathroom doors`}>
+    <article className="min-w-0 rounded-2xl border border-line bg-white px-4 py-3" aria-label={`${sensorId} ${FLOOR_LABEL[floor]} bathroom doors`}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-ink">{FLOOR_LABEL[floor]} bathroom doors</h3>

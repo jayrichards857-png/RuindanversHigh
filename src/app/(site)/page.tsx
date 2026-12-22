@@ -199,7 +199,7 @@ export default function HomePage() {
                 </h3>
                 <ul className="mt-4 space-y-2.5 text-[15px] text-navy-200">
                   {[
-                    "No cameras or sensors inside bathrooms",
+                    "No cameras in bathrooms or at their entrances, and no sensors inside",
                     "No facial recognition or any biometric identification",
                     "Never links an anonymous count to a student",
                     "Never accuses anyone or takes disciplinary action automatically",
@@ -260,7 +260,7 @@ export default function HomePage() {
                 },
                 {
                   q: "Can RealPass tell who is in a bathroom?",
-                  a: "No. Doorway counts are anonymous. Information about a specific student only ever comes from their pass, their teacher or a staff report, never from a sensor or camera.",
+                  a: "No. Doorway counts are anonymous. Information about a specific student only ever comes from their pass, their teacher or a staff report, never from a sensor. Bathrooms have no camera, not even at the entrance. A day after a bathroom pass ends, RealPass erases whose it was.",
                 },
                 {
                   q: "Can teachers still decide?",

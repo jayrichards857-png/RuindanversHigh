@@ -88,7 +88,7 @@ const signIn = (base, who, password, opts = {}) => post(base, '/api/auth/login',
     await page.goto(BASE + '/app', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Open Ridgeline High School as Administrator' }).click();
     await page.getByRole('button', { name: 'Switch school' }).waitFor();
-    const views = ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'];
+    const views = ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'bathroom-intelligence', 'hallways', 'cameras', 'secure', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log'];
     for (const v of views) { await page.evaluate((x) => { location.hash = x; }, v); await page.waitForTimeout(250); }
     check(`${views.length} administrator pages: nothing blocked, no errors`, problems.length === 0, problems.slice(0, 5).join(' | '));
 
@@ -179,9 +179,9 @@ const signIn = (base, who, password, opts = {}) => post(base, '/api/auth/login',
     ];
     check('such text is accepted and saved as it is', saved.every((r) => r.status === 200), saved.map((r) => `${r.status} ${r.data?.error ?? ''}`).join(' | '));
     const views = {
-      admin: [admin, ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log']],
-      teacher: [teacher, ['dashboard', 'active-passes', 'chat', 'my-class', 'announcements']],
-      monitor: [monitor, ['dashboard']],
+      admin: [admin, ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'hallways', 'cameras', 'secure', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log']],
+      teacher: [teacher, ['dashboard', 'active-passes', 'chat', 'my-class', 'secure', 'announcements']],
+      monitor: [monitor, ['dashboard', 'secure']],
       student: [student, ['dashboard', 'request-pass', 'pass-history', 'guidelines', 'announcements']],
     };
     for (const [role, [cookie, list]] of Object.entries(views)) {

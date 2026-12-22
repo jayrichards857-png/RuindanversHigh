@@ -2,7 +2,7 @@
 
 import { CircleHelp, TriangleAlert, UserCheck, Users, VideoOff, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { AREA_STATUS, kindLabel, whyNotCheck, type AreaStatus, type AreaView } from "@/lib/areas";
+import { AREA_STATUS, CHECK_LASTS_MS, kindLabel, whyNotCheck, type AreaStatus, type AreaView } from "@/lib/areas";
 import { formatClock } from "@/lib/format";
 import { useDemo, useNow } from "@/state/demo";
 import { Modal } from "./overlay";
@@ -38,7 +38,8 @@ export function AreaRow({ area: a }: { area: AreaView }) {
   const now = useNow();
   const [asking, setAsking] = useState(false);
   const why = whyNotCheck(state, state.role);
-  const left = a.check ? Math.max(1, Math.ceil((a.check.until - now) / 60_000)) : 0;
+  // The screen's clock ticks once a second, so it can be a moment behind the server's: never more than the full time.
+  const left = a.check ? Math.min(CHECK_LASTS_MS / 60_000, Math.max(1, Math.ceil((a.check.until - now) / 60_000))) : 0;
   return (
     <li className={cx("rounded-xl border border-l-4 border-line bg-white p-3", STATUS_LOOK[a.status].edge)} data-area={a.id} data-status={a.status}>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">

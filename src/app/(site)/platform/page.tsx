@@ -34,7 +34,7 @@ const SECTIONS: { id: string; eyebrow: string; title: string; body: string; poin
     eyebrow: "Occupancy and congestion",
     title: "How full each bathroom is, and how sure we are",
     body: "Anonymous entry and exit counts become an estimate of how many people are inside. Each estimate shows its sensor accuracy, so nobody acts on a number that isn't trustworthy.",
-    points: ["Busy and congested levels you set per school", "People-inside limit for every bathroom", "Correct a count after a staff walkthrough", "Pause a feed during maintenance"],
+    points: ["Busy and congested levels you set per school", "People-inside limit for every bathroom", "Correct a count after a staff walkthrough", "Pause a sensor during maintenance"],
     shot: { file: "bathrooms.jpg", alt: "Bathrooms table with availability, active passes, estimated people inside, sensor accuracy and status for seven bathrooms, separated into boys', girls' and all-gender." },
   },
   {
@@ -58,8 +58,8 @@ const SECTIONS: { id: string; eyebrow: string; title: string; body: string; poin
     eyebrow: "Hallway monitoring",
     title: "Spot traffic that passes don't explain",
     body: "When doorway counts are well above normal but bathroom passes aren't, RealPass raises a reviewable alert so a staff member can look in. It never says who was there, and staff can check any student's pass code on the spot.",
-    points: ["Anonymous counts from public hallways only", "No cameras inside bathrooms, no facial recognition, no biometrics", "Alerts suggest a place to check, never a person to blame", "Unmonitored areas are never shown as monitored"],
-    shot: { file: "cameras.jpg", alt: "Simulated hallway camera view at bathroom entrances showing anonymous dots crossing a count line." },
+    points: ["Anonymous counts from public hallways only", "No cameras in bathrooms or at their entrances, no facial recognition, no biometrics", "Alerts suggest a place to check, never a person to blame", "Unmonitored areas are never shown as monitored"],
+    shot: { file: "hallways.jpg", alt: "Simulated first-floor hallway and stairwell cameras, drawn rather than filmed: anonymous figures and how many people are in each area." },
   },
   {
     id: "admin",

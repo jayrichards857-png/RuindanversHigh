@@ -22,7 +22,7 @@ export function DoorwaySensor({ id, events, now, running }: { id: FacilityId; ev
   const beam = !running ? "var(--color-line-strong)" : last ? (last.direction === "entry" ? "var(--color-brand-600)" : "#d97706") : "var(--color-brand-600)";
   const label = `Doorway sensor at ${getDestination(id).name}, seen from above: ${!running ? "paused" : last ? (last.direction === "entry" ? "someone just went in" : "someone just came out") : "nobody crossing"}. Simulated.`;
   return (
-    <svg viewBox="0 0 120 64" className="block h-16 w-[120px] shrink-0" role="img" aria-label={label}>
+    <svg viewBox="0 0 120 64" className="block h-auto w-20 shrink-0 sm:w-[120px]" role="img" aria-label={label}>
       {/* Hallway below, private side above: nothing is drawn there because nothing is known about it. */}
       <rect x="0" y="0" width="120" height="26" fill="var(--color-canvas)" />
       <text x="60" y="15" textAnchor="middle" fontSize="7.5" fontWeight="600" fill="var(--color-ink-3)">

@@ -33,7 +33,7 @@ import { migrate } from "@/server/migrate";
 import { deleteSchool, exportSchool } from "@/server/records";
 import { findSchoolByCode } from "@/server/repo";
 import { createRealSchool, resetDemoSchool, seedDemoSchools } from "@/server/schools";
-import { changeKey } from "@/server/secrets";
+import { changeKey, secretsReady } from "@/server/secrets";
 import { importSqlite } from "./import-sqlite";
 
 // The same settings file the app reads in development. Real environment variables win.
@@ -91,6 +91,11 @@ async function main() {
       console.log(`Created ${name} (${code.toUpperCase()}).`);
       console.log("Send this one-time link to the first administrator (valid 7 days). It sets their password:");
       console.log(`${base}/app/invite#token=${inviteToken}`);
+      console.log(
+        secretsReady()
+          ? "They need a phone with an authenticator app: administrators must use two-step sign-in."
+          : "WARNING: REALPASS_SECRET_KEY isn't set, so two-step sign-in can't be required yet. Set it (npm run keys:new) before anyone joins.",
+      );
       return;
     }
     case "account-reset": {

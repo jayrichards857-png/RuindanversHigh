@@ -11,6 +11,7 @@ import { createSim, step, type World } from "@/lib/engine";
 import { applyDirectory, syncDirectory, TEMPLATE_DIRECTORY, type SchoolDirectory } from "@/lib/school";
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
+import { NEW_SCHOOL_SIGN_IN } from "@/lib/sign-in-rules";
 import type { Role } from "@/lib/types";
 import { SERVER_COMMAND, recordAccess, ROLE_NAME } from "./access-log";
 import { newId, newToken, refreshSession, sha256, type Session } from "./auth";
@@ -147,7 +148,8 @@ export interface NewSchool {
 /**
  * Creates a real (non-demo) school: building template, default rules, no
  * people and no records, plus a one-time invitation for its first
- * administrator. Returns the invitation token. There is no default password.
+ * administrator. Returns the invitation token. There is no default password,
+ * and administrators must set up two-step sign-in before they see anything.
  */
 export async function createRealSchool(db: Db, input: NewSchool, realNow = Date.now()): Promise<{ schoolId: string; inviteToken: string }> {
   const code = input.code.trim().toUpperCase();
@@ -181,6 +183,7 @@ export async function createRealSchool(db: Db, input: NewSchool, realNow = Date.
       customize: (s) => {
         s.general.schoolName = name;
         s.general.timezone = input.timezone;
+        s.signIn = NEW_SCHOOL_SIGN_IN;
       },
     });
     return { state, sim: createSim(state, "hardware", realNow) };

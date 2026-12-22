@@ -4,7 +4,7 @@
 // Usage: node tests/e2e/google.cjs http://localhost:3000   (the server needs REALPASS_TEST_GOOGLE)
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
-const { suite } = require('./lib.cjs');
+const { setUpTwoStep, suite } = require('./lib.cjs');
 
 const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const { check, finish } = suite('google');
@@ -48,6 +48,7 @@ const user = (id, first, last, folder) => ({ id, primaryEmail: `${first.toLowerC
     await page.getByRole('button', { name: 'Go to Google' }).click();
   };
   const admin = await person();
+  let codes; // the administrator's recovery codes
 
   await step('connecting', async () => {
     await admin.goto(link);
@@ -55,6 +56,7 @@ const user = (id, first, last, folder) => ({ id, primaryEmail: `${first.toLowerC
     await admin.locator('input[autocomplete=new-password]').first().fill(PASSWORD);
     await admin.getByLabel('Password again').fill(PASSWORD);
     await admin.getByRole('button', { name: 'Create my account' }).click();
+    ({ codes } = await setUpTwoStep(admin, PASSWORD));
     await signedIn(admin);
     await admin.goto(`${BASE}/app#preferences`);
     await admin.getByRole('button', { name: /^Google and Clever/ }).click();
@@ -124,7 +126,12 @@ const user = (id, first, last, folder) => ({ id, primaryEmail: `${first.toLowerC
     check('A wrong password is refused', await other.getByRole('alert').first().waitFor().then(() => true, () => false));
     await other.getByLabel('Your RealPass password').fill(PASSWORD);
     await other.getByRole('button', { name: /^Link Google/ }).click();
-    check('The right one links and signs in', await signedIn(other));
+    await other.getByLabel('6-digit code').waitFor();
+    check('The right one still needs the code from the phone', await other.evaluate(async () => (await (await fetch('/api/session')).json()).signedIn === false));
+    await other.getByRole('button', { name: /Use a recovery code/i }).click();
+    await other.getByLabel('Recovery code').fill(codes[0]);
+    await other.getByRole('button', { name: 'Continue', exact: true }).last().click();
+    check('…and then the accounts are linked and it signs in', await signedIn(other));
     await other.goto(`${BASE}/app#preferences`);
     await other.getByRole('button', { name: /^Your account/ }).click();
     check('Your account shows the link', await shows(other, 'Linked accounts'));

@@ -188,7 +188,7 @@ function TwoStepRequired({ onDone, onSignOut }: { onDone: () => void; onSignOut:
         </div>
         <div>
           <h1 className="font-display text-2xl font-bold text-ink">One more step to keep your school safe</h1>
-          <p className="mt-1 text-[15px] text-ink-2">Your school requires two-step sign-in for your role. It takes about two minutes, and you&apos;ll need your phone.</p>
+          <p className="mt-1 text-[15px] text-ink-2">Your role needs two-step sign-in. It takes about two minutes. You&apos;ll need a free authenticator app on your phone, such as Google Authenticator or Microsoft Authenticator.</p>
         </div>
         <TwoStepOnly onDone={onDone} />
       </main>

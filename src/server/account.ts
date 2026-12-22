@@ -7,7 +7,6 @@
  */
 import { isObj, str, ValidationError } from "@/lib/commands";
 import { PROVIDER_NAME, type Provider } from "@/lib/providers";
-import { signInRules, twoStepRequired } from "@/lib/sign-in-rules";
 import { SERVER_COMMAND, recordAccess, recordFailedSignIn } from "./access-log";
 import { asAdmin, findMember, requireRealSchool } from "./accounts";
 import { hashPassword, newToken, passwordProblem, sha256, verifyPassword, type Session } from "./auth";
@@ -66,11 +65,10 @@ export interface AccountInfo {
 export async function accountInfo(db: Db, session: Session): Promise<AccountInfo> {
   own(session);
   return inSchool(db, session.schoolId, async (t) => {
-    const u = (await t.one<{ password_changed_at: number | null; codes: number; rules: Parameters<typeof signInRules>[0] }>(
-      "SELECT u.password_changed_at, coalesce(jsonb_array_length(u.recovery_codes_json), 0) AS codes, (SELECT settings_json -> 'signIn' FROM school_settings WHERE school_id = u.school_id) AS rules FROM users u WHERE u.id = $1",
+    const u = (await t.one<{ password_changed_at: number | null; codes: number }>(
+      "SELECT u.password_changed_at, coalesce(jsonb_array_length(u.recovery_codes_json), 0) AS codes FROM users u WHERE u.id = $1",
       [session.userId],
     ))!;
-    const rules = signInRules(u.rules);
     const now = Date.now();
     const rows = await t.all<{ id: string; device: string | null; network: string | null; created_at: number; last_seen_at: number }>(
       "SELECT id, device, network, created_at, last_seen_at FROM sessions WHERE user_id = $1 AND expires_at > $2 AND last_seen_at > $3 ORDER BY last_seen_at DESC",
@@ -82,7 +80,7 @@ export async function accountInfo(db: Db, session: Session): Promise<AccountInfo
       hasPassword: session.hasPassword,
       signsInWith: (await t.all<{ provider: Provider }>("SELECT provider FROM identities WHERE school_id = $1 AND user_id = $2 AND confirmed ORDER BY provider", [t.schoolId, session.userId])).map((x) => x.provider),
       passwordChangedAt: u.password_changed_at,
-      twoStep: { on: session.twoStep, required: twoStepRequired(rules, session.role), available: secretsReady(), recoveryCodesLeft: u.codes },
+      twoStep: { on: session.twoStep, required: session.twoStepRequired, available: secretsReady(), recoveryCodesLeft: u.codes },
       sessions: rows.map((r) => ({ id: r.id, current: r.id === session.id, device: r.device ?? "Unknown device", network: r.network, since: r.created_at, lastSeenAt: r.last_seen_at })),
     };
   });
@@ -140,6 +138,7 @@ export async function twoStepAction(db: Db, session: Session, body: unknown, v: 
   await confirmIdentity(db, session, body.password, v);
   if (action === "start") return startTwoStep(db, session);
   if (action === "new-codes") return { codes: await newCodes(db, session) };
+  if (session.twoStepRequired) throw new HttpError(409, "Your school requires two-step sign-in for your role. New phone? Another administrator can turn it off, and you set it up again.");
   await inSchool(db, session.schoolId, (t) => clearTwoStep(t, session.userId, session.userName, session.userName));
   await notify(session.email, session.schoolName, "Two-step sign-in was turned off for your RealPass account.");
   return { ok: true };

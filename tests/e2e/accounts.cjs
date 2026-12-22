@@ -5,9 +5,8 @@
 // REALPASS_SECRET_KEY, MAIL_FROM and SMTP_URL=smtp://127.0.0.1:PORT, with the
 // same PORT in TEST_SMTP_PORT here: this test is the mail server.
 const { execFileSync } = require('node:child_process');
-const { createHmac } = require('node:crypto');
 const { chromium } = require('playwright');
-const { suite } = require('./lib.cjs');
+const { appCode, suite } = require('./lib.cjs');
 
 const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const { check, finish } = suite('accounts');
@@ -16,17 +15,6 @@ const CODE = `ACC-${STAMP}`;
 const at = `acc${STAMP}.example`;
 const FIRST = 'purple tiger lamp 4';
 const NEXT = 'silver otter bench 6';
-
-/** The 6 digits an authenticator app would show. */
-function appCode(secret, ahead = 0) {
-  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const bits = [...secret.replace(/\s/g, '')].map((c) => A.indexOf(c).toString(2).padStart(5, '0')).join('');
-  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
-  const t = Buffer.alloc(8);
-  t.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + ahead));
-  const h = createHmac('sha1', key).update(t).digest();
-  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
-}
 
 (async () => {
   const { mailCatcher } = await import('../mail-catcher.mjs');
@@ -46,6 +34,7 @@ function appCode(secret, ahead = 0) {
   };
   const text = (page) => page.locator('body').innerText();
   const shows = (page, t) => page.getByText(t).first().waitFor().then(() => true, () => false);
+  const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/accounts-${name}.png` });
   const inside = (page) => page.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
   const join = async (page, link, password = FIRST) => {
     await page.goto(link);
@@ -83,7 +72,6 @@ function appCode(secret, ahead = 0) {
   const out = execFileSync('npm', ['run', '-s', 'school:create', '--', '--name', 'Account Test High', '--code', CODE, '--timezone', 'America/Chicago', '--admin-email', `admin@${at}`, '--admin-name', 'Avery Admin'], { encoding: 'utf8' });
   const token = /token=([\w-]+)/.exec(out)[1];
   const admin = await person();
-  let secret;
   let codes;
 
   await step('joining', async () => {
@@ -97,10 +85,53 @@ function appCode(secret, ahead = 0) {
     check('The first administrator joins with their own password', true);
   });
 
+  await step('two-step sign-in', async () => {
+    check('A new school asks its administrator for two-step sign-in before anything else', await shows(admin, 'One more step to keep your school safe'));
+    check('…and nothing opens without it', (await admin.evaluate(async () => (await fetch('/api/members')).status)) === 403);
+    await shot(admin, 'two-step-first');
+    await admin.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
+    await admin.getByLabel('Your own password').fill(FIRST);
+    await admin.getByRole('button', { name: 'Continue' }).click();
+    const qr = admin.getByAltText('QR code for your authenticator app');
+    await qr.waitFor();
+    check('The QR code is drawn', await qr.evaluate((i) => i.decode().then(() => i.naturalWidth > 0)));
+    const secret = await admin.locator('code').first().innerText();
+    await admin.getByLabel('6-digit code').fill('000000');
+    await admin.getByRole('button', { name: 'Turn on', exact: true }).click();
+    check('A wrong code is refused', await shows(admin, "That code isn't right"));
+    await admin.getByLabel('6-digit code').fill(appCode(secret));
+    await admin.getByRole('button', { name: 'Turn on', exact: true }).click();
+    const list = admin.getByRole('list', { name: 'Recovery codes' });
+    await list.waitFor();
+    codes = (await list.innerText()).split('\n').filter(Boolean);
+    check('Ten recovery codes are shown once', codes.length === 10);
+    await admin.getByRole('button', { name: 'I saved them' }).click();
+    check('Then the school opens', await shows(admin, 'Set up your school'));
+    await settings(admin, 'Your account');
+    check('It says it is on', await shows(admin, 'You have 10 recovery codes left'));
+
+    const other = await person();
+    await signIn(other, 'admin', FIRST);
+    await other.getByLabel('6-digit code').fill('123456');
+    await other.getByRole('button', { name: 'Continue', exact: true }).last().click();
+    check('The password is not enough, and a wrong code is refused', await shows(other, "That code isn't right"));
+    await other.getByRole('button', { name: /Use a recovery code/i }).click();
+    await other.getByLabel('Recovery code').fill(codes[3]);
+    await other.getByRole('button', { name: 'Continue', exact: true }).last().click();
+    await inside(other);
+    check('A recovery code gets in', true);
+    await signIn(other, 'admin', FIRST).catch(() => {});
+    await other.context().close();
+  });
+
   await step('changing the password', async () => {
     const phone = await person({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
     await signIn(phone, 'admin', FIRST);
+    await phone.getByRole('button', { name: /Use a recovery code/i }).click();
+    await phone.getByLabel('Recovery code').fill(codes[4]);
+    await phone.getByRole('button', { name: 'Continue', exact: true }).last().click();
     await inside(phone);
+    await admin.reload();
     await settings(admin, 'Your account');
     check('Both devices are listed', (await shows(admin, 'Safari on iPhone')) && (await shows(admin, 'This device')));
     await admin.getByRole('button', { name: 'Change password' }).click();
@@ -120,40 +151,6 @@ function appCode(secret, ahead = 0) {
     check('…and can sign in again right there', await phone.getByLabel('Password').waitFor().then(() => true, () => false));
     await phone.context().close();
     check('The owner gets an email about it', /password was changed/.test((await mail.to(`admin@${at}`)) ?? ''));
-  });
-
-  await step('two-step sign-in', async () => {
-    await admin.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
-    await admin.getByLabel('Your own password').fill(NEXT);
-    await admin.getByRole('button', { name: 'Continue' }).click();
-    const qr = admin.getByAltText('QR code for your authenticator app');
-    await qr.waitFor();
-    check('The QR code is drawn', await qr.evaluate((i) => i.decode().then(() => i.naturalWidth > 0)));
-    secret = await admin.locator('code').first().innerText();
-    await admin.getByLabel('6-digit code').fill('000000');
-    await admin.getByRole('button', { name: 'Turn on', exact: true }).click();
-    check('A wrong code is refused', await shows(admin, "That code isn't right"));
-    await admin.getByLabel('6-digit code').fill(appCode(secret));
-    await admin.getByRole('button', { name: 'Turn on', exact: true }).click();
-    const list = admin.getByRole('list', { name: 'Recovery codes' });
-    await list.waitFor();
-    codes = (await list.innerText()).split('\n').filter(Boolean);
-    check('Ten recovery codes are shown once', codes.length === 10);
-    await admin.getByRole('button', { name: 'I saved them' }).click();
-    check('It says it is on', await shows(admin, 'You have 10 recovery codes left'));
-
-    const other = await person();
-    await signIn(other, 'admin', NEXT);
-    await other.getByLabel('6-digit code').fill('123456');
-    await other.getByRole('button', { name: 'Continue', exact: true }).last().click();
-    check('The password is not enough, and a wrong code is refused', await shows(other, "That code isn't right"));
-    await other.getByRole('button', { name: /Use a recovery code/i }).click();
-    await other.getByLabel('Recovery code').fill(codes[3]);
-    await other.getByRole('button', { name: 'Continue', exact: true }).last().click();
-    await inside(other);
-    check('A recovery code gets in', true);
-    await signIn(other, 'admin', NEXT).catch(() => {});
-    await other.context().close();
   });
 
   const teacher = await person();

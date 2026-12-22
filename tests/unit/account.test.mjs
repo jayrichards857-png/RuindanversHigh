@@ -244,6 +244,41 @@ describe("two-step sign-in", () => {
     assert.equal(await open(A.teacher), 200);
   });
 
+  test("someone who must have it can't turn it off for themselves", async () => {
+    const x = await act(A.teacher, { action: "off", password: "brand new lamp 7" });
+    assert.equal(x.status, 409);
+    assert.match(x.data.error, /requires two-step/);
+    assert.ok((await one("SELECT totp_since FROM users WHERE school_id = ? AND email = ?", A.schoolId, A.email("teacher"))).totp_since);
+  });
+
+  test("a new school requires it of administrators from the first one on, and of nobody else", async () => {
+    const { createRealSchool } = await import("@/server/schools");
+    const make = async (code) => {
+      const { inviteToken } = await createRealSchool(app.getDb(), { name: `${code} High`, code, timezone: "UTC", adminEmail: "first@new.test", adminName: "First Admin" });
+      return (await call(r.accept, { body: { token: inviteToken, name: "First Admin", password: PASSWORD }, headers: from() })).cookie;
+    };
+    const admin = await make("NEW-1");
+    for (const route of [r.state, r.members, r.access, r.connections]) {
+      const x = await call(route, { method: "GET", cookie: admin });
+      assert.deepEqual([x.status, x.data.code], [403, "two-step-setup"]);
+    }
+    assert.equal((await call(r.invite, { cookie: admin, body: { email: "x@new.test", role: "teacher", name: "X" } })).status, 403);
+    const x = await act(admin, { action: "start", password: PASSWORD });
+    assert.equal((await act(admin, { action: "confirm", code: code(x.data.secret) })).status, 200);
+    assert.equal(await open(admin), 200);
+    const made = await call(r.invite, { cookie: admin, body: { email: "t@new.test", role: "teacher", name: "Tea Cher", title: "Ms.", subject: "Math", room: "1", floor: 1 } });
+    const teacher = (await call(r.accept, { body: { token: made.data.token, name: "Tea Cher", password: PASSWORD }, headers: from() })).cookie;
+    assert.equal(await open(teacher), 200, "teachers are not asked");
+
+    // A server without the key can't ask for codes. Nobody may be locked out by that.
+    const key = process.env.REALPASS_SECRET_KEY;
+    delete process.env.REALPASS_SECRET_KEY;
+    const without = await make("NEW-2");
+    assert.equal(await open(without), 200);
+    process.env.REALPASS_SECRET_KEY = key;
+    assert.equal(await open(without), 403, "as soon as the server can, it does");
+  });
+
   test("an administrator can turn it off for a lost phone; nobody else can", async () => {
     const id = (await member(A, "teacher")).id;
     assert.equal((await help(A.student, id, "two-step-off")).status, 403);

@@ -16,7 +16,7 @@ What is still open, sorted by how serious it is. "Yours" means nobody but the ow
 
 | # | Risk | What could happen | What to do |
 |---|---|---|---|
-| R6 | Two-step sign-in is optional | An administrator's stolen password opens one school | Require it for administrators in every real school (Settings → Sign-in rules). Think about making that the default |
+| R6 | Two-step sign-in is required of administrators only, and they can turn that rule off | A teacher's stolen password opens one class; a school without the rule is open to a stolen administrator password | Consider requiring it of all staff. Look at the rule when you visit a school; turning it off is in the change history |
 | R7 | Google and Clever were only tested against stand-ins | The real ones do something differently | The checklists in [google.md](../google.md) and [clever.md](../clever.md), with test accounts. Google's review for more than 100 people; Clever's certification |
 | R8 | Error and uptime alerts go nowhere until you set them | A broken night goes unnoticed | `REALPASS_ERROR_WEBHOOK`, `UPTIME_URL`, and a separate uptime service |
 | R9 | Looking at records isn't written down, only changing them | You can't tell who read a student's passes | Decide with your first school whether they need it. It is a lot of extra data about staff |

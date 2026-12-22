@@ -39,6 +39,8 @@ It should answer `{"ok":true}`. Create a school; this prints a one-time link for
 docker compose -f deploy/compose.yaml run --rm jobs npm run -s school:create -- --name "Lincoln High School" --code LHS-2027 --timezone America/Chicago --admin-email principal@example.org --admin-name "Pat Principal"
 ```
 
+They need a phone with an authenticator app: RealPass asks administrators for two-step sign-in before it opens. Ask them to save the ten recovery codes somewhere other than that phone, and to invite a second administrator soon. If the only one is locked out, only you can help ([authentication.md](authentication.md)).
+
 ## Updating
 
 ```bash

@@ -87,7 +87,12 @@ export async function call(route, { method = "POST", body, cookie, headers = {},
   return { status: res.status, data: text ? JSON.parse(text) : null, cookie: set.map((c) => c.split(";")[0]).join("; ") || null, setCookie: set, headers: res.headers };
 }
 
-/** A fictional real school with an administrator, a teacher and a student, all joined by invitation. */
+/**
+ * A fictional real school with an administrator, a teacher and a student, all
+ * joined by invitation. New schools require two-step sign-in of administrators.
+ * Most tests are about something else, so it is switched off here. What a new
+ * school really starts with is tested in account.test.mjs.
+ */
 export async function newSchool(app, code) {
   const { createRealSchool } = await import("@/server/schools");
   const { routes, getDb, sql } = app;
@@ -95,6 +100,8 @@ export async function newSchool(app, code) {
   let ip = 1;
   const from = () => ({ "x-forwarded-for": `10.${code.charCodeAt(0)}.${code.charCodeAt(1)}.${ip++}` });
   const { schoolId, inviteToken } = await createRealSchool(getDb(), { name: `${code} High`, code, timezone: "UTC", adminEmail: `admin@${at}.test`, adminName: `Admin ${code}` });
+  await sql.run("UPDATE school_settings SET settings_json = settings_json #- '{signIn}' WHERE school_id = ?", schoolId);
+  await sql.run("UPDATE school_runtime SET rev = rev + 1 WHERE school_id = ?", schoolId); // so that no server goes on with what it remembers
   const join = async (token, name) => {
     const r = await call(routes.accept, { body: { token, name, password: PASSWORD }, headers: from() });
     if (r.status !== 200) throw new Error(`join failed: ${r.status} ${JSON.stringify(r.data)}`);

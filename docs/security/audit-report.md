@@ -2,7 +2,7 @@
 
 What was found from the first audit until today, how serious it was, what was done, and how that was checked. December 2026.
 
-**In one paragraph:** the first audit found 7 high, 11 medium and 8 low problems. All 7 high ones are fixed and tested. Of the medium ones, 10 are fixed and 1 is a decision for you (the repository is public). All 8 low ones are fixed. The work itself turned up 7 more, also fixed. What is still open is in [remaining-risks.md](remaining-risks.md), and it is enough to say: **not ready for real students yet.**
+**In one paragraph:** the first audit found 7 high, 11 medium and 8 low problems. All 7 high ones are fixed and tested. Of the medium ones, 10 are fixed and 1 is a decision for you (the repository is public). All 8 low ones are fixed. The work itself turned up 8 more, also fixed. What is still open is in [remaining-risks.md](remaining-risks.md), and it is enough to say: **not ready for real students yet.**
 
 ## How to read this
 
@@ -30,7 +30,7 @@ What was found from the first audit until today, how serious it was, what was do
 | M2 | No security headers | Easier to trick people or run foreign scripts | Strict page policy, HSTS, no framing | Fixed. Tested in a browser |
 | M3 | Sessions lived 12 hours whatever happened | A shared computer stays signed in | Idle limits per role, a list of devices, sign out everywhere | Fixed. Tested |
 | M4 | HTTPS wasn't enforced for the cookie | It could be read on the way | Always HTTPS-only in production | Fixed. Tested, also behind a real HTTPS proxy |
-| M5 | No two-step sign-in | One stolen password opens a school | Authenticator app and recovery codes; a school can require it | Fixed. Tested. **Off until a school turns it on** |
+| M5 | No two-step sign-in | One stolen password opens a school | Authenticator app and recovery codes; required of administrators in new schools | Fixed. Tested. **Teachers choose for themselves unless the school requires it** |
 | M6 | Some data was never deleted; no export or erase | Breaks retention duties | Hourly clean-up of every table; export and erase one student; export and delete a school | Fixed. Tested |
 | M7 | A few hundred open screens were the limit | Slow or down at a big school | A refresh without news costs almost nothing | Fixed. Measured: 2,500 people on one server |
 | M8 | Teachers received other classes' past passes | More student data than needed | Other classes: only who is out now, without the reason | Fixed. Tested |
@@ -62,6 +62,7 @@ What was found from the first audit until today, how serious it was, what was do
 | N5 | Demo buttons were shown on servers without demo schools, and did nothing | Low | Hidden there | Fixed. Tested |
 | N6 | The page didn't say when it had lost the connection | Low: someone may trust old information | A clear notice | Fixed. Tested |
 | N7 | A test failed now and then, depending on the clock | Low: people learn to ignore red | The test was wrong, not the code. Corrected | Fixed |
+| N8 | Someone whose school requires two-step sign-in could still turn it off with a hand-made request | Low: needs their password and an open session, and nothing opened until it was on again | The server refuses it too | Fixed. Tested |
 
 Details of the first group: [step-1.md](step-1.md).
 

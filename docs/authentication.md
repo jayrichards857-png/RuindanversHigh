@@ -18,9 +18,16 @@ The demo schools have no passwords. They are fictional, off in production unless
 ### Passwords
 
 - Hashed with **scrypt** at the strength OWASP recommends (N=2^15, r=8, p=3), each with its own salt. Older, weaker hashes are replaced at the next sign-in.
-- At least 10 characters. Well-known passwords, ones that are almost only digits, and ones built from the person's name, the school's name or a common word are refused. No rules about symbols: they lead to "Password1!".
+- At least 10 characters, with a letter and a number. Well-known passwords, ones that are almost only digits, and ones built from the person's name, the school's name or a common word are refused. No rules about symbols: they lead to "Password1!".
 - **Forgotten:** an administrator makes a one-time link (24 hours), or the person asks for one by email (1 hour). A new link cancels the old one. Using it signs out every device and does **not** skip two-step sign-in.
-- **The only administrator is locked out:** `npm run account:reset -- --code CODE --email EMAIL`, for whoever runs the server.
+- **The only administrator is locked out:** `npm run account:reset -- --code CODE --email EMAIL`, for whoever runs the server. Lost phone *and* recovery codes: add `--two-step-off`. They then set it up again.
+
+### Two-step sign-in
+
+- **Required for administrators in every new school**, before they see anything. Everyone else can turn it on for themselves; a school can require it of all staff (Settings → Sign-in rules).
+- An administrator can lower the rule again. That is written into the change history. Someone who must have it can't turn it off for themselves.
+- It needs `REALPASS_SECRET_KEY`. A server without it doesn't ask for codes, because nobody could get in. It starts asking as soon as the key is there.
+- What new schools start with: `NEW_SCHOOL_SIGN_IN` in `src/lib/sign-in-rules.ts`.
 
 ### Sessions
 

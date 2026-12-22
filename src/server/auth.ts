@@ -118,7 +118,9 @@ export interface Session {
   idleMinutes: number;
   hasPassword: boolean;
   twoStep: boolean;
-  /** The school requires two-step sign-in and this person hasn't set it up. */
+  /** The school requires two-step sign-in for this role. */
+  twoStepRequired: boolean;
+  /** …and this person hasn't set it up. */
   mustSetUpTwoStep: boolean;
 }
 
@@ -237,6 +239,7 @@ async function readSessionByHash(q: Queryable, tokenHash: string): Promise<Sessi
     idleMinutes,
     hasPassword: row.has_password,
     twoStep: row.two_step,
+    twoStepRequired: !row.is_demo && twoStepRequired(rules, row.role),
     // Not asked of someone whose server can't store the key safely: that would lock them out.
     mustSetUpTwoStep: !row.is_demo && !row.two_step && twoStepRequired(rules, row.role) && secretsReady(),
   };

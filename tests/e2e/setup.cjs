@@ -5,7 +5,7 @@
 const { execFileSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const { chromium } = require('playwright');
-const { suite } = require('./lib.cjs');
+const { setUpTwoStep, suite } = require('./lib.cjs');
 
 const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const { check, finish } = suite('setup');
@@ -55,15 +55,16 @@ const STUDENTS = 'Last Name,First Name,Grade Level,Student Email,Homeroom Teache
     await admin.locator('input[autocomplete=new-password]').first().fill(PASSWORD);
     await admin.getByLabel('Password again').fill(PASSWORD);
     await admin.getByRole('button', { name: 'Create my account' }).click();
+    await setUpTwoStep(admin, PASSWORD);
     check('A new administrator sees what to do first', await shows(admin, 'Set up your school'));
-    check('…nothing is ticked yet', /0 of \d done/.test(await setup(admin).innerText()));
+    check('…and only two-step sign-in, just done, is ticked', /1 of \d done/.test(await setup(admin).innerText()));
     await setup(admin).getByRole('button', { name: /^Open: Check your bell schedule/ }).click();
     check('A step opens the right settings page', await shows(admin, 'Regular day').then((x) => x || shows(admin, /Bell schedule/)));
     await go(admin, 'dashboard');
     await setup(admin).getByRole('button', { name: /time zone: it's right/ }).click();
-    check('Ticking a step counts it', await shows(admin, /1 of \d done/));
+    check('Ticking a step counts it', await shows(admin, /2 of \d done/));
     await admin.reload();
-    check('…and it is remembered', await shows(admin, /1 of \d done/));
+    check('…and it is remembered', await shows(admin, /2 of \d done/));
   });
 
   await step('reports before any pass', async () => {

@@ -5,7 +5,7 @@
 // Usage: node tests/e2e/clever.cjs http://localhost:3000   (the server needs REALPASS_TEST_CLEVER)
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
-const { suite } = require('./lib.cjs');
+const { setUpTwoStep, suite } = require('./lib.cjs');
 
 const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const { check, finish } = suite('clever');
@@ -70,6 +70,7 @@ const at = (school, more = {}) => ({ school, schools: [school], ...more });
     await admin.locator('input[autocomplete=new-password]').first().fill(PASSWORD);
     await admin.getByLabel('Password again').fill(PASSWORD);
     await admin.getByRole('button', { name: 'Create my account' }).click();
+    await setUpTwoStep(admin, PASSWORD);
     await signedIn(admin);
     await admin.goto(`${BASE}/app#preferences`);
     await admin.getByRole('button', { name: /^Google and Clever/ }).click();

@@ -32,7 +32,7 @@ const rows = "FROM json_to_recordset($2) AS x(i int, role text, hash text, teach
 await c.query("BEGIN");
 await c.query(`INSERT INTO teachers (school_id, id, name, display_name, subject, room, floor) SELECT $1, x.teacher, 'Teacher ' || i, 'Mx. T' || i, 'Math', 'Room ' || i, 1 ${rows} WHERE role = 'teacher'`, [school, j]);
 await c.query(`INSERT INTO students (school_id, id, first_name, last_name, grade, teacher_id) SELECT $1, x.student, 'Student', 'N' || i, 10, x.of ${rows} WHERE role = 'student'`, [school, j]);
-await c.query(`INSERT INTO users (id, school_id, email, name, is_demo, created_at) SELECT 'u_' || $1 || i, $1, 'load' || i || '@load.example', 'Person ' || i, false, $3 ${rows}`, [school, j, now]);
+await c.query(`INSERT INTO users (id, school_id, email, name, is_demo, created_at, totp_since) SELECT 'u_' || $1 || i, $1, 'load' || i || '@load.example', 'Person ' || i, false, $3::bigint, CASE WHEN role = 'admin' THEN $3::bigint END ${rows}`, [school, j, now]);
 await c.query(`INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) SELECT 'm_' || $1 || i, $1, 'u_' || $1 || i, role, student, teacher, 'active', $3 ${rows}`, [school, j, now]);
 await c.query(`INSERT INTO sessions (token_hash, school_id, user_id, membership_id, created_at, expires_at, last_seen_at, id, via) SELECT hash, $1, 'u_' || $1 || i, 'm_' || $1 || i, $3::bigint, $3::bigint + 36000000, $3::bigint, 'load' || $1 || i, 'password' ${rows}`, [school, j, now]);
 await c.query("UPDATE schools SET roster_rev = roster_rev + 1 WHERE id = $1", [school]);

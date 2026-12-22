@@ -70,6 +70,7 @@ async function runSuite(name, i) {
     if (migrated.code) throw new Error(migrated.text);
     const env = { ...db, REALPASS_PUBLIC_URL: base };
     if (name === "accounts") Object.assign(env, { REALPASS_SECRET_KEY: randomBytes(32).toString("base64"), SMTP_URL: `smtp://127.0.0.1:${port + 5}`, MAIL_FROM: "RealPass <no-reply@realpass.test>", TEST_SMTP_PORT: String(port + 5) });
+    if (name === "setup") env.REALPASS_SECRET_KEY = randomBytes(32).toString("base64");
     if (name === "google") Object.assign(env, { REALPASS_DEMO_SCHOOLS: "off", REALPASS_SECRET_KEY: randomBytes(32).toString("base64"), REALPASS_TEST_GOOGLE: `http://127.0.0.1:${port + 6}`, GOOGLE_CLIENT_ID: CLIENT.id, GOOGLE_CLIENT_SECRET: CLIENT.secret });
     if (name === "clever") Object.assign(env, { REALPASS_DEMO_SCHOOLS: "off", REALPASS_SECRET_KEY: randomBytes(32).toString("base64"), REALPASS_TEST_CLEVER: `http://127.0.0.1:${port + 7}`, CLEVER_CLIENT_ID: CLEVER.id, CLEVER_CLIENT_SECRET: CLEVER.secret });
     const urls = name === "security" ? [port, port + 1] : [port];

@@ -6,6 +6,9 @@ import type { Role, SignInRules } from "./types";
  */
 export const DEFAULT_SIGN_IN: SignInRules = { idleMinutes: { student: 120, teacher: 240, monitor: 240, admin: 60 }, twoStep: "off" };
 
+/** What a new school starts with. One stolen administrator password would open every student's records. */
+export const NEW_SCHOOL_SIGN_IN: SignInRules = { ...DEFAULT_SIGN_IN, twoStep: "admins" };
+
 export const IDLE_CHOICES = [15, 30, 60, 120, 240, 720] as const;
 
 export const signInRules = (saved: Partial<SignInRules> | null | undefined): SignInRules => ({

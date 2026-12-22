@@ -4,8 +4,8 @@ The last complete run, 22 December 2026, on synthetic data only. Repeat it with 
 
 | | Checks | Result |
 |---|---|---|
-| Unit and database tests (`npm run test:unit`) | 273 | 273 passed |
-| Browser tests on the real server (`npm run test:e2e`) | 409 | 409 passed |
+| Unit and database tests (`npm run test:unit`) | 275 | 275 passed |
+| Browser tests on the real server (`npm run test:e2e`) | 413 | 413 passed |
 | Browser tests on the offline preview (`npm run test:e2e -- --static`) | 157 | 157 passed |
 | Types (`npx tsc --noEmit`) and style (`npm run lint`) | | No errors |
 | Known holes in packages (`npm audit`) | | 0 |
@@ -20,7 +20,7 @@ They run the real server code on a real PostgreSQL database. Nothing is faked ex
 | File | Tests | What it tries |
 |---|---|---|
 | `access` | 14 | Every API address and command: each role, other websites, nonsense, database attacks, another school |
-| `account` | 26 | Passwords, reset links, email, two-step sign-in, sessions |
+| `account` | 28 | Passwords, reset links, email, two-step sign-in, sessions |
 | `auto-approval` | 14 | When a bathroom pass is approved by itself |
 | `backend` | 29 | From sign-in to a finished pass, for each role |
 | `clever` | 30 | Connecting only your own school, signing in, emails that prove nothing, forged links, half lists. Against a stand-in |
@@ -45,9 +45,9 @@ A real Chromium browser clicks through the app like a person.
 |---|---|---|---|
 | `security` | 39 | | Attacks two running servers; scripts typed into names and messages, seen by each role |
 | `schools` | 73 | | Several schools, a new real school, all administrator pages |
-| `accounts` | 39 | | Joining, passwords, emails, two-step sign-in, erasing records |
+| `accounts` | 42 | | Joining, passwords, emails, two-step sign-in, erasing records |
 | `setup` | 28 | | A new school from the first link to the first pass |
-| `google` | 30 | | Connecting Google and signing in with it. Against a stand-in |
+| `google` | 31 | | Connecting Google and signing in with it. Against a stand-in |
 | `clever` | 27 | | Connecting Clever, choosing the school, signing in with it, also from Clever's own page. Against a stand-in |
 | `demo` | 61 | 61 | Every role in a demo school |
 | `monitor` | 16 | | The hall monitor's screen |

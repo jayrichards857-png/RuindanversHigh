@@ -57,7 +57,7 @@ Trusted, but can be careless, curious or angry.
 | Looking up students who aren't theirs | Teachers get full details of their own class only. Others: only who is out now, without the reason. Hall monitors: the same | **Looking isn't written down**, only changing is |
 | Changing rules or history | Not allowed; the database refuses to edit history | — |
 | Leaving the job and still signing in | **Removing someone ends their access at once** | Somebody has to remove them. With nightly updates from Google or Clever this happens by itself |
-| Reused or stolen password | Two-step sign-in, which a school can require of staff | Off unless the school turns it on |
+| Reused or stolen password | Two-step sign-in: required of administrators in new schools, and of all staff if the school wants | Teachers don't have to unless the school says so |
 
 ## 3. Administrators
 
@@ -110,7 +110,7 @@ RealPass has no camera connection. What the demo schools show is made up and say
 
 ## What to do first, in order
 
-1. Two-step sign-in for all administrators.
+1. Two-step sign-in for all administrators. New schools start with it; leave it on.
 2. A strong, unique password for the database, the hosting account and GitHub, each with two-step sign-in.
 3. Backups copied to another place, with their key somewhere else.
 4. An independent penetration test before real students.

@@ -3,15 +3,15 @@
 import { ClipboardList, Cctv, EyeOff, Pause, Play, ShieldCheck, Users } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { BathroomControls } from "@/components/bathroom-controls";
-import { CameraView, doorLabel } from "@/components/camera-view";
+import { DoorwayRow, doorLabel } from "@/components/doorway-sensor";
 import { GroupHeading, GroupRow } from "@/components/destination";
 import { PrivacySafeguards, SimulationBanner } from "@/components/facility";
 import { Field, Modal, Tip, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, LevelBadge, PageHeader, cx, type Tone } from "@/components/ui";
 import { entriesInWindow, exitsInWindow } from "@/lib/facility";
 import { activeSchedule, blockAt } from "@/lib/schedule";
-import { BATHROOM_IDS, CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, bathroomGroups, getDestination, getFacility } from "@/lib/school";
-import type { ConfidenceLevel, FacilityId } from "@/lib/types";
+import { BATHROOM_IDS, DOORWAY_SENSORS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, bathroomGroups, getDestination, getFacility } from "@/lib/school";
+import type { ConfidenceLevel, FacilityId, FloorId } from "@/lib/types";
 import { useDemo, useFacilities, useFacilityControls, useNow, useSession, type FacilityView } from "@/state/demo";
 import { navigateTo } from "@/state/router";
 
@@ -21,7 +21,7 @@ export const CONFIDENCE_META: Record<ConfidenceLevel, { label: string; tone: Ton
   high: { label: "High accuracy", tone: "good", help: "Entries and exits add up cleanly." },
   medium: { label: "Medium accuracy", tone: "brand", help: "The counter had to fix at least one impossible count (for example, more exits than entries)." },
   low: { label: "Low accuracy", tone: "warn", help: "Several impossible counts were fixed recently. A staff walkthrough count is recommended." },
-  insufficient: { label: "Not enough data", tone: "muted", help: "No recent crossings were counted, or the simulated feed is paused." },
+  insufficient: { label: "Not enough data", tone: "muted", help: "No recent crossings were counted, or the simulated sensors are paused." },
 };
 
 export function ConfidenceBadge({ facility }: { facility: FacilityView }) {
@@ -45,7 +45,7 @@ export function BathroomIntelligenceView() {
   const toggleFeed = () => {
     const on = state.settings.cameraFeedRunning;
     actions.updateSettings({ cameraFeedRunning: !on });
-    toast(on ? "Simulated camera feed paused." : "Simulated camera feed resumed.", "info");
+    toast(on ? "Simulated sensors paused." : "Simulated sensors resumed.", "info");
   };
 
   return (
@@ -54,33 +54,33 @@ export function BathroomIntelligenceView() {
         title="Bathrooms"
         description={
           simulated
-            ? "Every bathroom at a glance. Pass numbers come from pass records. Occupancy is an anonymous estimate from simulated entrance counts."
+            ? "Every bathroom at a glance. Pass numbers come from pass records. Occupancy is an anonymous estimate from simulated doorway sensors."
             : "Every bathroom at a glance. Pass numbers come from pass records. Occupancy appears only for entrances with an approved doorway counter."
         }
         actions={
           simulated && (
             <Button variant="secondary" icon={state.settings.cameraFeedRunning ? Pause : Play} onClick={toggleFeed}>
-              {state.settings.cameraFeedRunning ? "Pause camera feed" : "Resume camera feed"}
+              {state.settings.cameraFeedRunning ? "Pause simulated sensors" : "Resume simulated sensors"}
             </Button>
           )
         }
       />
-      {simulated && <SimulationBanner />}
+      {simulated && <SimulationBanner about="doorways" />}
 
       <BathroomTable onCorrect={setCorrecting} onManage={setManaging} />
 
-      {simulated && CAMERAS.length > 0 && (
-      <section className="mt-8" aria-labelledby="cameras-h">
-        <h2 id="cameras-h" className="font-display text-lg font-semibold text-ink">
-          Bathroom entrance cameras
+      {simulated && DOORWAY_SENSORS.length > 0 && (
+      <section className="mt-8" aria-labelledby="doorways-h">
+        <h2 id="doorways-h" className="font-display text-lg font-semibold text-ink">
+          Doorway sensors
         </h2>
         <p className="mb-3 text-[13px] text-ink-3">
-          One simulated camera per floor looks down the hall at that floor&apos;s bathroom entrances. A dot appears when someone crosses the blue count line: blue going in, yellow coming out. No one is
-          identified and bathroom interiors are never shown.
+          Each bathroom has a simulated sensor at its door: two light beams that say whether someone went in or out. It has no camera and can&apos;t see anything, inside or outside. An arrow appears when
+          someone crosses: up is in, down is out.
         </p>
         <div className="grid gap-4 xl:grid-cols-3">
-          {CAMERAS.map((c) => (
-            <CameraPanel key={c.id} cameraId={c.id} floor={c.floor} location={c.location} running={running} />
+          {DOORWAY_SENSORS.map((c) => (
+            <DoorwayPanel key={c.id} sensorId={c.id} floor={c.floor} location={c.location} running={running} />
           ))}
         </div>
         {HALLWAY_ZONES.length > 0 && (
@@ -90,7 +90,7 @@ export function BathroomIntelligenceView() {
               <div>
                 <div className="text-sm font-semibold text-ink">Looking for the hallway and stairwell cameras?</div>
                 <p className="text-[13px] text-ink-2">
-                  {HALLWAY_ZONES.length} more cameras watch the main hallways and the spaces under the stairwells on every floor, and flag anyone staying during class.
+                  {HALLWAY_ZONES.length} simulated cameras watch the main hallways and the spaces under the stairwells on every floor, and flag anyone staying during class.
                 </p>
               </div>
             </div>
@@ -107,9 +107,9 @@ export function BathroomIntelligenceView() {
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <Card title="What is monitored" icon={Cctv}>
           <ul className="space-y-2 text-[13px] text-ink-2">
-            {CAMERAS.map((c) => (
+            {DOORWAY_SENSORS.map((c) => (
               <li key={c.id} className="flex gap-2">
-                <span className="font-mono text-xs font-semibold text-ink">{c.id}</span> {FLOOR_LABEL[c.floor]} bathroom entrance hallway · {c.location}
+                <span className="font-mono text-xs font-semibold text-ink">{c.id}</span> {FLOOR_LABEL[c.floor]} bathroom doors · {c.location} (light beams, no camera)
               </li>
             ))}
             {HALLWAY_SENSORS.map((z) => (
@@ -118,7 +118,7 @@ export function BathroomIntelligenceView() {
               </li>
             ))}
             <li className="flex items-start gap-2 pt-1 font-medium text-ink">
-              <EyeOff className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /> Not monitored: bathroom interiors, classrooms, offices and every other area.
+              <EyeOff className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /> No camera, ever: bathrooms and their entrances, changing areas. Not monitored at all: bathroom interiors, classrooms, offices and every other area.
             </li>
           </ul>
           <p className="mt-3 text-xs text-ink-3">
@@ -310,62 +310,34 @@ function BathroomTable({ onCorrect, onManage }: { onCorrect: (id: FacilityId) =>
 }
 
 /* ------------------------------------------------------------------ */
-/* Camera panel                                                        */
+/* Doorway sensors                                                     */
 /* ------------------------------------------------------------------ */
 
-export function CameraPanel({ cameraId, floor, location, running }: { cameraId: string; floor: 1 | 2 | 3; location: string; running: boolean }) {
+export function DoorwayPanel({ sensorId, floor, location, running }: { sensorId: string; floor: FloorId; location: string; running: boolean }) {
   const facilities = useFacilities();
   const now = useNow();
   const ids = FACILITIES.filter((f) => f.floor === floor).map((f) => f.id);
   const since = now - 30 * MIN;
+  const from = since - (since % MIN);
   return (
-    <article className="overflow-hidden rounded-2xl border border-line bg-white" aria-label={`${cameraId} ${FLOOR_LABEL[floor]} bathroom entrances`}>
-      <div className="bg-[#101418]">
-        <CameraView cameraId={cameraId} location={location} doors={ids.map((id) => ({ id, events: facilities[id].events }))} now={now} running={running} />
-      </div>
-      <div className="px-4 py-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-ink">{FLOOR_LABEL[floor]} bathroom entrances</h3>
-          <span className="text-xs text-ink-3">Last 30 min</span>
+    <article className="rounded-2xl border border-line bg-white px-4 py-3" aria-label={`${sensorId} ${FLOOR_LABEL[floor]} bathroom doors`}>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-ink">{FLOOR_LABEL[floor]} bathroom doors</h3>
+          <p className="text-xs text-ink-3">
+            {sensorId} · {location}
+          </p>
         </div>
-        <table className="w-full text-[13px]">
-          <thead className="text-left text-[11px] text-ink-3">
-            <tr>
-              <th scope="col" className="pb-1 font-medium">Entrance</th>
-              <th scope="col" className="pb-1 text-right font-medium">In</th>
-              <th scope="col" className="pb-1 text-right font-medium">Out</th>
-              <th scope="col" className="pb-1 text-right font-medium">Inside</th>
-              <th scope="col" className="pb-1 pl-3 font-medium">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ids.map((id) => {
-              const f = facilities[id];
-              return (
-                <tr key={id} className="border-t border-line">
-                  <th scope="row" className="py-1.5 text-left font-medium text-ink">{doorLabel(id)}</th>
-                  <td className="tabular py-1.5 text-right">{entriesInWindow(f.history, since - (since % MIN))}</td>
-                  <td className="tabular py-1.5 text-right">{exitsInWindow(f.history, since - (since % MIN))}</td>
-                  <td className="tabular py-1.5 text-right font-semibold">
-                    {f.occupancy}/{f.capacity}
-                  </td>
-                  <td className="py-1.5 pl-3">
-                    <span className="flex flex-wrap items-center gap-1">
-                      <LevelBadge level={f.level} />
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <p className="mt-2 text-xs text-ink-3">
-          Sensor accuracy:{" "}
-          {ids
-            .map((id) => `${doorLabel(id)} ${CONFIDENCE_META[facilities[id].confidence.level].label.replace(" accuracy", "").toLowerCase()}`)
-            .join(" · ")}
-        </p>
+        <span className="shrink-0 text-xs text-ink-3">Last 30 min</span>
       </div>
+      <ul className="mt-1 divide-y divide-line">
+        {ids.map((id) => (
+          <DoorwayRow key={id} id={id} events={facilities[id].events} now={now} running={running} entries={entriesInWindow(facilities[id].history, from)} exits={exitsInWindow(facilities[id].history, from)} />
+        ))}
+      </ul>
+      <p className="mt-1 border-t border-line pt-2 text-xs text-ink-3">
+        {running ? "" : "Paused. "}Accuracy: {ids.map((id) => `${doorLabel(id)} ${CONFIDENCE_META[facilities[id].confidence.level].label.replace(" accuracy", "").toLowerCase()}`).join(" · ")}
+      </p>
     </article>
   );
 }

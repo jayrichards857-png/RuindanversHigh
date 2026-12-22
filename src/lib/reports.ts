@@ -1,5 +1,5 @@
 import type { AlertSeverity } from "./types";
-import { DESTINATIONS } from "./school";
+import { AREAS, DESTINATIONS } from "./school";
 
 /** What a hall monitor can tell the office. A person saw it: RealPass never writes one of these by itself. */
 export const REPORT_KINDS = {
@@ -13,8 +13,8 @@ export const REPORT_KINDS = {
 export type ReportKind = keyof typeof REPORT_KINDS;
 export const REPORT_KIND_IDS = Object.keys(REPORT_KINDS) as ReportKind[];
 
-/** Places a report can be about: hallways and stairs on each floor, then the school's own destinations. */
+/** Places a report can be about: the school's shared areas, then its destinations. */
 export function reportPlaces(): { id: string; name: string }[] {
-  return [...[1, 2, 3].flatMap((f) => [{ id: `hall-${f}`, name: `Floor ${f} hallway` }, { id: `stairs-${f}`, name: `Floor ${f} stairs` }]), ...DESTINATIONS.map((d) => ({ id: d.id, name: d.name })), { id: "outside", name: "Outside or another place" }];
+  return [...AREAS.map((a) => ({ id: a.id, name: a.name })), ...DESTINATIONS.map((d) => ({ id: d.id, name: d.name })), { id: "outside", name: "Outside or another place" }];
 }
 export const reportPlaceName = (id: string) => reportPlaces().find((p) => p.id === id)?.name;

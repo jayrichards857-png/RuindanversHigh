@@ -103,6 +103,23 @@ export function scheduleForDate(settings: ScheduleSettings, ms: number): BellSch
   return settings.schedules.find((s) => s.id === id) ?? settings.schedules[0];
 }
 
+/** People counts start again this long before the first bell. */
+const COUNT_RESTART_MIN = 60;
+
+/**
+ * The day a doorway count belongs to. It changes at midnight and again an hour
+ * before the first bell, so people who were in the building in the evening
+ * (a game, cleaning) don't carry over into the school day.
+ */
+export function countingDay(settings: ScheduleSettings, ms: number): { key: string; began: number } {
+  const midnight = new Date(ms).setUTCHours(0, 0, 0, 0);
+  const periods = scheduleForDate(settings, ms).periods;
+  const first = periods.length ? Math.min(...periods.map((p) => p.start)) : FIRST_BELL;
+  const restart = midnight + Math.max(0, first - COUNT_RESTART_MIN) * 60_000;
+  const date = new Date(midnight).toISOString().slice(0, 10);
+  return ms >= restart ? { key: `${date} school`, began: restart } : { key: `${date} early`, began: midnight };
+}
+
 let activeSource: BellSchedule | null = null;
 
 /** Installs the schedule for the simulated school day. Idempotent. */

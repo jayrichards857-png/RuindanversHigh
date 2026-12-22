@@ -1,4 +1,4 @@
-import { FACILITIES, FACILITY_IDS, getFacility } from "./school";
+import { FACILITIES, getFacility } from "./school";
 import type { CongestionLevel, FacilityId } from "./types";
 
 export interface FacilitySnapshot {
@@ -31,7 +31,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
  */
 export function buildInsights(f: Record<FacilityId, FacilitySnapshot>): Insight[] {
   const out: Insight[] = [];
-  const quietest = [...FACILITY_IDS].sort((a, b) => f[a].utilization - f[b].utilization)[0];
+  const quietest = FACILITIES.map((x) => x.id).sort((a, b) => f[a].utilization - f[b].utilization)[0];
 
   for (const meta of FACILITIES) {
     const s = f[meta.id];

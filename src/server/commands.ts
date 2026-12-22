@@ -4,10 +4,11 @@
  * person may do this to this record, then builds the reducer action itself.
  */
 import { COMMAND_ROLES, DEMO_ONLY, ValidationError, type Command } from "@/lib/commands";
-import { checkRequest, correctOccupancy, queueChatReply, queueCheckReply, readings, type World } from "@/lib/engine";
+import { whyNotCheck } from "@/lib/areas";
+import { areasNow, checkArea, checkRequest, correctOccupancy, queueChatReply, queueCheckReply, readings, type World } from "@/lib/engine";
 import { resolvePolicy } from "@/lib/policy";
 import { reducer, type Action, type Actor } from "@/lib/reducer";
-import { findTeacher, getDestination, getStudent, PERSONA, STUDENTS } from "@/lib/school";
+import { DESTINATIONS, FACILITIES, findTeacher, getStudent, PERSONA, STUDENTS } from "@/lib/school";
 import { actorFor, chatIdentity } from "@/lib/actors";
 import type { DemoState, FacilityId, Pass, Settings } from "@/lib/types";
 import { reportPlaceName } from "@/lib/reports";
@@ -57,6 +58,8 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
     if (p.studentId !== myStudent) forbid("That pass belongs to someone else.");
     return p;
   };
+  /** A place the school has now. One that was removed can still be named, but not used. */
+  const place = (id: string) => DESTINATIONS.find((d) => d.id === id) ?? notFound("Destination");
   const by = role === "admin" ? "admin" : "teacher";
   const act = (...actions: Action[]) => {
     world = { ...world, state: actions.reduce(reducer, world.state) };
@@ -66,7 +69,7 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
   switch (cmd.type) {
     case "request-pass": {
       if (!myStudent || !STUDENTS.some((s) => s.id === myStudent)) forbid("Your account isn't linked to a student record.");
-      const dest = getDestination(cmd.destinationId) ?? notFound("Destination");
+      const dest = place(cmd.destinationId);
       const existing = state.passes.find((p) => p.studentId === myStudent && (p.status === "pending" || p.status === "active"));
       if (existing) throw new HttpError(409, "You already have a pass in progress.");
       const teacherId = cmd.teacherId || getStudent(myStudent!).teacherId;
@@ -168,7 +171,7 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
       return { world };
     }
     case "publish-announcement":
-      if (cmd.announcement.destinationId && !getDestination(cmd.announcement.destinationId)) notFound("Destination");
+      if (cmd.announcement.destinationId) place(cmd.announcement.destinationId);
       act({ type: "PUBLISH_ANNOUNCEMENT", now, announcement: cmd.announcement, actor });
       return { world };
     case "withdraw-announcement":
@@ -237,8 +240,30 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
       return { world };
     }
     case "correct-occupancy":
+      if (!FACILITIES.some((f) => f.id === cmd.facilityId)) notFound("Bathroom");
       world = correctOccupancy(world, cmd.facilityId, cmd.observed, cmd.reason, actor, now);
       return { world };
+    case "start-secure-mode":
+      if (state.secure) throw new HttpError(409, "Emergency Secure Mode is already on.");
+      act({ type: "SECURE_START", now, actor, drill: cmd.drill, note: cmd.note });
+      return { world };
+    case "end-secure-mode":
+      if (!state.secure) throw new HttpError(409, "Emergency Secure Mode is already off.");
+      act({ type: "SECURE_END", now, actor, note: cmd.note });
+      return { world };
+    case "check-area":
+    case "someone-there": {
+      const place = areasNow(world, now).find((a) => a.id === cmd.areaId) ?? notFound("Place");
+      if (cmd.type === "someone-there") {
+        act({ type: "SOMEONE_THERE", now, actor, areaId: place.id, name: place.name });
+        return { world };
+      }
+      const why = whyNotCheck(state, role);
+      if (why) forbid(why);
+      // A camera that still sees someone may well see the person holding the phone.
+      if (place.inView) throw new HttpError(409, `${place.basis} It can't be marked empty while someone is noticed there. If that was you, step out of view, wait a minute and try again.`);
+      return { world: checkArea(world, place, actor, now) };
+    }
     case "set-paused":
       act({ type: "UPDATE_SETTINGS", now, patch: { simulationPaused: cmd.paused }, actor });
       return { world };

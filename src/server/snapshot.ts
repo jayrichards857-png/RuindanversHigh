@@ -15,10 +15,15 @@
  *    reasons), announcements for students, and policy notices. No roster,
  *    no alerts, no chat, no change history. Students and hall monitors also get
  *    only the settings their screens use.
+ *  - Nobody: whose a bathroom pass was, once it has been over for 15 minutes
+ *    (lib/bathroom-privacy.ts).
  */
 import type { FacilityId, FacilityState, Pass, DemoState, AuditEntry, Settings, ZoneState } from "@/lib/types";
 import type { SchoolDirectory } from "@/lib/school";
-import type { SimMode, World } from "@/lib/engine";
+import type { AreaView } from "@/lib/areas";
+import { withoutBathroomVisits } from "@/lib/bathroom-privacy";
+import { areasNow, type SimMode, type World } from "@/lib/engine";
+import { facilityFeed } from "@/lib/live";
 import type { Session } from "./auth";
 import type { SchoolRow } from "./repo";
 import { secretsReady } from "./secrets";
@@ -43,7 +48,7 @@ export interface Snapshot {
   };
   directory: SchoolDirectory;
   state: DemoState;
-  sim: { mode: SimMode; facilities: Record<FacilityId, FacilityState>; walkthrough: Partial<Record<FacilityId, number>> | null; zones?: Record<string, ZoneState> | null };
+  sim: { mode: SimMode; facilities: Record<FacilityId, FacilityState>; walkthrough: Partial<Record<FacilityId, number>> | null; zones?: Record<string, ZoneState> | null; areas: AreaView[] };
 }
 
 const POLICY_ACTIONS: AuditEntry["action"][] = ["policy.changed", "destination.updated", "destination.status", "schedule.changed", "permissions.changed", "coverage.changed"];
@@ -98,12 +103,15 @@ function trimFacility(f: FacilityState, keep: boolean): FacilityState {
 const withoutAccount = (e: AuditEntry): AuditEntry => ({ ...e, actorId: undefined });
 
 export function buildSnapshot(world: World, session: Session, dir: SchoolDirectory, school: SchoolRow, realNow: number): Snapshot {
-  const s = world.state;
   const role = session.role;
-  const schoolNow = realNow + s.clockOffset;
+  const schoolNow = realNow + world.state.clockOffset;
+  const s = withoutBathroomVisits(world.state, schoolNow, role === "student" ? (session.studentId ?? dir.personas.studentId) : undefined);
   let state: DemoState = s;
   let directory = dir;
   let facilities = world.sim.facilities;
+  if (world.sim.mode === "hardware") facilities = Object.fromEntries(Object.entries(facilities).map(([id, f]) => [id, { ...f, feed: facilityFeed(world.sim.live, id, schoolNow) }]));
+  // Staff need these in an emergency, whatever their other permissions are.
+  const areas = role === "student" ? [] : areasNow(world, schoolNow);
 
   if (role === "teacher") {
     const mine = session.teacherId ?? dir.personas.teacherId;
@@ -155,6 +163,10 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
       chat: [],
       chatReadAt: { teacher: 0, admin: 0 },
       settings: publicSettings(s.settings, self?.teacherId),
+      // That it is on, so they know why passes are paused. Not who, why, or what staff found where.
+      secure: s.secure && { since: s.secure.since, drill: s.secure.drill, by: "" },
+      checks: undefined,
+      hiddenToday: undefined,
     };
     directory = { ...dir, students: self ? [self] : [], nameMap: [] };
     facilities = mapFacilities(facilities, s.settings.permissions.studentSeeOccupancy, true);
@@ -185,7 +197,7 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
     directory: { ...directory, nameMap: [] },
     state,
     // Hallway camera watch areas go to administrators only.
-    sim: { mode: world.sim.mode, facilities, walkthrough, zones: role === "admin" ? (world.sim.zones ?? null) : null },
+    sim: { mode: world.sim.mode, facilities, walkthrough, zones: role === "admin" ? (world.sim.zones ?? null) : null, areas },
   };
 }
 

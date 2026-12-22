@@ -22,7 +22,9 @@ Every table has `school_id` except the three in the last group.
 | `schools` | A school: code, name, building, whether it is a fictional demo |
 | `school_settings` | All its rules, as JSON |
 | `school_runtime` | A counter that goes up with each change, and the demo simulation's state |
+| `buildings`, `floors` | The school's buildings, and the floors in them |
 | `destinations` | A place a pass can go to |
+| `areas` | A shared place people move through: a hallway, stairs, an entrance. Never a private place |
 | `teachers`, `students` | Someone in the school's records. Not a sign-in |
 | `coverage` | A substitute for a class |
 
@@ -39,7 +41,8 @@ Every table has `school_id` except the three in the last group.
 | `identities` | "This Google or Clever account is this person": the provider's lasting id, and whether it still has to be proved with a password |
 | `connections` | The school's link to Google or Clever. Google's permission is stored encrypted; Clever's key isn't stored at all |
 | `sync_runs` | What each update of people did |
-| `devices` | A doorway counter's key. Hash only |
+| `devices` | A doorway sensor or a gateway: its key (hash only), whether it is in test mode, its last heartbeat |
+| `device_enrollments` | A gateway's one-time sign-up code. Hash only |
 
 **Daily use**
 
@@ -51,6 +54,17 @@ Every table has `school_id` except the three in the last group.
 | `activity_events` | A line in "recent activity" |
 | `occupancy_events` | One anonymous count at a doorway: direction and time |
 | `user_state` | What one person has read |
+
+**Sensors and cameras** (counts and status only; no table has a column for a picture, an address or a camera's password)
+
+| Table | One row is |
+|---|---|
+| `device_events` | The id of an event that was received, so the same one is never counted twice |
+| `test_events` | Something a device sent in test mode. Nothing live reads this |
+| `cameras`, `camera_zones` | A camera a gateway found, and the areas and lines drawn on its view. Who confirmed that nothing private is in view |
+| `camera_configs` | One version of what an administrator switched on for a gateway. Never changed, only followed by the next |
+| `area_readings` | The newest number of people for one drawn area |
+| `area_flow` | How many people crossed a drawn line in 15 minutes, each way |
 
 **History** (the database itself refuses edits, and deletes before a year)
 
@@ -83,6 +97,12 @@ erDiagram
   students ||--o{ passes : "asks for"
   teachers ||--o{ passes : "class"
   destinations ||--o{ passes : "goes to"
+  buildings ||--o{ floors : has
+  floors ||--o{ areas : has
+  floors ||--o{ destinations : has
+  devices ||--o{ cameras : "looks after"
+  cameras ||--o{ camera_zones : has
+  areas ||--o{ area_readings : "newest number"
   students ||--o{ student_exceptions : has
 ```
 
@@ -96,7 +116,7 @@ A few questions come before the school is known: "which school has this code?", 
 
 ## Changing it
 
-1. Add `db/migrations/0007_short_name.sql`. Never edit a file that has run: the server compares fingerprints and refuses.
+1. Add `db/migrations/0010_short_name.sql`. Never edit a file that has run: the server compares fingerprints and refuses.
 2. A new table needs `school_id`, foreign keys that include it, `ENABLE ROW LEVEL SECURITY`, the `own_school` policy and `GRANT`s. Copy the end of `0004_roster.sql`. `tests/unit/isolation.test.mjs` fails if you forget.
 3. Change `LATEST_MIGRATION` in `src/server/db.ts`.
 4. Make a backup, then `npm run db:migrate`. Each file is applied completely or not at all.
@@ -111,9 +131,15 @@ Settings → Privacy decides for passes and history. The server cleans up every 
 |---|---|
 | Passes, alerts, chat, activity, counts | What the school chose |
 | History | What the school chose, at least one year |
+| Whose a bathroom pass was | 15 minutes on screens, 24 hours in the database. After that the pass has no student. See below |
+| Ids of received events | 2 days |
+| Test events | 7 days |
+| People crossing a line, per 15 minutes | 90 days |
 | Sessions | 12 hours at most |
 | Unused invitations | 30 days |
 | Backups | 35 days |
+
+**Bathroom passes.** RealPass keeps no bathroom history of a student. While a pass is open, staff see whose it is. A day after it ends, the hourly clean-up removes the student, the reason and the notes from it and deletes the lines in "recent activity" and the alerts about it (`src/server/bathroom-privacy.ts`). What stays: which bathroom, when, and for how long. Passes from before migration 0008 are only counted, not changed, until whoever runs the server decides: `npm run erase-bathroom-history` shows how many there are, and `-- --yes` erases them for good. Backups made earlier still have them for up to 35 days.
 
 ## Encryption
 

@@ -13,17 +13,21 @@
  * doorway hardware reports anonymous counts (see ingestCount), and nothing is
  * invented.
  */
-import { advanceFacility, buildFacilityDay, correctFacility, entriesInWindow, estimateConfidence, expectedEntries, type Confidence, type FacilityRuntime } from "./facility";
+import { advanceFacility, buildFacilityDay, correctFacility, entriesInWindow, estimateConfidence, expectedEntries, newCountingDay, type Confidence, type FacilityRuntime } from "./facility";
 import { aiStep } from "./ai";
+import { CHECK_LASTS_MS, areaViews, type AreaView } from "./areas";
+import type { CameraStatus } from "./edge-contract";
+import { formatClock } from "./format";
 import type { OccupancyReading } from "./auto-approval";
 import { CHAT_SCRIPT, QUICK_REPLIES, staffRole } from "./chat-sim";
+import { deviceFeed, facilityFeed, type LiveFeeds } from "./live";
 import { congestionLevel } from "./passes";
 import { resolvePolicy } from "./policy";
 import { mulberry32, pick, skewed } from "./random";
 import { reducer, type Action, type Actor } from "./reducer";
-import { blockAt, demandFactor, firstBell, lastBell, minuteOfDay } from "./schedule";
-import { CHAT_STAFF, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, PERSONA, REASONS, STUDENTS, TEACHERS, bathroomsFor, getDestination, getFacility, getTeacher, localize } from "./school";
-import type { CameraEvent, CongestionLevel, DemoState, FacilityId, FacilityState, OccupancySample, ZoneState } from "./types";
+import { blockAt, countingDay, demandFactor, firstBell, lastBell, minuteOfDay } from "./schedule";
+import { AREAS, CHAT_STAFF, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, PERSONA, REASONS, STUDENTS, TEACHERS, bathroomsFor, getDestination, getFacility, getTeacher, localize } from "./school";
+import type { CongestionLevel, CountEvent, DemoState, FacilityId, FacilityState, OccupancySample, SensorFeed, ZoneState } from "./types";
 import { advanceZones, createZones, lingerMinutes, lingering } from "./zones";
 
 const MIN = 60_000;
@@ -53,6 +57,10 @@ export interface SimState {
    * records saved before watch areas existed still load.
    */
   zones?: Record<string, ZoneState>;
+  /** What each room door (a drawn line of a camera) read when staff last found the room empty, and on which day. */
+  doorZero?: Record<string, { n: number; day: string | null }>;
+  /** How this school's devices are doing right now. Read for each request, never stored (lib/live.ts). */
+  live?: LiveFeeds;
 }
 
 export interface World {
@@ -69,6 +77,7 @@ export interface FacilityView extends FacilityState {
   /** entriesLast30 / expectedLast30 (activity volume vs. this time of day) */
   volumeRatio: number;
   confidence: Confidence;
+  feed: SensorFeed;
 }
 
 const emptyFacility = (id: FacilityId): FacilityState => ({ id, occupancy: 0, entriesToday: 0, exitsToday: 0, history: [], events: [], discrepancy: 0, adjustments: 0 });
@@ -118,8 +127,9 @@ export function facilityViews(state: DemoState, sim: SimState, now: number): Rec
     const windowStart = now - 30 * MIN;
     const entriesLast30 = entriesInWindow(f.history, windowStart - (windowStart % MIN));
     const expectedLast30 = sim.mode === "hardware" ? 0 : expectedEntries(meta, windowStart, now);
-    let confidence = estimateConfidence(f, now, feedOn);
-    if (sim.mode === "hardware" && !f.events.length) confidence = { level: "insufficient", reasons: ["No doorway sensor has reported for this bathroom"] };
+    // A browser gets the sensor's status with the count. The server works it out here.
+    const feed: SensorFeed = sim.mode === "simulated" ? "healthy" : (f.feed ?? facilityFeed(sim.live, meta.id, now));
+    const confidence = estimateConfidence(f, now, feedOn, feed);
     out[meta.id] = {
       ...f,
       capacity,
@@ -129,6 +139,7 @@ export function facilityViews(state: DemoState, sim: SimState, now: number): Rec
       expectedLast30,
       volumeRatio: expectedLast30 > 0 ? entriesLast30 / expectedLast30 : 1,
       confidence,
+      feed,
     };
   }
   return out;
@@ -144,6 +155,9 @@ export function readings(world: World, now: number) {
   return readingsFrom(facilityViews(world.state, world.sim, now));
 }
 
+/** What can be said about every area and bathroom right now (lib/areas.ts). */
+export const areasNow = (world: World, now: number): AreaView[] => areaViews(world, facilityViews(world.state, world.sim, now), now);
+
 /* ------------------------------------------------------------------ */
 /* Advancing time                                                      */
 /* ------------------------------------------------------------------ */
@@ -155,7 +169,8 @@ const apply = (state: DemoState, actions: Action[]) => actions.reduce(reducer, s
  * simulated schools, camera counts, background passes, AI alerts and chat.
  * Catch-up after a long gap is bounded; the simulation does not replay hours.
  */
-export function step(world: World, realNow: number, rnd: () => number = Math.random): World {
+export function step(input: World, realNow: number, rnd: () => number = Math.random): World {
+  const world = startCountingDay(input, realNow + input.state.clockOffset);
   let state = world.state;
   let sim = world.sim;
   const t = realNow + state.clockOffset;
@@ -356,6 +371,7 @@ export function checkRequest(state: DemoState, alertId: string): { text: string;
       floor: watch.floor,
     };
   }
+  if (a.type === "area-crowded") return { text: `Can someone take a look? ${a.title}. ${a.detail} (Anonymous count, nobody identified.)`, floor: 0 };
   const zone = HALLWAY_SENSORS.find((z) => z.id === a.sensorId);
   const place = zone ? `the ${zone.area}` : a.facilityId ? `the hallway outside the ${getFacility(a.facilityId).name.toLowerCase()}` : a.destinationId ? `the ${getDestination(a.destinationId).name.toLowerCase()}` : "the hallway";
   const floor = zone?.floor ?? (a.facilityId ? getFacility(a.facilityId).floor : 2);
@@ -368,6 +384,17 @@ export function checkRequest(state: DemoState, alertId: string): { text: string;
 /* ------------------------------------------------------------------ */
 /* Monitoring alerts (anonymous counts only)                           */
 /* ------------------------------------------------------------------ */
+
+/** How long an area must stay over its limit before anyone is told. */
+const CROWD_LASTS_MS = MIN;
+const CAMERA_TROUBLE: Partial<Record<CameraStatus, [title: string, detail: string]>> = {
+  offline: ["stopped sending", "Check its power and network."],
+  degraded: ["sends a poor picture", "It arrives too slowly or keeps breaking off."],
+  obstructed: ["looks blocked", "Something may be in front of it."],
+  moved: ["seems to have been turned", "It no longer shows what was set up."],
+  dark: ["is too dark", "The lights may be off, or it may be covered."],
+  frozen: ["shows a frozen picture", "The camera sends the same picture again and again."],
+};
 
 function monitor(state: DemoState, sim: SimState, now: number): { actions: Action[]; sim: SimState } {
   const actions: Action[] = [];
@@ -402,11 +429,11 @@ function monitor(state: DemoState, sim: SimState, now: number): { actions: Actio
     signal("feed", running ? "on" : "off", () =>
       actions.push(
         running
-          ? { type: "RESOLVE_ALERT", now, key: "feed-paused", note: "Simulated feed resumed" }
+          ? { type: "RESOLVE_ALERT", now, key: "feed-paused", note: "Simulated sensors resumed" }
           : {
               type: "UPSERT_ALERT",
               now,
-              spec: { key: "feed-paused", type: "feed-paused", severity: "warning", scope: "admin", source: "system", title: "Simulated camera feed paused", detail: "Occupancy estimates are frozen until the simulated feed resumes.", why: "Someone paused the simulated camera feed in Bathrooms, Hallway Intelligence or Settings." },
+              spec: { key: "feed-paused", type: "feed-paused", severity: "warning", scope: "admin", source: "system", title: "Simulated sensors paused", detail: "Occupancy estimates are frozen until the simulated sensors resume.", why: "Someone paused the simulated sensors in Bathrooms, Hallway Intelligence or Settings." },
             },
       ),
     );
@@ -415,7 +442,7 @@ function monitor(state: DemoState, sim: SimState, now: number): { actions: Actio
   for (const meta of FACILITIES) {
     const v = views[meta.id];
     // Real schools without a reporting sensor have nothing to monitor.
-    if (!simulated && !v.events.length) continue;
+    if (!simulated && v.feed === "none") continue;
     const trusted = running && (v.confidence.level === "high" || v.confidence.level === "medium");
     const trafficUp = simulated && v.volumeRatio >= 1.5 && v.entriesLast30 >= 8;
     const passesLast30 = passStarts[meta.id]?.last30 ?? 0;
@@ -477,7 +504,8 @@ function monitor(state: DemoState, sim: SimState, now: number): { actions: Actio
         actions.push({ type: "RESOLVE_ALERT", now, key: `discrepancy:${meta.id}`, note: "Entrance traffic and passes line up again" });
       }
     });
-    if (running) {
+    // A sensor that stopped is a repair, not a miscount: it gets its own alert, below.
+    if (running && v.feed !== "offline") {
       const unreliable = v.confidence.level === "low" || v.confidence.level === "insufficient";
       signal(`conf:${meta.id}`, unreliable ? "bad" : "ok", () =>
         actions.push(
@@ -502,6 +530,77 @@ function monitor(state: DemoState, sim: SimState, now: number): { actions: Actio
         ),
       );
     }
+  }
+
+  // Staff checks that stopped counting are written down, so they can't come back.
+  const checks = Object.keys(state.checks ?? {});
+  if (checks.length) {
+    for (const v of areaViews({ state, sim }, views, now)) {
+      if (v.oldCheck && !state.checks![v.id].ended) actions.push({ type: "END_CHECK", now, areaId: v.id, why: v.oldCheck.why });
+    }
+    const before = now - 6 * CHECK_LASTS_MS;
+    if (!state.secure && Object.values(state.checks!).some((c) => Math.max(c.at, c.ended?.at ?? 0) < before)) actions.push({ type: "FORGET_CHECKS", before });
+  }
+
+  for (const c of sim.live?.cameras ?? []) {
+    // A silent gateway has its own alert. Its cameras are not each a problem of their own.
+    const silent = deviceFeed(c.device, now) !== "healthy" && deviceFeed(c.device, now) !== "catching-up";
+    if (silent) continue;
+    signal(`camera:${c.id}`, c.status, () => {
+      const [title, detail] = CAMERA_TROUBLE[c.status] ?? [];
+      actions.push(
+        title
+          ? {
+              type: "UPSERT_ALERT",
+              now,
+              spec: { key: `camera:${c.id}`, type: "camera-problem", severity: "warning", scope: "admin", source: "system", title: `${c.name} ${title}`, detail: `${detail} What it watches now shows as unavailable or unreliable, not as empty.`, why: "The gateway at your school checks each camera's signal. It compares brightness, sharpness and position with how the camera usually looks. It keeps no pictures." },
+            }
+          : { type: "RESOLVE_ALERT", now, key: `camera:${c.id}`, note: "The camera works again" },
+      );
+    });
+  }
+
+  for (const s of sim.live?.areas ?? []) {
+    const area = AREAS.find((a) => a.id === s.areaId);
+    if (!area?.capacity) continue;
+    const fresh = s.at !== null && now - s.at < 3 * MIN;
+    const crowded = fresh && s.crowdedSince !== null && now - s.crowdedSince >= CROWD_LASTS_MS;
+    signal(`crowd:${s.zoneId}`, crowded ? "yes" : fresh && s.crowdedSince === null ? "no" : (signals[`crowd:${s.zoneId}`] ?? "no"), () =>
+      actions.push(
+        crowded
+          ? {
+              type: "UPSERT_ALERT",
+              now,
+              spec: { key: `crowd:${s.zoneId}`, type: "area-crowded", severity: "warning", scope: "admin", source: "anonymous-sensors", title: `${area.name} is crowded`, detail: `About ${s.occupancy} people for at least a minute. Your limit is ${area.capacity}.`, why: "A camera counts anonymous figures in this area. It doesn't know who anyone is or why they are there. Please have someone take a look." },
+            }
+          : { type: "RESOLVE_ALERT", now, key: `crowd:${s.zoneId}`, note: "Below the limit again" },
+      ),
+    );
+  }
+
+  for (const d of sim.live?.devices ?? []) {
+    const state = deviceFeed(d, now);
+    signal(`device:${d.id}`, state === "offline" ? "off" : "on", () =>
+      actions.push(
+        state === "offline"
+          ? {
+              type: "UPSERT_ALERT",
+              now,
+              spec: {
+                key: `device:${d.id}`,
+                type: "sensor-offline",
+                severity: "warning",
+                scope: "admin",
+                source: "system",
+                facilityId: d.facilityIds.length === 1 ? d.facilityIds[0] : undefined,
+                title: `${d.name} stopped reporting`,
+                detail: `Last heard from at ${formatClock(Math.max(d.heartbeatAt ?? 0, d.lastSeenAt ?? 0))}. What it watches now shows as unavailable, not as empty.`,
+                why: "This device normally says every minute that it is working. It has been silent for more than 3 minutes. Check its power and network.",
+              },
+            }
+          : { type: "RESOLVE_ALERT", now, key: `device:${d.id}`, note: "Reporting again" },
+      ),
+    );
   }
 
   // Hallway camera watch areas: anonymous figures that stay during class.
@@ -572,42 +671,96 @@ export function correctOccupancy(world: World, id: FacilityId, observed: number,
 }
 
 /**
- * One anonymous doorway crossing reported by approved hardware. Only a
- * direction and a time: no image, no identity. The count can never go below
- * zero; impossible counts are reconciled and lower the accuracy rating.
+ * A named member of staff went there, looked, and found nobody. That beats
+ * any running count, so counts at the doors start again from zero.
  */
-export function ingestCount(f: FacilityState, direction: "entry" | "exit", at: number, capacity: number): FacilityState {
-  let occupancy = f.occupancy + (direction === "entry" ? 1 : -1);
-  let adjustments = f.adjustments;
-  let discrepancy = f.discrepancy;
-  let lastAdjustmentAt = f.lastAdjustmentAt;
-  if (occupancy < 0 || occupancy > capacity * 3) {
-    occupancy = Math.max(0, Math.min(capacity * 3, occupancy));
+export function checkArea(world: World, place: AreaView, actor: Actor, now: number): World {
+  let next = world;
+  if (place.kind === "bathroom" && (world.sim.facilities[place.id]?.occupancy ?? 0) > 0) next = correctOccupancy(next, place.id, 0, "Staff looked and found nobody", actor, now);
+  const doors = (world.sim.live?.areas ?? []).filter((s) => s.areaId === place.id && s.kind === "doors");
+  if (doors.length) next = { ...next, sim: { ...next.sim, doorZero: { ...next.sim.doorZero, ...Object.fromEntries(doors.map((s) => [s.zoneId, { n: s.occupancy, day: s.day }])) } } };
+  return { ...next, state: reducer(next.state, { type: "CHECK_AREA", now, actor, areaId: place.id, name: place.name }) };
+}
+
+/** One anonymous crossing from a doorway sensor: a direction and a time. No image, no identity. */
+export interface Crossing {
+  /** Unique at this school. Also the key it is stored under. */
+  id: string;
+  direction: "entry" | "exit";
+  at: number;
+}
+
+/**
+ * Adds one crossing to a bathroom's count. Crossings may arrive late and out
+ * of order (a sensor sends what it stored while it was offline):
+ *
+ *  - From an earlier counting day: nothing here changes. It is only stored.
+ *  - From before staff last set the count: it goes into today's totals, but
+ *    what the person counted stands.
+ *  - Otherwise it counts. The number inside is a running total, so late ones
+ *    still end up in the right number.
+ *
+ * The count can never go below zero. Impossible counts are reconciled and
+ * lower the accuracy rating.
+ */
+export function ingestCount(f: FacilityState, c: Crossing, capacity: number, receivedAt = c.at): FacilityState {
+  if (f.dayBegan !== undefined && c.at < f.dayBegan) return f;
+  const step = c.direction === "entry" ? 1 : -1;
+  const counts = f.lastCorrectionAt === undefined || c.at > f.lastCorrectionAt;
+  let occupancy = f.occupancy + (counts ? step : 0);
+  let { adjustments, discrepancy, lastAdjustmentAt } = f;
+  const most = Math.max(1, capacity) * 3;
+  if (occupancy < 0 || occupancy > most) {
+    occupancy = Math.max(0, Math.min(most, occupancy));
     adjustments += 1;
     discrepancy += 1;
-    lastAdjustmentAt = at;
+    lastAdjustmentAt = c.at;
   }
-  const seq = (f.events[0] ? Number(f.events[0].id.split("-h").pop()) || 0 : 0) + 1;
-  const event: CameraEvent = { id: `${f.id}-h${seq}`, at, facilityId: f.id, direction, occupancyAfter: occupancy };
-  const t = at - (at % MIN);
-  const history = f.history.slice();
-  const last = history[history.length - 1];
-  const sample: OccupancySample =
-    last && last.t === t
-      ? { ...last, occupancy, entries: last.entries + (direction === "entry" ? 1 : 0), exits: last.exits + (direction === "exit" ? 1 : 0) }
-      : { t, occupancy, entries: direction === "entry" ? 1 : 0, exits: direction === "exit" ? 1 : 0, baseline: 0 };
-  if (last && last.t === t) history[history.length - 1] = sample;
-  else history.push(sample);
+  const moved = occupancy - f.occupancy;
+  const event: CountEvent = { id: c.id, at: c.at, facilityId: f.id, direction: c.direction, occupancyAfter: occupancy };
+  const t = c.at - (c.at % MIN);
+  const entry = c.direction === "entry" ? 1 : 0;
+  // Minutes in order. A late crossing goes into its own minute and shifts the ones after it.
+  const history = f.history.map((s) => (s.t > t && moved ? { ...s, occupancy: Math.max(0, s.occupancy + moved) } : s));
+  const at = history.findLastIndex((s) => s.t <= t);
+  const here = at >= 0 && history[at].t === t ? history[at] : null;
+  const sample: OccupancySample = { t, occupancy: at === history.length - 1 ? occupancy : Math.max(0, (history[at]?.occupancy ?? 0) + moved), entries: (here?.entries ?? 0) + entry, exits: (here?.exits ?? 0) + 1 - entry, baseline: 0 };
+  if (here) history[at] = sample;
+  else history.splice(at + 1, 0, sample);
   return {
     ...f,
     occupancy,
-    entriesToday: f.entriesToday + (direction === "entry" ? 1 : 0),
-    exitsToday: f.exitsToday + (direction === "exit" ? 1 : 0),
-    history: history.slice(-600),
-    events: [event, ...f.events].slice(0, MAX_EVENTS),
+    entriesToday: f.entriesToday + entry,
+    exitsToday: f.exitsToday + 1 - entry,
+    history: history.slice(-900),
+    events: [event, ...f.events].sort((a, b) => b.at - a.at).slice(0, MAX_EVENTS),
     adjustments,
     discrepancy,
     lastAdjustmentAt,
     pausedSince: undefined,
+    seenAt: Math.max(f.seenAt ?? 0, noticedAt(c.at, receivedAt)),
   };
+}
+
+/**
+ * When something counts as noticed, for a staff check. Clocks differ a little,
+ * so an event from just before a check, that arrives just after it, ends the
+ * check. One from an hour ago does not.
+ */
+export const noticedAt = (at: number, receivedAt: number) => Math.min(receivedAt, at + 2 * MIN);
+
+/** Starts the counts again when a new counting day begins (real schools). Demo schools start a new day by themselves. */
+export function startCountingDay(world: World, now: number): World {
+  if (world.sim.mode !== "hardware") return world;
+  const day = countingDay(world.state.settings.schedule, now);
+  const stale = FACILITIES.filter((m) => (world.sim.facilities[m.id] ?? emptyFacility(m.id)).day !== day.key);
+  if (!stale.length) return world;
+  const facilities = { ...world.sim.facilities };
+  let state = world.state;
+  for (const m of stale) {
+    const before = facilities[m.id];
+    facilities[m.id] = newCountingDay(before ?? emptyFacility(m.id), day);
+    if (before?.day && before.occupancy > 0) state = reducer(state, { type: "LOG", event: { at: now, kind: "facility", facilityId: m.id, text: `${m.name} count restarted for a new day (it still showed ${before.occupancy})` } });
+  }
+  return { state, sim: { ...world.sim, facilities } };
 }

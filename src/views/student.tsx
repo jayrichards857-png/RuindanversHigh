@@ -27,7 +27,7 @@ import { formatClock, formatMinutes, formatRelative, isSameDay } from "@/lib/for
 import { currentPassFor, displayStatus, elapsedMs, latestPassFor, type PassDisplayStatus } from "@/lib/passes";
 import { EXCEPTION_META, activeExceptions, exceptionSummary, isClosureBlock, resolvePolicy } from "@/lib/policy";
 import { PERIOD_CATEGORY_LABEL, activeSchedule, blockAt, formatMinuteOfDay } from "@/lib/schedule";
-import { DESTINATIONS, FACILITIES, PERSONA, REASONS, classLine, currentTeachers, findTeacher, getDestination, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
+import { DESTINATIONS, FACILITIES, PERSONA, REASONS, classLine, currentTeachers, findTeacher, floorShort, getDestination, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
 import type { Destination, PeriodCategory, View } from "@/lib/types";
 import { bathroomDecision, type AutoDecision } from "@/lib/auto-approval";
 import { useCapabilities } from "@/state/capabilities";
@@ -244,7 +244,7 @@ function DestinationTile({ d, onPick }: { d: Destination; onPick: () => void }) 
       <span className="grid size-14 place-items-center rounded-full bg-white shadow-sm" style={{ color }}>
         <DestinationIcon id={d.id} className="size-7" />
       </span>
-      <span className="mt-3 w-full truncate text-[15px] font-bold">{d.kind === "bathroom" ? `Floor ${d.floor}` : d.shortName}</span>
+      <span className="mt-3 w-full truncate text-[15px] font-bold">{d.kind === "bathroom" ? floorShort(d.floor) : d.shortName}</span>
       <span className="text-[13px] text-white/90">
         {resolvePolicy(state, student.id, d.id, now).timeLimitMin} min
       </span>
@@ -467,7 +467,7 @@ export function RequestPassView({ onNavigate }: Nav) {
                             <span className={cx("grid size-10 place-items-center rounded-xl", selected ? "bg-brand-600 text-white" : "bg-canvas text-ink-2")}>
                               <DestinationIcon id={d.id} className="size-5" />
                             </span>
-                            <span className="text-xs font-medium text-ink-3">Floor {d.floor}</span>
+                            <span className="text-xs font-medium text-ink-3">{floorShort(d.floor)}</span>
                           </span>
                           <span className="text-sm font-semibold text-ink">{d.name}</span>
                           <span className="text-xs text-ink-3">{d.location}</span>

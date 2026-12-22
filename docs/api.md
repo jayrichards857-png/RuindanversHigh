@@ -19,7 +19,7 @@ Every address the RealPass server answers. The screens use the same ones; there 
 | 404 | Doesn't exist **at this school**. Another school's record gives the same answer |
 | 409 | Not possible right now, for example the bathroom is full or somebody else was faster |
 | 410 | A one-time link was used, replaced or is too old |
-| 413 | Too large (64 KB; files with people 2 MB) |
+| 413 | Too large (64 KB; messages from devices 256 KB; files with people 2 MB) |
 | 429 | Too many tries. `retry-after` says how many seconds to wait |
 | 5xx | The server's fault, or a service it needs. No details in the answer; they are in the server's log |
 
@@ -76,17 +76,33 @@ Every address the RealPass server answers. The screens use the same ones; there 
 | `POST /api/connections` | `{provider: "google" \| "clever", action: "connect" \| "sign-in" \| "preview" \| "apply" \| "disconnect", …}` |
 | `GET /api/reports` | `?days=`: pass numbers per day |
 | `GET /api/access-log` | `?before=`: who signed in, tried to, or was given access |
+| `GET /api/devices` | Doorway sensors and gateways: when each was last heard, its health, whether it is in test mode |
+| `POST /api/devices` | `{name, facilityIds, test?}`: a doorway sensor; its key is shown once. `{kind: "gateway", name}`: a gateway; its sign-up code is shown once and lasts an hour |
+| `POST /api/devices/renew` | `{id}`: a new key for a sensor (the old one works for a day at most), or a new sign-up code for a gateway |
+| `POST /api/devices/mode` | `{id, mode: "live" \| "test"}` |
+| `GET /api/devices/test-events` | `?id=`: the last 50 things a device sent in test mode |
+| `POST /api/devices/revoke` | `{id}`: its key stops working at once |
+| `GET /api/cameras` | Gateways, their cameras, what is switched on, and earlier setups. RealPass doesn't know the cameras' addresses |
+| `POST /api/cameras` | `{op: "confirm-view", cameraId, nothingPrivateInView}`, `{op: "save", deviceId, plan, note?}` or `{op: "go-back", deviceId, version}` |
+| `POST /api/building` | `{op, …}`: add, change or remove buildings, floors, bathrooms and areas (`src/server/building.ts`) |
 | `POST /api/students/export` | `{id, password}`: everything held about one student |
 | `POST /api/students/erase` | `{id, confirmName, password}`: erases one student. Can't be undone |
-| `GET /api/devices` | Doorway counters |
-| `POST /api/devices` | `{name, facilityIds}`: a new one. Its key is shown once |
-| `POST /api/devices/revoke` | `{id}`: the key stops working |
 
-## Doorway counters (a device key, not a person)
+## Doorway sensors and gateways (a device key, not a person)
+
+`Authorization: Bearer rpd_…`. The key decides the school. Every field that isn't on the list is refused, so there is no place for a picture, a name or a face. The full shape, as a JSON schema with examples, is in [`edge/contract`](../edge/contract). Setting one up: [cameras-and-sensors.md](cameras-and-sensors.md).
 
 | Address | What it does |
 |---|---|
-| `POST /api/hardware/occupancy` | `Authorization: Bearer rpd_…` and `{facilityId, events: [{direction: "entry" \| "exit", at}]}`. Directions and times only. Anything else, such as a picture or a name, is refused |
+| `POST /api/edge/events` | Up to 200 events: `{schema_version, sent_at, events}`. Answers `{accepted, duplicates, test, rejected}`. Every event has an id; sending one again changes nothing. A rejected event must not be sent again |
+| `POST /api/edge/heartbeat` | "I'm still here", once a minute, with numbers about the device. Answers with the server's time, the mode and the newest setup version |
+| `GET /api/edge/config` | Gateways: what an administrator switched on. Only cameras whose view was confirmed |
+| `POST /api/edge/inventory` | Gateways: the list of cameras, what is drawn on them, and what the gateway can run. Addresses and passwords are refused |
+| `POST /api/edge/enroll` | `{code}`: swaps a one-time sign-up code for the gateway's own key |
+| `POST /api/edge/key` | Gateways: a fresh key. The old one stops five minutes after the new one is used, or after a day |
+| `POST /api/hardware/occupancy` | The first, simpler address for doorway sensors: `{facilityId, events: [{direction: "entry" \| "exit", at, id?, test?}]}`. Still works. The same doorway, direction and time counts once |
+
+Doorway sensors can only send `doorway.crossing`, for the bathrooms they were approved for. Gateways can never send anything about a bathroom. In test mode everything goes to its own table, and no count, alert or approval sees it. Limit: 240 messages a minute per device.
 
 ## Commands
 
@@ -96,8 +112,10 @@ Every address the RealPass server answers. The screens use the same ones; there 
 |---|---|
 | Student | `request-pass`, `cancel`, `return`, `answer-info` (their own pass) |
 | Teacher and administrator | `approve`, `deny`, `request-info`, `end-pass`, `verify`, `extend`, `hold`, `alert`, `ask-staff-to-check`, `add-exception`, `set-coverage`, `end-coverage`, `chat-send`, `chat-read`. Teachers: their own class only, and only what the school's permissions allow |
-| Administrator | `update-settings`, `update-policy`, `publish-announcement`, `withdraw-announcement`, `revoke-exception`, `review-exception`, `correct-occupancy`. Teachers may use `update-settings` for their own class limit |
+| Administrator | `update-settings`, `update-policy`, `publish-announcement`, `withdraw-announcement`, `revoke-exception`, `review-exception`, `correct-occupancy`, `start-secure-mode`, `end-secure-mode`. Teachers may use `update-settings` for their own class limit |
 | Hall monitor | `report` |
+| Hall monitor, administrator, and teachers if the school allows it | `check-area`: "I went there and looked, and it is empty" |
+| All staff | `someone-there`: "somebody is there" |
 | Everyone | `mark-read`, `visit` |
 | Demo schools only | `set-paused`, `reset-demo` |
 

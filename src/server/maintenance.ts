@@ -34,6 +34,11 @@ export async function cleanSchool(db: Db, schoolId: string, now = Date.now()): P
     // Demo schools start again by themselves; their fictional records only need the sign-in clean-up below.
     if (row && !row.is_demo) gone += await purgeExpired(t, schoolId, row.settings_json, now + row.clock_offset);
     if (row && !row.is_demo) gone += await forgetLeavers(t, schoolId);
+    // Long enough to notice any repeat: older messages are refused anyway (lib/edge-contract.ts).
+    gone += await t.run("DELETE FROM device_events WHERE school_id = $1 AND received_at < $2", [schoolId, now - 2 * DAY]);
+    gone += await t.run("DELETE FROM test_events WHERE school_id = $1 AND received_at < $2", [schoolId, now - 7 * DAY]);
+    gone += await t.run("DELETE FROM device_enrollments WHERE school_id = $1 AND expires_at < $2", [schoolId, now]);
+    gone += await t.run("DELETE FROM area_flow WHERE school_id = $1 AND bucket < $2", [schoolId, now - 90 * DAY]);
     gone += await t.run("DELETE FROM sessions WHERE school_id = $1 AND expires_at < $2", [schoolId, now]);
     gone += await t.run("DELETE FROM account_tokens WHERE school_id = $1 AND expires_at < $2", [schoolId, now]);
     gone += await t.run("DELETE FROM known_browsers WHERE school_id = $1 AND expires_at < $2", [schoolId, now]);

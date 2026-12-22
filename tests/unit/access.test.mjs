@@ -51,6 +51,12 @@ const ACCESS = {
   "POST page-error": ["anyone", () => ({ message: "Test", page: "test" })],
   // With a device key instead of a person
   "POST hardware/occupancy": ["device", () => ({ facilityId: "b2-girls", events: [{ direction: "entry", at: Date.now() }] })],
+  "POST edge/enroll": ["device", () => ({ code: `rpe_${"x".repeat(43)}` })],
+  "POST edge/events": ["device", () => ({ schema_version: "1.0", events: [] })],
+  "POST edge/heartbeat": ["device", () => ({ schema_version: "1.0" })],
+  "GET edge/config": ["device"],
+  "POST edge/inventory": ["device", () => ({ schema_version: "1.0", ability: {}, cameras: [] })],
+  "POST edge/key": ["device"],
   // Everybody who is signed in: their own things
   "GET state": ["signed-in"],
   "POST commands": ["signed-in", () => ({ type: "mark-read", ids: [] })],
@@ -76,6 +82,12 @@ const ACCESS = {
   "POST roster": ["admin", () => ({ action: "preview", people: [{ role: "student", firstName: "Ada", lastName: "One", email: "ada@x.test", grade: 9, line: 2 }] })],
   "POST devices": ["admin", () => ({ name: "Door", facilityIds: ["b2-girls"] })],
   "POST devices/revoke": ["admin", (s) => ({ id: s.ids.device })],
+  "POST devices/renew": ["admin", (s) => ({ id: s.ids.device })],
+  "POST devices/mode": ["admin", (s) => ({ id: s.ids.device, mode: "test" })],
+  "GET devices/test-events": ["admin", (s) => ({ id: s.ids.device })],
+  "GET cameras": ["admin"],
+  "POST cameras": ["admin", (s) => ({ op: "save", deviceId: s.ids.gateway, plan: { cameras: [] }, note: "Test" })],
+  "POST building": ["admin", (s) => ({ op: "rename-building", id: "main", name: `${s.code} building` })],
   "POST connections": ["admin", () => ({ provider: "google", action: "disconnect", ...pass })],
   "POST students/export": ["admin", (s) => ({ id: s.studentId, ...pass })],
   "POST students/erase": ["admin", (s) => ({ id: s.studentId, confirmName: `Student ${s.code}`, ...pass })],
@@ -109,6 +121,10 @@ const COMMANDS = {
   "review-exception": [["admin"], { id: "nope", note: "Fine" }],
   "correct-occupancy": [["admin"], { facilityId: "b2-girls", observed: 1, reason: "Looked" }],
   report: [["monitor"], { kind: "crowd", placeId: "nurse" }],
+  "start-secure-mode": [["admin"], { drill: true, note: "Test" }],
+  "check-area": [["teacher", "monitor", "admin"], { areaId: "nope", wentAndLooked: true }],
+  "someone-there": [["teacher", "monitor", "admin"], { areaId: "nope" }],
+  "end-secure-mode": [["admin"], { note: "Test" }],
   "mark-read": [["student", "teacher", "monitor", "admin"], { ids: [] }],
   visit: [["student", "teacher", "monitor", "admin"], { key: "x" }],
   "set-paused": [[], { paused: true }],
@@ -144,9 +160,12 @@ before(async () => {
   for (const s of [A, B]) {
     const device = await ask("POST devices", { cookie: s.admin, body: { name: "Door", facilityIds: ["b2-girls"] } });
     assert.equal(device.status, 201, JSON.stringify(device.data));
+    const gateway = await ask("POST devices", { cookie: s.admin, body: { name: "Gateway", kind: "gateway" } });
+    assert.equal(gateway.status, 201, JSON.stringify(gateway.data));
     const members = (await ask("GET members", { cookie: s.admin })).data.members;
     s.ids = {
-      device: (await ask("GET devices", { cookie: s.admin })).data.devices[0].id,
+      device: device.data.id,
+      gateway: gateway.data.id,
       invitation: (await ask("GET invitations", { cookie: s.admin })).data.invitations.find((i) => i.email === s.email("waiting")).id,
       studentMember: members.find((m) => m.email === s.email("student")).id,
       session: (await sql.one("SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ?", s.email("student"))).id,
@@ -229,7 +248,7 @@ describe("another school's records", () => {
       const answer = JSON.stringify(x.data);
       for (const secret of [B.schoolId, B.studentId, B.email("student"), B.email("admin"), `Student ${B.code}`]) assert.ok(!answer.includes(secret), `${name} shows ${secret}: ${x.status}`);
     }
-    for (const name of ["POST invitations/revoke", "POST members/edit", "POST members/help", "POST members/remove", "POST devices/revoke", "POST students/export", "POST students/erase"]) assert.equal((await ask(name, { cookie: A.admin, body: bodyFor(name, B) })).status, 404, name);
+    for (const name of ["POST invitations/revoke", "POST members/edit", "POST members/help", "POST members/remove", "POST devices/revoke", "POST devices/renew", "POST devices/mode", "POST cameras", "POST students/export", "POST students/erase"]) assert.equal((await ask(name, { cookie: A.admin, body: bodyFor(name, B) })).status, 404, name);
     assert.deepEqual(await everything(B), start, "school B is exactly as it was");
   });
 
@@ -288,12 +307,18 @@ describe("nonsense and attacks in the text", () => {
     assert.deepEqual([...new Set(seen)].sort(), [
       "backup.ts: escapeIdentifier(t)", // names of our own tables
       "backup.ts: name", // a temporary database, named by us
+      "bathroom-privacy.ts: WHICH",
+      "bathroom-privacy.ts: which",
+      "building.ts: table",
       'db.ts: escapeLiteral(schoolId ?? "")', // from the session, and escaped
+      "devices.ts: COLUMNS",
+      "live.ts: LIVE_SQL",
       "migrate.ts: escapeIdentifier(user)", // the server's own settings
       "migrate.ts: password", // the same, escaped where it is made
       "provider-sign-in.ts: USER",
       "records.ts: escapeIdentifier(t)",
       "records.ts: t",
+      "repo.ts: LIVE_SQL",
       "repo.ts: link",
       'repo.ts: names.join(", ")',
       "repo.ts: table",

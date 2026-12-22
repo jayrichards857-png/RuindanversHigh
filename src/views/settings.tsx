@@ -9,7 +9,7 @@ import { PrivacySafeguards } from "@/components/facility";
 import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
-import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DISTRICT, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, bathroomGroups, classLine, findTeacher, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
+import { ADMIN_STAFF, DEFAULT_CAPACITY, DOORWAY_SENSORS, DISTRICT, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, bathroomGroups, classLine, findTeacher, floorShort, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
 import { PERMISSION_GROUPS, describeSettingsChange } from "@/lib/settings-history";
 import { IDLE_CHOICES, TWO_STEP_TEXT, idleText, signInRules } from "@/lib/sign-in-rules";
 import { lingerMinutes } from "@/lib/zones";
@@ -690,7 +690,7 @@ function PermissionsCategory() {
         <Card key={g.title} title={g.title} icon={g.title === "Students" ? GraduationCap : Users} subtitle={g.title === "Substitutes" ? `Applies during coverage mode (${SUBSTITUTES.join(", ")})` : undefined}>
           <div className="divide-y divide-line">
             {g.items.map((it) => (
-              <Toggle key={it.key} label={it.label} description={it.description} checked={perms[it.key]} onChange={(v) => toggle(it.key, it.label, g.title, v)} />
+              <Toggle key={it.key} label={it.label} description={it.description} checked={perms[it.key] ?? false} onChange={(v) => toggle(it.key, it.label, g.title, v)} />
             ))}
           </div>
         </Card>
@@ -734,7 +734,8 @@ function PrivacyCategory() {
       "Numbers, events and sensor accuracy",
     ],
     ["Change history", "No access", "No access", "Read only (append-only)"],
-    ["Camera images", "None exist", "None exist", "None exist"],
+    ["Camera images and video", "Never reach RealPass", "Never reach RealPass", "Never reach RealPass"],
+    ["Whose a finished bathroom pass was", "Own passes of today", "Hidden after 15 minutes, erased after a day", "Hidden after 15 minutes, erased after a day"],
   ];
   return (
     <div className="space-y-6">
@@ -808,7 +809,7 @@ function PrivacyCategory() {
           <PrivacySafeguards columns={2} />
         </div>
         <p className="mt-3 text-xs text-ink-3">
-          These safeguards are part of the design and cannot be turned off: cameras and sensors only in public hallways, stairwells and outside bathroom entrances, never inside; no images stored; no facial recognition or
+          These safeguards are part of the design and cannot be turned off: cameras only in shared areas such as hallways and stairwells, never in or at the entrance of a bathroom; bathrooms only have a doorway sensor without a camera; no images stored; no facial recognition or
           biometrics; counts are never matched to a pass or a student.
         </p>
       </Card>
@@ -920,8 +921,8 @@ function DemoControls() {
         />
         <Toggle label="Background school activity" description="Other classes request, receive and return passes on their own." checked={s.backgroundActivity} onChange={(v) => actions.updateSettings({ backgroundActivity: v }, "Changed from demo controls")} />
         <Toggle
-          label="Simulated camera analytics feed"
-          description={`Generates anonymous entry and exit counts for the simulated hallway cameras (${CAMERAS.map((c) => c.id).join(", ")}).`}
+          label="Simulated sensors and cameras"
+          description={`Makes up anonymous counts for the simulated doorway sensors (${DOORWAY_SENSORS.map((c) => c.id).join(", ")}) and the simulated hallway cameras.`}
           checked={s.cameraFeedRunning}
           onChange={(v) =>
             actions.updateSettings({ cameraFeedRunning: v }, "Changed from demo controls")
@@ -974,7 +975,7 @@ function ProfileCard() {
     rows = [
       ["Name", caps.substitute ? `${caps.substitute} (substitute for ${t.displayName})` : t.displayName],
       ["Subject", t.subject],
-      ["Room", `${t.room} · floor ${t.floor}`],
+      ["Room", `${t.room} · ${floorShort(t.floor).toLowerCase()}`],
       ["School", state.settings.general.schoolName],
     ];
   } else if (state.role === "monitor") {

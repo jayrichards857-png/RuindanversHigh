@@ -7,7 +7,7 @@
  * Demo codes are NOT credentials. They open a demo school with fictional data
  * only. Real schools sign in with email and password through an invitation.
  */
-import { TEMPLATE_DIRECTORY, makeLocalizer, type SchoolDirectory } from "./school";
+import { TEMPLATE_DIRECTORY, areasOf, makeLocalizer, type SchoolDirectory } from "./school";
 import type { FacilityId, Settings } from "./types";
 
 export const DEMO_CODES = ["RPS-DEMO-1042", "RPS-DEMO-2085", "RPS-DEMO-3016"] as const;
@@ -34,7 +34,7 @@ interface DemoSchoolSpec {
   substitutes?: string[];
   /** 50 students in template roster order: [first, last]. Restroom use follows the template. */
   students?: [string, string][];
-  cameraNames?: [string, string, string];
+  doorwayNames?: [string, string, string];
   sensorNames?: [string, string, string];
   /** Hallway camera watch areas in template order (four per floor): [name, area, view]. */
   zoneNames?: [string, string, string][];
@@ -91,7 +91,7 @@ const SPECS: DemoSchoolSpec[] = [
       ["Talia", "Brandt"], ["Sky", "Hartley"], ["Daphne", "Rowe"], ["Elliot", "Crane"], ["Wren", "Ashby"], ["Hugo", "Barrett"],
       ["Paige", "Wilder"], ["Malik", "Freeman"], ["Yara", "Mansour"], ["Gavin", "Reilly"], ["Lucia", "Ferrante"], ["Isaiah", "Booker"],
     ],
-    cameraNames: ["North hall, facing Rooms 104–106", "Main hall, facing Rooms 204–206", "South hall, facing Rooms 304–308"],
+    doorwayNames: ["North hall, by Rooms 104–106", "Main hall, by Rooms 204–206", "South hall, by Rooms 304–308"],
     sensorNames: ["North stairwell", "Main stairwell", "South wing hallway"],
     zoneNames: [
       ["Gym hallway", "in the gym hallway", "Looking down the first-floor hall toward the gym doors"],
@@ -156,7 +156,7 @@ const SPECS: DemoSchoolSpec[] = [
       ["Elsie", "Thornton"], ["Sage", "Morrow"], ["Tamsin", "Wolfe"], ["Hector", "Ybarra"], ["Willa", "Corbett"], ["Nico", "Albrecht"],
       ["Freya", "Lindahl"], ["Damon", "Foley"], ["Leona", "Mwangi"], ["Caspian", "Reed"], ["Ines", "Carvalho"], ["Abel", "Strand"],
     ],
-    cameraNames: ["Harbor wing, facing Rooms 110–112", "Atrium hall, facing Rooms 210–212", "Upper hall, facing Rooms 310–316"],
+    doorwayNames: ["Harbor wing, by Rooms 110–112", "Atrium hall, by Rooms 210–212", "Upper hall, by Rooms 310–316"],
     sensorNames: ["Harbor stairwell", "Atrium stairwell", "Upper west hallway"],
     zoneNames: [
       ["Atrium hallway", "in the atrium hallway", "Looking across the first-floor atrium hall"],
@@ -265,12 +265,13 @@ export function demoDirectory(code: DemoCode): SchoolDirectory {
       return { ...st, firstName: first, lastName: last };
     });
   }
-  if (spec.cameraNames) dir.cameras = T.cameras.map((c, i) => ({ ...c, location: spec.cameraNames![i] }));
+  if (spec.doorwayNames) dir.doorwaySensors = T.doorwaySensors.map((c, i) => ({ ...c, location: spec.doorwayNames![i] }));
   if (spec.zoneNames) dir.zones = T.zones.map((z, i) => ({ ...z, name: spec.zoneNames![i][0], area: spec.zoneNames![i][1], view: spec.zoneNames![i][2] }));
+  dir.areas = areasOf(dir.zones);
   if (spec.sensorNames) dir.sensors = T.sensors.map((x, i) => ({ ...x, name: spec.sensorNames![i], area: spec.sensorNames![i].toLowerCase() }));
   dir.facilities = T.facilities.map((f) => {
-    const cam = dir.cameras.find((c) => c.floor === f.floor)!;
-    return { ...f, cameraLocation: cam.location, currentLift: spec.lift?.[f.id] ?? f.currentLift };
+    const set = dir.doorwaySensors.find((c) => c.floor === f.floor)!;
+    return { ...f, sensorLocation: set.location, currentLift: spec.lift?.[f.id] ?? f.currentLift };
   });
   const localize = makeLocalizer(map) ?? ((t: string) => t);
   if (map.length) dir.chatStaff = T.chatStaff.map((c) => ({ name: localize(c.name), role: c.role }));

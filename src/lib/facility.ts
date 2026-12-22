@@ -10,7 +10,7 @@
 import { poisson, skewed, type Rng } from "./random";
 import { demandFactor, minuteOfDay } from "./schedule";
 import { DWELL_MEDIAN_MIN, type FacilityMeta } from "./school";
-import type { CameraEvent, FacilityState, OccupancySample } from "./types";
+import type { CountEvent, FacilityState, OccupancySample, SensorFeed } from "./types";
 
 const MIN = 60_000;
 const DWELL_MEAN_MIN = DWELL_MEDIAN_MIN * Math.exp(0.4 ** 2 / 2);
@@ -72,7 +72,7 @@ export function advanceFacility(
   let entriesToday = state.entriesToday;
   let exitsToday = state.exitsToday;
   const history = state.history.slice();
-  const newEvents: CameraEvent[] = [];
+  const newEvents: CountEvent[] = [];
 
   const STEP = 5_000;
   for (let t = from; t < to; t += STEP) {
@@ -230,7 +230,7 @@ export function peakOccupancy(history: OccupancySample[], fromMs = 0): { value: 
  * Records an anonymous correction event and resets the reconciliation counter.
  */
 export function correctFacility(state: FacilityState, observed: number, at: number, seq: number): FacilityState {
-  const event: CameraEvent = { id: `${state.id}-c${seq}`, at, facilityId: state.id, direction: "correction", occupancyAfter: observed };
+  const event: CountEvent = { id: `${state.id}-c${seq}`, at, facilityId: state.id, direction: "correction", occupancyAfter: observed };
   const history = state.history.slice();
   const last = history[history.length - 1];
   if (last) history[history.length - 1] = { ...last, occupancy: observed };
@@ -239,17 +239,33 @@ export function correctFacility(state: FacilityState, observed: number, at: numb
 
 export type Confidence = { level: import("./types").ConfidenceLevel; reasons: string[] };
 
-/** How much to trust the current estimate, from reconciliation signals only. */
-export function estimateConfidence(state: FacilityState, now: number, running: boolean): Confidence {
+const QUIET_LIMIT = 12 * MIN;
+
+/**
+ * How much to trust the current estimate: is the sensor working, and do its
+ * counts add up? A working sensor that counts nobody is quiet, not broken.
+ */
+export function estimateConfidence(state: FacilityState, now: number, running: boolean, feed: SensorFeed = "unknown"): Confidence {
   const reasons: string[] = [];
-  if (!running || state.pausedSince) return { level: "insufficient", reasons: ["Simulated feed paused — no new crossings are being counted"] };
+  if (!running || state.pausedSince) return { level: "insufficient", reasons: ["Simulated sensors paused — no new crossings are being counted"] };
+  if (feed === "none") return { level: "insufficient", reasons: ["No doorway sensor has reported for this bathroom"] };
+  if (feed === "offline") return { level: "insufficient", reasons: ["The doorway sensor stopped reporting"] };
   const lastEvent = state.events.find((e) => e.direction !== "correction");
-  if (!lastEvent || now - lastEvent.at > 12 * MIN) return { level: "insufficient", reasons: ["No crossings counted in the last 12 minutes"] };
+  // Without heartbeats, quiet and broken look the same, so quiet can't be trusted.
+  if (feed === "unknown" && (!lastEvent || now - lastEvent.at > QUIET_LIMIT)) return { level: "insufficient", reasons: ["No crossings counted in the last 12 minutes, and this sensor doesn't report whether it is working"] };
+  if (feed === "catching-up") return { level: "low", reasons: ["The sensor was offline and is still sending what it counted"] };
   const drift = state.adjustments;
   const recentAdjust = state.lastAdjustmentAt && now - state.lastAdjustmentAt < 10 * MIN;
   if (drift >= 3) reasons.push(`${drift} impossible counts reconciled since the last correction`);
   if (recentAdjust) reasons.push("Count adjusted in the last 10 minutes");
   if (drift >= 3 || (recentAdjust && drift >= 2)) return { level: "low", reasons };
   if (drift >= 1) return { level: "medium", reasons: reasons.length ? reasons : [`${drift} impossible count reconciled since the last correction`] };
+  // Every counting day starts at zero. That is an assumption until someone has been counted or has looked.
+  if (!lastEvent && !state.lastCorrectionAt) return { level: "medium", reasons: ["The sensor is working and has counted nobody since the count restarted"] };
   return { level: "high", reasons: ["Entries and exits reconcile cleanly"] };
+}
+
+/** The same bathroom at the start of a new counting day: zero inside, nothing counted yet. */
+export function newCountingDay(state: FacilityState, day: { key: string; began: number }): FacilityState {
+  return { id: state.id, occupancy: 0, entriesToday: 0, exitsToday: 0, history: [], events: [], discrepancy: 0, adjustments: 0, day: day.key, dayBegan: day.began };
 }

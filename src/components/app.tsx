@@ -17,7 +17,9 @@ import { AuditLogView } from "@/views/audit";
 import { BathroomIntelligenceView } from "@/views/bathrooms";
 import { BuildingView } from "@/views/building";
 import { ChatView } from "@/views/chat";
+import { CamerasView } from "@/views/cameras";
 import { HallwaysView } from "@/views/hallways";
+import { SecureView } from "@/views/secure";
 import { MonitorView } from "@/views/monitor";
 import { PeopleView } from "@/views/people";
 import { PoliciesView } from "@/views/policies";
@@ -246,13 +248,15 @@ function Routed() {
         <MyClassView />
       ) : view === "chat" ? (
         <ChatView />
+      ) : view === "secure" ? (
+        <SecureView />
       ) : view === "preferences" ? (
         <SettingsView />
       ) : (
         <TeacherDashboard onNavigate={navigate} />
       );
   } else if (role === "monitor") {
-    content = view === "preferences" ? <SettingsView /> : <MonitorView />;
+    content = view === "preferences" ? <SettingsView /> : view === "secure" ? <SecureView /> : <MonitorView />;
   } else {
     const ADMIN: Partial<Record<typeof view, React.ReactNode>> = {
       "active-passes": <AdminPassesView />,
@@ -261,6 +265,8 @@ function Routed() {
       building: <BuildingView />,
       "bathroom-intelligence": <BathroomIntelligenceView />,
       hallways: <HallwaysView onNavigate={navigate} />,
+      cameras: <CamerasView />,
+      secure: <SecureView />,
       people: <PeopleView />,
       chat: <ChatView />,
       analytics: <AnalyticsView />,

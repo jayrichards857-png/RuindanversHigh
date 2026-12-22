@@ -7,11 +7,12 @@ import { EmptyBoard, Greeting, KindFilter, PassTile, RequestTile, TileGrid } fro
 import { useInspector } from "@/components/inspector";
 import { OpsStatusBadge, PassActions } from "@/components/pass-actions";
 import { PassCheckDialog } from "@/components/pass-check";
+import { NamesNotKept } from "@/components/passes";
 import { Avatar, Button, Card, EmptyState, FloorDot, PageHeader, PassStatusBadge, Segmented, cx } from "@/components/ui";
 import { formatClock, formatMinutes, formatTimer, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs, isUnverified } from "@/lib/passes";
 import { operationalStatus, passLimitMin } from "@/lib/policy";
-import { BATHROOM_IDS, PERSONA, getDestination, getStudent, getTeacher } from "@/lib/school";
+import { BATHROOM_IDS, FLOORS, PERSONA, floorShort, getDestination, getStudent, getTeacher } from "@/lib/school";
 import type { DestinationKind, Pass, View } from "@/lib/types";
 import { SetupList } from "@/components/setup-list";
 import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
@@ -124,7 +125,7 @@ export function AdminPassesView() {
   const now = useNow();
   const inspector = useInspector();
   const [filter, setFilter] = useState<Filter>("active");
-  const [floor, setFloor] = useState<"all" | "1" | "2" | "3">("all");
+  const [floor, setFloor] = useState("all");
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<DestinationKind | "all">("all");
 
@@ -141,6 +142,7 @@ export function AdminPassesView() {
 
   const q = query.trim().toLowerCase();
   const rows = groups[filter]
+    .filter((p) => p.studentId)
     .filter((p) => floor === "all" || String(getDestination(p.destinationId).floor) === floor)
     .filter((p) => {
       if (!q) return true;
@@ -177,15 +179,13 @@ export function AdminPassesView() {
             ]}
           />
         </div>
-        <Segmented<"all" | "1" | "2" | "3">
+        <Segmented
           label="Destination floor"
           value={floor}
           onChange={setFloor}
           options={[
             { value: "all", label: "All floors" },
-            { value: "1", label: "Floor 1" },
-            { value: "2", label: "Floor 2" },
-            { value: "3", label: "Floor 3" },
+            ...FLOORS.map((f) => ({ value: String(f.number), label: floorShort(f.number) })),
           ]}
         />
         <label className="relative ml-auto w-full sm:w-64">
@@ -285,6 +285,7 @@ export function AdminPassesView() {
             <EmptyState icon={Search} title="No passes match these filters" body="Try another status, floor or search term." />
           </div>
         )}
+        {filter === "completed" && <NamesNotKept n={groups.completed.filter((p) => !p.studentId).length} className="border-t border-line px-4 py-3" />}
       </Card>
       )}
     </>

@@ -1,20 +1,22 @@
 "use client";
 
-import { Ban, Building2, CircleCheck, DoorOpen, Pencil, School } from "lucide-react";
+import { Ban, Building2, CircleCheck, DoorOpen, LayoutPanelTop, Pencil, School } from "lucide-react";
 import { Fragment, useState } from "react";
+import { BuildingLayout } from "@/components/building-layout";
 import { GroupRow } from "@/components/destination";
 import { useInspector } from "@/components/inspector";
 import { Field, Modal, Select, Tabs, TextInput, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, FloorDot, LevelBadge, PageHeader, cx, type Tone } from "@/components/ui";
+import { sortFloors } from "@/lib/building";
 import { formatClock } from "@/lib/format";
 import { classLimitFor, operationalStatus } from "@/lib/policy";
-import { DESTINATIONS, FLOOR_LABEL, GENDER_LABEL, KIND_LABEL, currentTeachers, getDestination, placeGroups } from "@/lib/school";
-import type { DestinationPolicy, FloorId } from "@/lib/types";
+import { BUILDINGS, DESTINATIONS, FLOORS, FLOOR_LABEL, GENDER_LABEL, KIND_LABEL, currentTeachers, getDestination, placeGroups } from "@/lib/school";
+import type { DestinationPolicy } from "@/lib/types";
 import { takeSection } from "@/state/prefill";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 
-type Tab = "floors" | "destinations" | "classrooms";
+type Tab = "floors" | "destinations" | "classrooms" | "layout";
 const STATUS_LABEL: Record<DestinationPolicy["status"], string> = { available: "Available", unavailable: "Temporarily unavailable", closed: "Closed" };
 const STATUS_TONE: Record<DestinationPolicy["status"], Tone> = { available: "good", unavailable: "warn", closed: "crit" };
 
@@ -39,7 +41,7 @@ export function BuildingView() {
   const [statusFor, setStatusFor] = useState<string | null>(null);
   return (
     <>
-      <PageHeader title="Building" description="Floors, destinations and classrooms. Edit limits, approval rules and availability; every change applies to all roles at once and is recorded in the change history." />
+      <PageHeader title="Building" description="Floors, bathrooms, shared areas, destinations and classrooms. Edit limits, approval rules and availability; every change applies to all roles at once and is recorded in the change history." />
       <Tabs<Tab>
         label="Building sections"
         value={tab}
@@ -48,11 +50,13 @@ export function BuildingView() {
           { value: "floors", label: "Floors", icon: Building2 },
           { value: "destinations", label: "Destinations", icon: DoorOpen, count: DESTINATIONS.length },
           { value: "classrooms", label: "Classrooms", icon: School, count: currentTeachers().length },
+          { value: "layout", label: "Building layout", icon: LayoutPanelTop },
         ]}
       />
       {tab === "floors" && <FloorsTab onStatus={setStatusFor} />}
       {tab === "destinations" && <DestinationsTab onEdit={setEditing} onStatus={setStatusFor} />}
       {tab === "classrooms" && <ClassroomsTab />}
+      {tab === "layout" && <BuildingLayout />}
       {editing && <EditDestination id={editing} onClose={() => setEditing(null)} />}
       {statusFor && <StatusDialog id={statusFor} onClose={() => setStatusFor(null)} />}
     </>
@@ -66,7 +70,7 @@ function FloorsTab({ onStatus }: { onStatus: (id: string) => void }) {
   const inspector = useInspector();
   return (
     <div className="grid gap-6 xl:grid-cols-3">
-      {([1, 2, 3] as FloorId[]).map((floor) => {
+      {sortFloors(FLOORS, BUILDINGS).map(({ number: floor }) => {
         const dests = DESTINATIONS.filter((d) => d.floor === floor);
         const rooms = currentTeachers().filter((t) => t.floor === floor);
         const toFloor = state.passes.filter((p) => p.status === "active" && getDestination(p.destinationId).floor === floor);

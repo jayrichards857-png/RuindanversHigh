@@ -5,15 +5,16 @@ import { useState } from "react";
 import { WatchAreaView } from "@/components/watch-area-view";
 import { useToast } from "@/components/overlay";
 import { PassCheckDialog } from "@/components/pass-check";
+import { AreaBadge } from "@/components/area-status";
 import { PrivacySafeguards, SimulationBanner } from "@/components/facility";
 import { Badge, Button, Card, EmptyState, LevelBadge, PageHeader, Segmented, StatTile, cx } from "@/components/ui";
 import { formatClock } from "@/lib/format";
 import { blockAt } from "@/lib/schedule";
-import { CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, getFacility } from "@/lib/school";
+import { DOORWAY_SENSORS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, getFacility } from "@/lib/school";
 import type { CongestionLevel, FloorId, OpsAlert, View, WatchZone, ZoneState } from "@/lib/types";
 import { crossingsLast30, inView, lingerMinutes, lingering } from "@/lib/zones";
-import { useDemo, useFacilities, useNow, useSession, useWatchAreas, type FacilityView } from "@/state/demo";
-import { CONFIDENCE_META, CameraPanel } from "./bathrooms";
+import { useAreas, useDemo, useFacilities, useNow, useSession, useWatchAreas, type FacilityView } from "@/state/demo";
+import { CONFIDENCE_META, DoorwayPanel } from "./bathrooms";
 
 const MIN = 60_000;
 const RANK: Record<CongestionLevel, number> = { normal: 0, busy: 1, congested: 2 };
@@ -57,7 +58,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
 
   const toggleFeed = () => {
     actions.updateSettings({ cameraFeedRunning: !feedOn });
-    toast(feedOn ? "Simulated camera feed paused." : "Simulated camera feed resumed.", "info");
+    toast(feedOn ? "Simulated sensors paused." : "Simulated sensors resumed.", "info");
   };
 
   const status = !simulated
@@ -65,8 +66,8 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
       ? { value: "On", sub: `${monitored.length} of ${FACILITIES.length} entrances reporting`, tone: "good" as const, icon: CircleCheck }
       : { value: "Off", sub: "No doorway sensor connected", tone: "navy" as const, icon: Cable }
     : running
-      ? { value: "Running", sub: "Simulated feeds", tone: "good" as const, icon: Activity }
-      : { value: "Paused", sub: state.settings.simulationPaused ? "Demo simulation paused" : "Simulated feed paused", tone: "warn" as const, icon: Pause };
+      ? { value: "Running", sub: "Simulated sensors", tone: "good" as const, icon: Activity }
+      : { value: "Paused", sub: state.settings.simulationPaused ? "Demo simulation paused" : "Simulated sensors paused", tone: "warn" as const, icon: Pause };
 
   return (
     <>
@@ -77,7 +78,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
           simulated && (
             <>
               <Button variant="secondary" icon={feedOn ? Pause : Play} onClick={toggleFeed}>
-                {feedOn ? "Pause camera feed" : "Resume camera feed"}
+                {feedOn ? "Pause simulated sensors" : "Resume simulated sensors"}
               </Button>
               <Button variant="secondary" icon={RotateCcw} onClick={() => setConfirmReset(true)}>
                 Reset demo
@@ -131,6 +132,8 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
 
       {zones.length > 0 && <WatchAreas zones={zones} states={watch ?? {}} running={running} limit={limit} inClass={inClass} />}
 
+      {!simulated && <AreasNow onNavigate={onNavigate} />}
+
       <section className="mt-8" aria-labelledby="review-h">
         <h2 id="review-h" className="font-display text-lg font-semibold text-ink">
           Alerts needing staff review
@@ -161,21 +164,21 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         )}
       </section>
 
-      {simulated && CAMERAS.length > 0 && (
+      {simulated && DOORWAY_SENSORS.length > 0 && (
         <section className="mt-8" aria-labelledby="feeds-h">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="feeds-h" className="font-display text-lg font-semibold text-ink">
-              Bathroom entrance cameras
+              Bathroom doorway sensors
             </h2>
             <Badge tone="warn">Simulated</Badge>
             {!running && <Badge tone="muted">Paused</Badge>}
           </div>
           <p className="mb-3 text-[13px] text-ink-3">
-            Drawn by RealPass, not video. Each fictional camera looks down a public hallway at bathroom entrances. A dot appears when someone crosses the count line. No one is identified and no image is stored.
+            Two light beams at each bathroom door count people in and out. There is no camera at a bathroom or its entrance.
           </p>
           <div className="grid gap-4 xl:grid-cols-3">
-            {CAMERAS.map((c) => (
-              <CameraPanel key={c.id} cameraId={c.id} floor={c.floor} location={c.location} running={running} />
+            {DOORWAY_SENSORS.map((c) => (
+              <DoorwayPanel key={c.id} sensorId={c.id} floor={c.floor} location={c.location} running={running} />
             ))}
           </div>
         </section>
@@ -207,9 +210,9 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         <Card title="What is monitored" icon={Cctv}>
           <ul className="space-y-2 text-[13px] text-ink-2">
             {simulated &&
-              CAMERAS.map((c) => (
+              DOORWAY_SENSORS.map((c) => (
                 <li key={c.id} className="flex gap-2">
-                  <span className="font-mono text-xs font-semibold text-ink">{c.id}</span> {FLOOR_LABEL[c.floor]} bathroom entrance hallway · {c.location} (simulated)
+                  <span className="font-mono text-xs font-semibold text-ink">{c.id}</span> {FLOOR_LABEL[c.floor]} bathroom doors · {c.location} (simulated light beams, no camera)
                 </li>
               ))}
             {zones.map((z) => (
@@ -244,12 +247,12 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         <Card title="Privacy rules" icon={ShieldCheck}>
           <PrivacySafeguards />
           <ul className="mt-4 space-y-1.5 border-t border-line pt-3 text-[13px] text-ink-2">
-            <li>· No cameras inside bathrooms or private spaces.</li>
+            <li>· No cameras in bathrooms, at bathroom entrances or in other private spaces.</li>
             <li>· No facial recognition and no biometric identification.</li>
             <li>· No identifying individual students from anonymous footage, and no guessing from someone&apos;s body or build whether they are a student.</li>
             <li>· Hallway cameras only watch public hallways and stairwells. A person staying in an area is a reason to walk by, not proof of anything.</li>
             <li>· No automatic discipline decisions.</li>
-            <li>· Raw video is not kept by default.</li>
+            <li>· Video is never kept, and never leaves the gateway at the school.</li>
             <li>· A real deployment needs school authorization, a privacy review, notice to families and an approved retention policy.</li>
           </ul>
         </Card>
@@ -269,6 +272,49 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         />
       )}
     </>
+  );
+}
+
+/** Real schools: what the cameras and sensors in shared areas say. Never that a place is empty. */
+function AreasNow({ onNavigate }: { onNavigate: (v: View) => void }) {
+  const areas = useAreas().filter((a) => a.kind !== "bathroom");
+  const watched = areas.filter((a) => a.sources > 0);
+  return (
+    <section className="mt-8" aria-labelledby="now-h">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="now-h" className="font-display text-lg font-semibold text-ink">
+            Shared areas right now
+          </h2>
+          <p className="text-[13px] text-ink-3">When a camera notices nobody, the answer is &ldquo;unknown&rdquo;. It never proves that a place is empty.</p>
+        </div>
+        <Button variant="secondary" icon={Cctv} onClick={() => onNavigate("cameras")}>
+          Cameras and sensors
+        </Button>
+      </div>
+      {watched.length ? (
+        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {watched.map((a) => (
+            <li key={a.id} className="rounded-xl border border-line bg-white p-3" aria-label={a.name}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-ink">{a.name}</div>
+                  <div className="text-xs text-ink-3">{FLOOR_LABEL[a.floor]}</div>
+                </div>
+                <AreaBadge status={a.status} />
+              </div>
+              <p className="mt-1.5 text-[13px] text-ink-2">
+                {a.basis}
+                {a.crowded && <strong className="text-warn-ink"> Crowded.</strong>}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState icon={Cctv} title="No shared area is watched" body="That is fine: RealPass works without cameras. An administrator can connect them under Cameras and sensors." />
+      )}
+      {watched.length > 0 && watched.length < areas.length && <p className="mt-2 text-[13px] text-ink-3">Not watched: {areas.filter((a) => !a.sources).map((a) => a.name).join(", ")}.</p>}
+    </section>
   );
 }
 
@@ -311,7 +357,7 @@ function TrafficTable({ rows, simulated }: { rows: FacilityView[]; simulated: bo
               <tr key={f.id} className="border-t border-line">
                 <th scope="row" className="px-4 py-2 text-left font-medium text-ink">
                   {getFacility(f.id).name}
-                  <span className="block text-[11px] font-normal text-ink-3">{simulated ? getFacility(f.id).cameraId : "Doorway counter"}</span>
+                  <span className="block text-[11px] font-normal text-ink-3">{simulated ? getFacility(f.id).sensorId : "Doorway sensor"}</span>
                 </th>
                 <td className="tabular px-3 py-2 text-right">{f.entriesLast30}</td>
                 {simulated && <td className="tabular px-3 py-2 text-right text-ink-3">{Math.max(1, Math.round(f.expectedLast30))}</td>}
@@ -533,14 +579,14 @@ function HardwareCard({ simulated, demo, onNavigate }: { simulated: boolean; dem
         <li>Get school approval and complete a privacy review.</li>
         <li>Create a device key for the entrances the sensor covers.</li>
         <li>
-          The sensor sends counts to <code className="rounded bg-canvas px-1 font-mono text-[12px]">POST /api/hardware/occupancy</code> with its key.
+          The sensor sends its counts to <code className="rounded bg-canvas px-1 font-mono text-[12px]">POST /api/edge/events</code>, and says that it works to <code className="rounded bg-canvas px-1 font-mono text-[12px]">/api/edge/heartbeat</code>, with its key.
         </li>
       </ol>
       {demo || simulated ? (
-        <p className="mt-3 rounded-lg bg-canvas px-3 py-2 text-[13px] text-ink-3">Demo schools use simulated counts only, so device keys can&apos;t be created here. Real schools add them under People and devices.</p>
+        <p className="mt-3 rounded-lg bg-canvas px-3 py-2 text-[13px] text-ink-3">Demo schools use simulated counts only, so device keys can&apos;t be created here. Real schools add them under Cameras and sensors.</p>
       ) : (
-        <Button variant="secondary" className="mt-3" icon={Cable} onClick={() => onNavigate("people")}>
-          Manage device keys
+        <Button variant="secondary" className="mt-3" icon={Cable} onClick={() => onNavigate("cameras")}>
+          Manage devices
         </Button>
       )}
     </Card>
@@ -555,7 +601,7 @@ function ResetConfirm({ schoolName, shared, onClose, onConfirm }: { schoolName: 
           Reset {schoolName}?
         </h2>
         <p className="mt-1 text-sm text-ink-2">
-          Passes, alerts, camera counts and settings for this demo school go back to their starting state.{shared ? " Everyone using this demo school sees the reset." : ""} Other schools are not affected.
+          Passes, alerts, simulated counts and settings for this demo school go back to their starting state.{shared ? " Everyone using this demo school sees the reset." : ""} Other schools are not affected.
         </p>
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

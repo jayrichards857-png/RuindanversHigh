@@ -16,6 +16,8 @@ export type View =
   | "building"
   | "bathroom-intelligence"
   | "hallways"
+  | "cameras"
+  | "secure"
   | "people"
   | "chat"
   | "analytics"
@@ -25,7 +27,8 @@ export type View =
   // everyone
   | "preferences";
 
-export type FloorId = 1 | 2 | 3;
+/** A floor's number at its school. Floors, bathrooms and areas are set up per school (lib/building.ts). */
+export type FloorId = number;
 
 /**
  * A simulated hallway camera's watch area: a public hallway or the space under
@@ -42,6 +45,8 @@ export interface WatchZone {
   area: string;
   /** Where the camera points. */
   view: string;
+  /** The area it watches (lib/building.ts). */
+  areaId: string;
 }
 
 /**
@@ -153,6 +158,7 @@ export interface PassEscalation {
 
 export interface Pass {
   id: string;
+  /** Empty once a bathroom pass is over and nobody needs to know whose it was (lib/bathroom-privacy.ts). */
   studentId: string;
   teacherId: string;
   destinationId: string;
@@ -228,11 +234,13 @@ export interface ActivityEvent {
   text: string;
 }
 
-export type FacilityId = "b1-boys" | "b1-girls" | "b2-boys" | "b2-girls" | "b3-boys" | "b3-girls" | "b3-neutral";
+/** A bathroom whose doorway can have a counter. The same id as its destination. */
+export type FacilityId = string;
 
 export type CongestionLevel = "normal" | "busy" | "congested";
 
-export interface CameraEvent {
+/** One anonymous crossing at a doorway counter, or a count set by staff. */
+export interface CountEvent {
   id: string;
   at: number;
   facilityId: FacilityId;
@@ -261,7 +269,7 @@ export interface FacilityState {
   /** One sample per school minute since first bell. */
   history: OccupancySample[];
   /** Most recent anonymous events, newest first. */
-  events: CameraEvent[];
+  events: CountEvent[];
   /**
    * Reconciliation: count adjustments the estimator had to make because the
    * raw entry/exit counts became impossible (below zero or above capacity).
@@ -275,7 +283,25 @@ export interface FacilityState {
   lastCorrectionAt?: number;
   /** School ms when the simulated feed was last paused (insufficient data). */
   pausedSince?: number;
+  /** Which counting day these numbers belong to (lib/schedule.ts), and when it began. Real schools only. */
+  day?: string;
+  dayBegan?: number;
+  /** School ms of the last crossing that came in. Later than its own time when a sensor was behind. */
+  seenAt?: number;
+  /** How the doorway sensor itself is doing. Worked out for each view, never stored. */
+  feed?: SensorFeed;
 }
+
+/**
+ * healthy: it says it is working, so quiet means quiet.
+ * catching-up: working, but still sending what it counted while offline.
+ * offline: it used to report and stopped.
+ * unknown: it never says how it is, so quiet and broken look the same.
+ * none: this bathroom has no counter.
+ */
+export type SensorFeed = "healthy" | "catching-up" | "offline" | "unknown" | "none";
+
+export type Reliability = "high" | "medium" | "low";
 
 /* ---------------------------- Alerts & audit ---------------------------- */
 
@@ -287,6 +313,9 @@ export type AlertType =
   | "pass-unresolved"
   | "return-unconfirmed"
   | "occupancy-unreliable"
+  | "sensor-offline"
+  | "camera-problem"
+  | "area-crowded"
   | "feed-paused"
   | "bathroom-activity"
   | "hallway-activity"
@@ -374,7 +403,12 @@ export type AuditAction =
   | "announcement.withdrawn"
   | "exception.created"
   | "exception.revoked"
-  | "alert.updated";
+  | "alert.updated"
+  | "secure.started"
+  | "secure.ended"
+  | "area.checked"
+  | "area.someone"
+  | "building.changed";
 
 export interface AuditEntry {
   id: string;
@@ -510,6 +544,8 @@ export interface Permissions {
   substituteViewHistory: boolean;
   studentSelfReturn: boolean;
   studentSeeOccupancy: boolean;
+  /** Teachers may mark a place verified empty after looking. Administrators and hall monitors always may. Missing = no. */
+  teacherCheckAreas?: boolean;
 }
 
 export interface PrivacySettings {
@@ -594,6 +630,24 @@ export interface Coverage {
   reason: string;
 }
 
+/** Emergency Secure Mode is on. An administrator starts and ends it. Nothing else can. */
+export interface SecureMode {
+  since: number;
+  by: string;
+  /** A practice. Everything works the same, and every screen says it is a drill. */
+  drill: boolean;
+  note?: string;
+}
+
+/** A named member of staff went somewhere, looked and found nobody. */
+export interface AreaCheck {
+  at: number;
+  by: string;
+  role: string;
+  /** Why it no longer counts. */
+  ended?: { at: number; why: string; by: string; someone?: boolean };
+}
+
 export interface DemoState {
   version: number;
   /** Multi-school foundation: every record in this state belongs to this school. */
@@ -623,5 +677,11 @@ export interface DemoState {
   chat: ChatMessage[];
   /** School ms each staff role last read the chat. */
   chatReadAt: Record<"teacher" | "admin", number>;
+  /** Missing = off. */
+  secure?: SecureMode;
+  /** The last check of each area or bathroom, by id. */
+  checks?: Record<string, AreaCheck>;
+  /** Passes of today that a screen no longer shows by name, per student. For daily limits. Never stored (lib/bathroom-privacy.ts). */
+  hiddenToday?: Record<string, number>;
   seq: number;
 }

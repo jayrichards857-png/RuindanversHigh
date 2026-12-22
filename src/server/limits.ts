@@ -44,6 +44,10 @@ export const LIMITS = {
   provider: { max: 600, windowMs: 15 * MIN },
   /** Demo sessions opened from one address. */
   demo: { max: 300, windowMs: 15 * MIN },
+  /** Messages from one doorway sensor or gateway. A healthy one sends far fewer. */
+  device: { max: 240, windowMs: MIN },
+  /** Sign-up codes for gateways that don't exist, from one address. */
+  enroll: { max: 20, windowMs: 15 * MIN },
 } as const;
 type Limit = keyof typeof LIMITS;
 
@@ -67,9 +71,9 @@ const keyOf = (limit: Limit, who: string) => `${limit}:${sha256(who).slice(0, 32
 async function take(t: Tx, limit: Limit, who: string, now = Date.now()): Promise<{ wait: number; left: number }> {
   const { max, windowMs } = LIMITS[limit];
   const key = keyOf(limit, who);
-  await t.run("INSERT INTO rate_limits (key, count, window_start, expires_at) VALUES ($1, 0, $2, $3) ON CONFLICT (key) DO NOTHING", [key, now, now + windowMs]);
-  // Requests that arrive together, on any server, wait here for each other.
-  const row = (await t.one<{ count: number; window_start: number }>("SELECT count, window_start FROM rate_limits WHERE key = $1 FOR UPDATE", [key]))!;
+  // Requests that arrive together, on any server, wait here for each other. One statement, so a
+  // count that is being cleared at the same moment (a correct password) can't leave us without a row.
+  const row = (await t.one<{ count: number; window_start: number }>("INSERT INTO rate_limits (key, count, window_start, expires_at) VALUES ($1, 0, $2, $3) ON CONFLICT (key) DO UPDATE SET key = excluded.key RETURNING count, window_start", [key, now, now + windowMs]))!;
   const fresh = now - row.window_start >= windowMs;
   if (!fresh && row.count >= max) return { wait: row.window_start + windowMs - now, left: 0 };
   const count = fresh ? 1 : row.count + 1;
@@ -84,9 +88,15 @@ const forget = (t: Tx, limit: Limit, who: string) => t.run("DELETE FROM rate_lim
 export const takeForAccount = async (db: Db, limit: "forgot", account: string) => (await db.tx(null, (t) => take(t, limit, account))).wait === 0;
 
 /** Counts one use of something that is limited by address only. */
-export async function takeByAddress(db: Db, limit: "link" | "demo" | "forgot-address" | "page-error" | "provider", address: string, what: string) {
+export async function takeByAddress(db: Db, limit: "enroll" | "link" | "demo" | "forgot-address" | "page-error" | "provider", address: string, what: string) {
   const { wait } = await db.tx(null, (t) => take(t, limit, address));
   if (wait) throw new LimitError(what, wait);
+}
+
+/** Counts one message from a device. Also makes one device's messages wait for each other. */
+export async function takeForDevice(t: Tx, deviceId: string) {
+  const { wait } = await take(t, "device", deviceId);
+  if (wait) throw new LimitError("This device sends too often.", wait);
 }
 
 /* ------------------------ Checking a password ------------------------- */

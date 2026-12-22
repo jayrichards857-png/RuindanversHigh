@@ -25,6 +25,7 @@ export const PERMISSION_GROUPS: { title: "Teachers" | "Substitutes" | "Students"
       { key: "teacherGrantExtensions", label: "Extend passes", description: "Add time to an active pass." },
       { key: "teacherEndPasses", label: "End passes", description: "End a student's active pass from the classroom." },
       { key: "teacherSeeOccupancy", label: "See bathroom occupancy", description: "Show anonymous occupancy numbers, not just availability." },
+      { key: "teacherCheckAreas", label: "Mark places as checked and empty", description: "After going there and looking. Administrators and hall monitors always can." },
     ],
   },
   {
@@ -141,9 +142,9 @@ export function describeSettingsChange(prev: Settings, next: Settings): HistoryE
       ]));
     },
     permissions: () => {
-      const text = (v: boolean) => (v ? "Allowed" : "Not allowed");
+      const text = (v: boolean | undefined) => (v ? "Allowed" : "Not allowed");
       for (const g of PERMISSION_GROUPS) {
-        for (const { key, label } of g.items) if (prev.permissions[key] !== next.permissions[key]) add("permissions.changed", `${g.title}: ${label}`, text(prev.permissions[key]), text(next.permissions[key]));
+        for (const { key, label } of g.items) if ((prev.permissions[key] ?? false) !== (next.permissions[key] ?? false)) add("permissions.changed", `${g.title}: ${label}`, text(prev.permissions[key]), text(next.permissions[key]));
       }
     },
     privacy: () => {
@@ -164,11 +165,11 @@ export function describeSettingsChange(prev: Settings, next: Settings): HistoryE
       const text = (x: Settings) => x.setupDone?.map((k) => ({ school: "school information checked", schedule: "bell schedule checked", places: "places checked", rules: "pass rules checked", hidden: "list put away" })[k]).join(", ") || "Nothing checked yet";
       add("settings.changed", "Setup list", text(prev), text(next));
     },
-    lingerMinutes: () => add("settings.changed", "Hallway camera lingering limit", `${prev.lingerMinutes ?? 5} minutes`, `${next.lingerMinutes ?? 5} minutes`),
+    lingerMinutes: () => add("settings.changed", "Hallway lingering limit", `${prev.lingerMinutes ?? 5} minutes`, `${next.lingerMinutes ?? 5} minutes`),
     // Demo schools only
     autoDecideSeconds: () => add("settings.changed", "Simulated teacher response", `${prev.autoDecideSeconds || "Off"}`, `${next.autoDecideSeconds || "Off"}`),
     backgroundActivity: () => add("settings.changed", "Background school activity", onOff(prev.backgroundActivity), onOff(next.backgroundActivity)),
-    cameraFeedRunning: () => add("settings.changed", "Simulated camera feed", running(prev.cameraFeedRunning), running(next.cameraFeedRunning)),
+    cameraFeedRunning: () => add("settings.changed", "Simulated doorway sensors", running(prev.cameraFeedRunning), running(next.cameraFeedRunning)),
     simulationPaused: () => add("settings.changed", "Demo simulation", running(!prev.simulationPaused), running(!next.simulationPaused)),
     aiAlerts: () => add("settings.changed", "Simulated AI alerts", onOff(prev.aiAlerts), onOff(next.aiAlerts)),
   };

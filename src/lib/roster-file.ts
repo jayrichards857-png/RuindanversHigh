@@ -5,6 +5,7 @@
  * understood ("Student First Name", "given name", "GradeLevel"…). Nothing here
  * decides anything: the server checks every person again (src/server/roster.ts).
  */
+import { FLOORS } from "./school";
 export const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
 /** "201" and "b12" become "Room 201" and "Room B12"; "Library" stays. */
@@ -114,8 +115,8 @@ export function splitName(s: string): [string, string] {
 
 /** Most schools number rooms by floor: 214 is on floor 2. Only a first guess, and only for floors RealPass knows. */
 const floorFromRoom = (room: string) => {
-  const m = /^\D*([123])\d\d\D?$/.exec(room);
-  return m ? Number(m[1]) : undefined;
+  const n = Number(/^\D*(\d{1,2})\d\d\D?$/.exec(room)?.[1]);
+  return FLOORS.some((f) => f.number === n) ? n : undefined;
 };
 
 function readRole(s: string): FilePerson["role"] | "admin" | undefined {

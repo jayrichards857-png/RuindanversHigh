@@ -331,7 +331,9 @@ export function ActivePassRow({
 export function PassHistoryTable({ passes, showStudent, showTeacher, detailed }: { passes: Pass[]; showStudent?: boolean; showTeacher?: boolean; detailed?: boolean }) {
   const { state } = useDemo();
   const now = useNow();
+  const named = showStudent ? passes.filter((p) => p.studentId) : passes;
   return (
+    <>
     <div className="overflow-x-auto rounded-xl border border-line scroll-thin">
       <table className={cx("w-full border-collapse text-sm", detailed ? "min-w-[860px]" : "min-w-[640px]")}>
         <thead className="bg-canvas text-left text-xs text-ink-2">
@@ -348,7 +350,7 @@ export function PassHistoryTable({ passes, showStudent, showTeacher, detailed }:
           </tr>
         </thead>
         <tbody>
-          {passes.map((p) => {
+          {named.map((p) => {
             const st = getStudent(p.studentId);
             const dest = getDestination(p.destinationId);
             const status = displayStatus(p, now, state.settings);
@@ -406,6 +408,18 @@ export function PassHistoryTable({ passes, showStudent, showTeacher, detailed }:
         </tbody>
       </table>
     </div>
+    {named.length < passes.length && <NamesNotKept n={passes.length - named.length} />}
+    </>
+  );
+}
+
+/** Under a list of names: how many bathroom passes are not in it, and why. */
+export function NamesNotKept({ n, className }: { n: number; className?: string }) {
+  if (!n) return null;
+  return (
+    <p className={cx("mt-2 text-xs text-ink-3", className)}>
+      {n} finished bathroom {n === 1 ? "pass is" : "passes are"} not listed. RealPass stops showing whose they were 15 minutes after they end, so nobody has a bathroom history.
+    </p>
   );
 }
 

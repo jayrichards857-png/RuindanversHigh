@@ -12,10 +12,14 @@
  *    runs in this browser and is saved to localStorage only.
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { onScreen, type AreaView } from "@/lib/areas";
+import { withoutBathroomVisits } from "@/lib/bathroom-privacy";
 import type { Command } from "@/lib/commands";
 import { actorFor, chatIdentity } from "@/lib/actors";
 import { demoDirectory, demoSchoolSettings, type DemoCode } from "@/lib/demo-schools";
 import {
+  areasNow,
+  checkArea,
   checkRequest,
   correctOccupancy,
   createSim,
@@ -32,7 +36,7 @@ import {
 import { reducer, type Action, type Actor } from "@/lib/reducer";
 import type { ReportKind } from "@/lib/reports";
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
-import { PERSONA, applyDirectory, syncDirectory, type SchoolDirectory } from "@/lib/school";
+import { AREAS, PERSONA, applyDirectory, getDestination, syncDirectory, type SchoolDirectory } from "@/lib/school";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
 import type { Announcement, DemoState, DestinationPolicy, FacilityId, Role, Settings, StudentException, ZoneState } from "@/lib/types";
 import type { Snapshot } from "@/server/snapshot";
@@ -81,6 +85,12 @@ export interface DemoActions {
   askStaffToCheck: (alertId: string) => void;
   /** Hall monitors: tell the administrators about something they saw. */
   report: (r: { kind: ReportKind; placeId: string; note?: string; passId?: string }) => void;
+  /** Emergency Secure Mode. On a server nothing changes on the screen until the server has it. */
+  startSecureMode: (drill: boolean, note?: string) => void;
+  endSecureMode: (note?: string) => void;
+  /** "I went there and looked. Nobody is there." */
+  checkArea: (areaId: string) => void;
+  someoneThere: (areaId: string) => void;
   setPaused: (paused: boolean) => void;
   reset: () => void;
   visit: (key: string) => void;
@@ -124,6 +134,7 @@ const FacilityContext = createContext<Record<FacilityId, FacilityView> | null>(n
 const FacilityControlsContext = createContext<FacilityControls | null>(null);
 const SessionContext = createContext<SessionInfo | null>(null);
 const ZonesContext = createContext<Record<string, ZoneState> | null>(null);
+const AreasContext = createContext<AreaView[]>([]);
 
 export function useDemo() {
   const ctx = useContext(DemoContext);
@@ -156,6 +167,11 @@ export function useWatchAreas() {
   return useContext(ZonesContext);
 }
 
+/** What is known about every area and bathroom right now (lib/areas.ts). Empty for students. */
+export function useAreas() {
+  return useContext(AreasContext);
+}
+
 export function useSession() {
   const ctx = useContext(SessionContext);
   if (!ctx) throw new Error("useSession must be used inside <DemoProvider>");
@@ -173,7 +189,7 @@ function prepare(state: DemoState): DemoState {
 /* Actions: one definition for both backends                           */
 /* ------------------------------------------------------------------ */
 
-type Side = { kind: "chat-reply"; me: string } | { kind: "check-reply"; me: string; floor: number };
+type Side = { kind: "chat-reply"; me: string } | { kind: "check-reply"; me: string; floor: number } | { kind: "check-area"; areaId: string };
 
 interface ActionDeps {
   state: () => DemoState;
@@ -515,6 +531,10 @@ function buildActions(ref: DepsHolder): DemoActions {
         { kind: "check-reply", me: me.name, floor: req.floor },
       );
     },
+    startSecureMode: (drill, note) => d.exec([{ type: "SECURE_START", now: d.now(), actor: actor(), drill, note }], { type: "start-secure-mode", drill, note }),
+    endSecureMode: (note) => d.exec([{ type: "SECURE_END", now: d.now(), actor: actor(), note }], { type: "end-secure-mode", note }),
+    checkArea: (areaId) => d.exec([], { type: "check-area", areaId, wentAndLooked: true }, { kind: "check-area", areaId }),
+    someoneThere: (areaId) => d.exec([{ type: "SOMEONE_THERE", now: d.now(), actor: actor(), areaId, name: AREAS.find((a) => a.id === areaId)?.name ?? getDestination(areaId).name }], { type: "someone-there", areaId }),
     setPaused: (paused) =>
       d.exec(
         [
@@ -546,6 +566,7 @@ function Providers(props: {
   controls: FacilityControls;
   session: SessionInfo;
   zones: Record<string, ZoneState> | null;
+  areas: AreaView[];
   children: ReactNode;
 }) {
   const value = useMemo(() => ({ state: props.state, actions: props.actions }), [props.state, props.actions]);
@@ -555,7 +576,9 @@ function Providers(props: {
         <ClockContext.Provider value={props.now}>
           <FacilityControlsContext.Provider value={props.controls}>
             <FacilityContext.Provider value={props.views}>
-              <ZonesContext.Provider value={props.zones}>{props.children}</ZonesContext.Provider>
+              <ZonesContext.Provider value={props.zones}>
+                <AreasContext.Provider value={props.areas}>{props.children}</AreasContext.Provider>
+              </ZonesContext.Provider>
             </FacilityContext.Provider>
           </FacilityControlsContext.Provider>
         </ClockContext.Provider>
@@ -622,11 +645,15 @@ const POLL_MS = 2500;
 /** A student without a pass has nothing to wait for. Most open screens are theirs, so this is most of the load. */
 const QUIET_POLL_MS = 9000;
 const ENDED = "You were signed out. Please sign in again.";
+/** Shown only once the server has them. */
+const WAITS = new Set<Command["type"]>(["start-secure-mode", "end-secure-mode", "check-area", "someone-there"]);
 
 export function ServerDemoProvider({ initial, onExit, children }: { initial: Snapshot; onExit: (message?: string) => void; children: ReactNode }) {
   const [snap, setSnap] = useState(initial);
   const [state, setState] = useState(initial.state);
   const [notice, setNotice] = useState<string | null>(null);
+  /** When the server last answered, by its own clock. Places go back to "unknown" when that is too long ago. */
+  const [heard, setHeard] = useState(initial.serverNow);
   /** When the last good copy came, once the connection is lost. */
   const [lostSince, setLostSince] = useState<number | null>(null);
   const [initialSkew] = useState(() => initial.serverNow - Date.now());
@@ -650,6 +677,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
     skewRef.current = s.serverNow - Date.now();
     snapRef.current = s;
     stateRef.current = s.state;
+    setHeard(s.serverNow);
     setSnap(s);
     setState(s.state);
   }, []);
@@ -697,8 +725,10 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
         // The school just started requiring two-step sign-in: the start screen handles it.
         if (r.data.code === "two-step-setup") return window.location.reload();
         if (!r.ok) return;
-        if (r.data.unchanged) skewRef.current = r.data.serverNow! - Date.now();
-        else if (r.data.snapshot) accept(r.data.snapshot, r.data.version);
+        if (r.data.unchanged) {
+          skewRef.current = r.data.serverNow! - Date.now();
+          setHeard(r.data.serverNow!);
+        } else if (r.data.snapshot) accept(r.data.snapshot, r.data.version);
       } catch {
         if (!stop) missed(); // keep showing the last copy
       }
@@ -759,6 +789,8 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
     viewsRef.current = views;
   }, [views]);
 
+  const areas = useMemo(() => snap.sim.areas.map((a) => onScreen(a, now, heard + state.clockOffset)), [snap, now, heard, state.clockOffset]);
+
   const [{ holder: depsRef, actions }] = useState(createActions);
   useLayoutEffect(() => {
     depsRef.current = {
@@ -766,6 +798,8 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
       now: () => Date.now() + skewRef.current + stateRef.current.clockOffset,
       readings: () => readingsFrom(viewsRef.current),
       exec: (local, cmd) => {
+        // Nobody may think a school is in Secure Mode, or a place is checked, when only this screen says so.
+        if (cmd && WAITS.has(cmd.type)) return send(cmd);
         const next = local.reduce(reducer, stateRef.current);
         stateRef.current = next;
         setState(next);
@@ -815,7 +849,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   );
 
   return (
-    <Providers state={state} actions={actions} now={now} views={views} controls={controls} session={session} zones={snap.sim.zones ?? null}>
+    <Providers state={state} actions={actions} now={now} views={views} controls={controls} session={session} zones={snap.sim.zones ?? null} areas={areas}>
       {children}
       <SyncNotice message={notice} onClose={() => setNotice(null)} />
       {lostSince !== null && <LostNotice since={lostSince} />}
@@ -958,6 +992,12 @@ export function LocalDemoProvider({ code, role, resume = false, onExit, children
       exec: (local, _cmd, side) => {
         const w = worldRef.current;
         let sim = w.sim;
+        const t = Date.now() + w.state.clockOffset;
+        if (side?.kind === "check-area") {
+          const place = areasNow(w, t).find((a) => a.id === side.areaId);
+          if (place && !place.inView) set(checkArea(w, place, actorFor(w.state, w.state.role), t));
+          return;
+        }
         if (side?.kind === "chat-reply") sim = queueChatReply(sim, side.me, Date.now());
         if (side?.kind === "check-reply") sim = queueCheckReply(sim, side.me, side.floor, Date.now());
         set({ state: local.reduce(reducer, w.state), sim });
@@ -987,6 +1027,12 @@ export function LocalDemoProvider({ code, role, resume = false, onExit, children
     [set],
   );
 
+  // The same as a server shows (server/snapshot.ts).
+  const as = world.state.role;
+  const minute = Math.floor(now / MIN);
+  const shown = useMemo(() => withoutBathroomVisits(world.state, minute * MIN, as === "student" ? PERSONA.studentId : undefined), [world.state, minute, as]);
+  const areas = useMemo(() => (as === "student" ? [] : areasNow(world, now)), [world, now, as]);
+
   const session = useMemo<SessionInfo>(
     () => ({
       mode: "local",
@@ -1005,7 +1051,7 @@ export function LocalDemoProvider({ code, role, resume = false, onExit, children
   );
 
   return (
-    <Providers state={world.state} actions={actions} now={now} views={views} controls={controls} session={session} zones={world.state.role === "admin" ? (world.sim.zones ?? null) : null}>
+    <Providers state={shown} actions={actions} now={now} views={views} controls={controls} session={session} zones={world.state.role === "admin" ? (world.sim.zones ?? null) : null} areas={areas}>
       {children}
     </Providers>
   );

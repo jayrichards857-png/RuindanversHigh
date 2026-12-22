@@ -15,7 +15,7 @@ import {
 import type { ComponentProps, ReactNode } from "react";
 import { hashString } from "@/lib/random";
 import type { PassDisplayStatus } from "@/lib/passes";
-import type { CongestionLevel } from "@/lib/types";
+import type { CongestionLevel, FloorId } from "@/lib/types";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
@@ -464,7 +464,10 @@ export function EmptyState({
   );
 }
 
-export function FloorDot({ floor, className }: { floor: 1 | 2 | 3; className?: string }) {
-  const color = { 1: "bg-floor-1", 2: "bg-floor-2", 3: "bg-floor-3" }[floor];
-  return <span aria-hidden className={cx("inline-block size-2.5 shrink-0 rounded-full", color, className)} />;
+const FLOOR_COLORS = ["var(--color-floor-1)", "var(--color-floor-2)", "var(--color-floor-3)", "#7c5cd6", "#c2417c", "#5b6b7f", "#8a6d1f"];
+/** A school can have any number of floors. After seven the colors repeat; the name is always next to it. */
+export const floorColor = (floor: FloorId) => FLOOR_COLORS[(Math.max(1, floor) - 1) % FLOOR_COLORS.length];
+
+export function FloorDot({ floor, className }: { floor: FloorId; className?: string }) {
+  return <span aria-hidden className={cx("inline-block size-2.5 shrink-0 rounded-full", className)} style={{ backgroundColor: floorColor(floor) }} />;
 }

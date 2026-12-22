@@ -18,8 +18,14 @@ const LABEL: Record<AccessEventType, string> = {
   "connection.changed": "Connection changed",
   "connection.off": "Disconnected",
   "member.removed": "Removed",
-  "device.created": "Device key created",
-  "device.revoked": "Device key turned off",
+  "device.created": "Device added",
+  "device.revoked": "Device turned off",
+  "device.key": "Device key changed",
+  "device.mode": "Device mode changed",
+  "device.connected": "Gateway connected",
+  "cameras.found": "New cameras found",
+  "cameras.confirmed": "Camera view checked",
+  "cameras.changed": "Camera use changed",
   "sign-in.succeeded": "Signed in",
   "sign-in.failed": "Failed sign-in",
   "sign-in.blocked": "Sign-in blocked",
@@ -34,7 +40,7 @@ const LABEL: Record<AccessEventType, string> = {
   "records.exported": "Records exported",
   "records.erased": "Records erased",
 };
-const TONE: Partial<Record<AccessEventType, "warn" | "crit" | "good">> = { "sign-in.failed": "warn", "sign-in.blocked": "crit", "member.removed": "warn", "device.revoked": "warn", "password.reset-link": "warn", "two-step.off": "warn", "records.exported": "warn", "records.erased": "crit", "two-step.recovery-used": "warn", "two-step.on": "good", "member.joined": "good" };
+const TONE: Partial<Record<AccessEventType, "warn" | "crit" | "good">> = { "sign-in.failed": "warn", "sign-in.blocked": "crit", "member.removed": "warn", "device.revoked": "warn", "cameras.changed": "warn", "password.reset-link": "warn", "two-step.off": "warn", "records.exported": "warn", "records.erased": "crit", "two-step.recovery-used": "warn", "two-step.on": "good", "member.joined": "good" };
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 

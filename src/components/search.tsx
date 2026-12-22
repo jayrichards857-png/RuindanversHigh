@@ -3,7 +3,7 @@
 import { ArrowRight, Building2, DoorOpen, FileText, History, Search, User, Users } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatClock, formatShortDay, isSameDay } from "@/lib/format";
-import { DESTINATIONS, KIND_LABEL, PERSONA, currentStudents, currentTeachers, findTeacher, getDestination, getStudent, studentName } from "@/lib/school";
+import { DESTINATIONS, KIND_LABEL, PERSONA, currentStudents, currentTeachers, findTeacher, floorShort, getDestination, getStudent, studentName } from "@/lib/school";
 import type { Role, View } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useNow } from "@/state/demo";
@@ -88,10 +88,10 @@ export function useSearchResults(query: string, role: Role, onNavigate: (v: View
       }
       for (const t of currentTeachers()) {
         add({ key: `t:${t.id}`, group: "Teachers", label: t.displayName, detail: `${t.subject} · ${t.room}`, icon: Users, run: inspect({ kind: "teacher", id: t.id }) }, `${t.name} ${t.displayName} ${t.subject}`);
-        add({ key: `room:${t.id}`, group: "Classrooms", label: t.room, detail: `${t.subject} · ${t.displayName} · Floor ${t.floor}`, icon: Building2, run: inspect({ kind: "teacher", id: t.id }) }, `${t.room} room${t.room.replace(/\D/g, "")} floor ${t.floor}`);
+        add({ key: `room:${t.id}`, group: "Classrooms", label: t.room, detail: `${t.subject} · ${t.displayName} · ${floorShort(t.floor)}`, icon: Building2, run: inspect({ kind: "teacher", id: t.id }) }, `${t.room} room${t.room.replace(/\D/g, "")} floor ${t.floor}`);
       }
       const visible = state.passes
-        .filter((p) => role === "admin" || p.teacherId === PERSONA.teacherId)
+        .filter((p) => p.studentId && (role === "admin" || p.teacherId === PERSONA.teacherId))
         .filter((p) => caps.viewHistory || isSameDay(p.requestedAt, now))
         .sort((a, b) => b.requestedAt - a.requestedAt);
       for (const p of visible) {

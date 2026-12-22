@@ -1,6 +1,6 @@
 import { isObj, str } from "@/lib/commands";
-import { revokeDevice } from "@/server/accounts";
 import { getDb } from "@/server/db";
+import { revokeDevice } from "@/server/devices";
 import { checkSameSite, handle, json, readJson, requireSession } from "@/server/http";
 import { HttpError } from "@/server/errors";
 

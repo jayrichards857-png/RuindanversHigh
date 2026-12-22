@@ -312,7 +312,10 @@ export function ApprovalCard({ pass }: { pass: Pass }) {
   const expiresIn = state.settings.pendingExpiryMinutes * MIN - (now - base);
   const todays = state.passes.filter((p) => p.studentId === student.id && p.id !== pass.id && isSameDay(p.requestedAt, now));
   const used = todays.filter((p) => p.startedAt);
-  const last = used.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0];
+  // Bathroom passes that are over for a while are only a number (lib/bathroom-privacy.ts).
+  const hidden = state.hiddenToday?.[student.id] ?? 0;
+  const taken = used.length + hidden;
+  const last = !hidden && used.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0];
   const deadline = now + policy.timeLimitMin * MIN;
   const blocked = policy.approvalBlocks.length > 0 || policy.requestBlocks.some(isClosureBlock);
 
@@ -354,8 +357,8 @@ export function ApprovalCard({ pass }: { pass: Pass }) {
             <Badge tone="muted" icon={Clock3}>
               {policy.timeLimitMin} min · {policy.controlling.level === "school" ? "school default" : policy.controlling.title}
             </Badge>
-            <Badge tone={used.length >= 3 ? "warn" : "muted"}>
-              {used.length} {used.length === 1 ? "pass" : "passes"} today{last ? ` · last ${formatClock(last.startedAt!)}` : ""}
+            <Badge tone={taken >= 3 ? "warn" : "muted"}>
+              {taken} {taken === 1 ? "pass" : "passes"} today{last ? ` · last ${formatClock(last.startedAt!)}` : ""}
             </Badge>
           </div>
           <div className="tabular mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">

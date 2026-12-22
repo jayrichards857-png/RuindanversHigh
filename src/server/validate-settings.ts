@@ -4,10 +4,9 @@
  * store anything else.
  */
 import { ValidationError, bool, isObj, num, oneOf, str } from "@/lib/commands";
-import { DESTINATIONS, findTeacher } from "@/lib/school";
+import { DESTINATIONS, FACILITIES, findTeacher } from "@/lib/school";
 import type { Settings } from "@/lib/types";
 
-const FACILITY_IDS = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"] as const;
 const SETTINGS_KEYS: (keyof Settings)[] = [
   "autoApproval", "autoDecideSeconds", "pendingExpiryMinutes", "backgroundActivity", "cameraFeedRunning", "simulationPaused", "aiAlerts",
   "classPassLimit", "classLimits", "maxSchoolwidePasses", "busyThresholdPct", "congestedThresholdPct", "facilityCapacity", "policies",
@@ -73,8 +72,9 @@ export function validateSettings(input: unknown): Settings {
   const busy = num(s, "busyThresholdPct", { min: 5, max: 100 })!;
   const cong = num(s, "congestedThresholdPct", { min: 5, max: 150 })!;
   if (cong <= busy) fail("The congested level must be higher than the busy level");
-  const cap = obj(s.facilityCapacity, "facilityCapacity", FACILITY_IDS);
-  for (const id of FACILITY_IDS) num(cap, id, { min: 0, max: 50, int: true });
+  const bathrooms = FACILITIES.map((f) => f.id);
+  const cap = obj(s.facilityCapacity, "facilityCapacity", bathrooms);
+  for (const id of bathrooms) num(cap, id, { min: 0, max: 50, int: true });
   const places = DESTINATIONS.map((d) => d.id);
   const policies = obj(s.policies, "policies", places);
   for (const id of places) validatePolicy(policies[id], `policy ${id}`);
@@ -127,7 +127,8 @@ export function validateSettings(input: unknown): Settings {
   num(g, "operatingStart", { min: 0, max: 1440 });
   num(g, "operatingEnd", { min: 0, max: 1440 });
   str(g, "academicYear", { max: 20 });
-  const perm = obj(s.permissions, "permissions", PERMISSIONS);
+  const perm = obj(s.permissions, "permissions", [...PERMISSIONS, "teacherCheckAreas"]);
+  bool(perm, "teacherCheckAreas"); // missing = no: schools from before it existed
   for (const k of PERMISSIONS) bool(perm, k, false);
   const pv = obj(s.privacy, "privacy", ["passRecordRetentionDays", "anonymousEventRetentionHours", "auditRetentionYears", "studentOccupancyDetail"]);
   num(pv, "passRecordRetentionDays", { min: 1, max: 3650, int: true });

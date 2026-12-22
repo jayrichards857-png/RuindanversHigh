@@ -69,7 +69,7 @@ export interface PolicyLayer {
 }
 
 export interface PolicyBlock {
-  code: "closed" | "unavailable" | "disabled" | "urgent-only" | "blackout" | "daily-limit" | "capacity" | "class-limit" | "school-limit";
+  code: "secure-mode" | "closed" | "unavailable" | "disabled" | "urgent-only" | "blackout" | "daily-limit" | "capacity" | "class-limit" | "school-limit";
   message: string;
 }
 
@@ -101,9 +101,8 @@ const LEVEL_RANK: Record<PolicyLayer["level"], number> = { school: 0, period: 1,
 function routinePassesToday(state: DemoState, studentId: string, now: number): number {
   const start = new Date(now);
   start.setUTCHours(0, 0, 0, 0);
-  return state.passes.filter(
-    (p) => p.studentId === studentId && p.startedAt && p.startedAt >= start.getTime() && !p.urgent && !p.accommodation,
-  ).length;
+  const listed = state.passes.filter((p) => p.studentId === studentId && p.startedAt && p.startedAt >= start.getTime() && !p.urgent && !p.accommodation).length;
+  return listed + (state.hiddenToday?.[studentId] ?? 0);
 }
 
 export function resolvePolicy(state: DemoState, studentId: string, destinationId: string, now: number, opts: { excludePassId?: string; teacherId?: string } = {}): ResolvedPolicy {
@@ -184,6 +183,7 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
   /* Request blocks */
   const requestBlocks: PolicyBlock[] = [];
   let opensAt: number | undefined;
+  if (state.secure) requestBlocks.push({ code: "secure-mode", message: "Routine passes are paused at your school right now. If you need urgent help, choose an urgent request. A teacher decides." });
   if (!dp.enabled) requestBlocks.push({ code: "disabled", message: `${dest.name} is not offered at this school right now.` });
   if (dp.status === "closed") requestBlocks.push({ code: "closed", message: `${dest.name} is closed${dp.statusReason ? `: ${dp.statusReason}` : "."}` });
   if (dp.status === "unavailable") requestBlocks.push({ code: "unavailable", message: `${dest.name} is temporarily unavailable${dp.statusReason ? `: ${dp.statusReason}` : "."}` });
@@ -208,6 +208,7 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
 
   /* Approval blocks (an audited override can still approve) */
   const approvalBlocks: PolicyBlock[] = [];
+  if (state.secure) approvalBlocks.push({ code: "secure-mode", message: "Emergency Secure Mode is on. Routine passes are paused." });
   const atDest = state.passes.filter((p) => p.status === "active" && p.destinationId === destinationId && p.id !== opts.excludePassId).length;
   if (!limitExempt) {
     if (atDest >= dp.maxConcurrent) approvalBlocks.push({ code: "capacity", message: `${dest.name} is at its ${dp.maxConcurrent}-pass limit.` });

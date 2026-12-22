@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { formatClock, formatMinutes, formatShortDay, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs } from "@/lib/passes";
 import { EXCEPTION_META, classLimitFor, exceptionState, exceptionSummary, passLimitMin, resolvePolicy, thresholds } from "@/lib/policy";
-import { DESTINATIONS, KIND_LABEL, PERSONA, bathroomsFor, classLine, currentStudents, findTeacher, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
+import { DESTINATIONS, KIND_LABEL, PERSONA, bathroomsFor, classLine, currentStudents, findTeacher, floorShort, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { navigateTo } from "@/state/router";
@@ -252,6 +252,7 @@ function StudentPanel({ id }: { id: string }) {
         ) : (
           <p className="text-sm text-ink-3">Substitutes cannot view pass history (Settings → Permissions).</p>
         )}
+        <p className="mt-2 text-xs text-ink-3">Finished bathroom passes are not listed. RealPass keeps no bathroom history of a student.</p>
       </Section>
       {caps.role === "admin" && !session.demo && (
         <Section title="Student records">
@@ -404,7 +405,7 @@ function TeacherPanel({ id }: { id: string }) {
     <>
       <dl className="mb-6 rounded-xl bg-canvas px-3 py-1">
         <Row label="Classroom">
-          {t.room} · Floor {t.floor}
+          {t.room} · {floorShort(t.floor)}
         </Row>
         <Row label="Supervision">{coverage ? `${coverage.substitute} (substitute since ${formatClock(coverage.since)})` : t.displayName}</Row>
         <Row label="Class limit">{classLimitFor(state.settings, id)} out at once</Row>

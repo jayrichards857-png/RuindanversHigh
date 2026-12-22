@@ -14,7 +14,9 @@ import {
   Timer,
   Toilet,
   Cctv,
+  Unplug,
   UserCheck,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -33,7 +35,7 @@ import { Button, cx } from "./ui";
 const MIN = 60_000;
 
 /** Alert types that belong on the administrator's "Needs attention" list. */
-const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand", "pass-discrepancy", "area-lingering", "staff-report"];
+const IMPORTANT: OpsAlert["type"][] = ["pass-overdue", "pass-unresolved", "return-unconfirmed", "bathroom-activity", "hallway-activity", "movement-pattern", "pass-demand", "pass-discrepancy", "area-lingering", "area-crowded", "sensor-offline", "camera-problem", "staff-report"];
 
 export function needsAttention(state: DemoState): OpsAlert[] {
   const rank = { critical: 0, warning: 1, info: 2 };
@@ -62,6 +64,9 @@ const TYPE_ICON: Partial<Record<OpsAlert["type"], LucideIcon>> = {
   "pass-demand": ClipboardList,
   "pass-discrepancy": ArrowLeftRight,
   "area-lingering": Cctv,
+  "area-crowded": Users,
+  "sensor-offline": Unplug,
+  "camera-problem": Cctv,
   "staff-report": Megaphone,
 };
 
@@ -120,7 +125,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
         break;
       case "resume":
         actions.updateSettings({ cameraFeedRunning: true });
-        toast("Simulated feed resumed");
+        toast("Simulated sensors resumed");
         break;
       case "view":
         navigateTo(next.view);
@@ -137,7 +142,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
       reason: {
         label: "What happened?",
         required: true,
-        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" || alert.type === "pass-discrepancy" || alert.type === "area-lingering" ? ["Staff checked, all clear", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : alert.type === "staff-report" ? ["Talked with the hall monitor", "Went to look, all clear", "Maintenance is on it"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
+        suggestions: isAnonymousAlert(alert) || alert.type === "bathroom-activity" || alert.type === "pass-discrepancy" || alert.type === "area-lingering" ? ["Staff went to look, nothing wrong", "Hallway was busy at passing time", "Asked a teacher to stay at the door"] : alert.type === "staff-report" ? ["Talked with the hall monitor", "Went to look, nothing wrong", "Maintenance is on it"] : ["Checked with the teacher", "Student is back in class", "Student was with the nurse"],
       },
     });
     if (r.ok) {
@@ -246,6 +251,7 @@ function nextAction(a: OpsAlert): Next | null {
     case "movement-pattern":
     case "pass-discrepancy":
     case "area-lingering":
+    case "area-crowded":
       return { kind: "ask", label: "Ask staff to check", icon: MessagesSquare };
     case "pass-demand":
     case "capacity":
@@ -253,8 +259,11 @@ function nextAction(a: OpsAlert): Next | null {
       return { kind: "view", label: a.type === "occupancy-unreliable" ? "Correct occupancy" : "View bathrooms", icon: Toilet, view: "bathroom-intelligence" };
     case "closure":
       return { kind: "view", label: "Open building settings", icon: ClipboardList, view: "building" };
+    case "sensor-offline":
+    case "camera-problem":
+      return { kind: "view", label: "Open cameras and sensors", icon: Cctv, view: "cameras" };
     case "feed-paused":
-      return { kind: "resume", label: "Resume feed", icon: CircleCheck };
+      return { kind: "resume", label: "Resume sensors", icon: CircleCheck };
     default:
       return null;
   }

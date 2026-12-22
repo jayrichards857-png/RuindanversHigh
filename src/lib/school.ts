@@ -1,3 +1,4 @@
+import { DEFAULT_BUILDINGS, DEFAULT_FLOORS, floorLabels, type Area, type Building, type Floor } from "./building";
 import type {
   Destination,
   DestinationKind,
@@ -261,9 +262,9 @@ export interface FacilityMeta {
   id: FacilityId;
   name: string;
   floor: FloorId;
-  /** The hallway camera whose view includes this entrance (one camera per floor). */
-  cameraId: string;
-  cameraLocation: string;
+  /** Demo schools: the simulated doorway sensor that counts here (one set per floor). */
+  sensorId: string;
+  sensorLocation: string;
   /** Expected entries per minute at demand factor 1. */
   baseRate: number;
   /** Current demand relative to that bathroom's normal (simulated condition). */
@@ -274,17 +275,27 @@ export interface FacilityMeta {
 
 const fac = (id: FacilityId, baseRate: number, currentLift: number, missRate: number): FacilityMeta => {
   const d = DESTINATIONS.find((x) => x.id === id)!;
-  const cam = CAMERA_TEMPLATE.find((c) => c.floor === d.floor)!;
-  return { id, name: d.name, floor: d.floor, cameraId: cam.id, cameraLocation: cam.location, baseRate, currentLift, missRate };
+  const set = DOORWAY_TEMPLATE.find((c) => c.floor === d.floor)!;
+  return { id, name: d.name, floor: d.floor, sensorId: set.id, sensorLocation: set.location, baseRate, currentLift, missRate };
 };
 
-/** Simulated hallway cameras: one per floor, looking down the hall at the bathroom entrances. */
-const CAMERA_TEMPLATE: { id: string; floor: FloorId; location: string }[] = [
-  { id: "CAM-1E", floor: 1, location: "East hall, facing Rooms 112–114" },
-  { id: "CAM-2E", floor: 2, location: "Center hall, facing Rooms 220–222" },
-  { id: "CAM-3E", floor: 3, location: "West hall, facing Rooms 310–314" },
+export interface DoorwaySensor {
+  id: string;
+  floor: FloorId;
+  location: string;
+}
+
+/**
+ * Simulated doorway sensors: one set per floor, a beam across each bathroom
+ * doorway. They only know that something crossed, and which way. There is no
+ * camera at a bathroom entrance, real or simulated.
+ */
+const DOORWAY_TEMPLATE: DoorwaySensor[] = [
+  { id: "DOOR-1", floor: 1, location: "East hall, by Rooms 112–114" },
+  { id: "DOOR-2", floor: 2, location: "Center hall, by Rooms 220–222" },
+  { id: "DOOR-3", floor: 3, location: "West hall, by Rooms 310–314" },
 ];
-export const CAMERAS: { id: string; floor: FloorId; location: string }[] = CAMERA_TEMPLATE.map((c) => ({ ...c }));
+export const DOORWAY_SENSORS: DoorwaySensor[] = DOORWAY_TEMPLATE.map((c) => ({ ...c }));
 
 export const FACILITIES: FacilityMeta[] = [
   fac("b1-boys", 0.5, 1.0, 0.01),
@@ -295,8 +306,6 @@ export const FACILITIES: FacilityMeta[] = [
   fac("b3-girls", 0.34, 0.95, 0.05),
   fac("b3-neutral", 0.1, 1.0, 0.03),
 ];
-
-export const FACILITY_IDS: FacilityId[] = FACILITIES.map((f) => f.id);
 
 
 export const DEFAULT_CAPACITY: Record<FacilityId, number> = {
@@ -324,23 +333,32 @@ export const HALLWAY_SENSORS: { id: string; name: string; floor: FloorId; area: 
  * Simulated hallway cameras with a watch area: four per floor, covering the
  * main hallway, the spaces under or beside both stairwells, and a quiet back
  * hallway. They count anonymous people and time how long each stays in view;
- * they never identify anyone and never look into a bathroom, locker room or
- * any other private space. Areas not listed here are not monitored.
+ * they never identify anyone and never look at a bathroom, its entrance, a
+ * locker room or any other private space. Areas not listed here are not
+ * monitored.
  */
 export const HALLWAY_ZONES: WatchZone[] = [
-  { id: "CAM-1M", floor: 1, kind: "hallway", name: "First-floor main hallway", area: "in the first-floor main hallway", view: "Looking down the main hall from the front office" },
-  { id: "CAM-1U", floor: 1, kind: "stairwell", name: "Under the east stairwell", area: "under the east stairwell", view: "Alcove beneath the east stairs, by Room 108" },
-  { id: "CAM-1W", floor: 1, kind: "stairwell", name: "Under the west stairwell", area: "under the west stairwell", view: "Alcove beneath the west stairs, by Room 101" },
-  { id: "CAM-1G", floor: 1, kind: "back-hallway", name: "Back hallway by the gym", area: "in the back hallway by the gym", view: "Dead-end hall toward the gym's side doors" },
-  { id: "CAM-2M", floor: 2, kind: "hallway", name: "Second-floor main hallway", area: "in the second-floor main hallway", view: "Looking down the center hall toward Room 230" },
-  { id: "CAM-2U", floor: 2, kind: "stairwell", name: "Under the west stairwell, second floor", area: "under the west stairwell on the second floor", view: "Alcove beneath the west stairs to the third floor" },
-  { id: "CAM-2E", floor: 2, kind: "stairwell", name: "East stairwell, second floor", area: "at the second-floor east stairwell", view: "Landing and alcove of the east stairs" },
-  { id: "CAM-2S", floor: 2, kind: "back-hallway", name: "Science wing back hallway", area: "in the science wing back hallway", view: "Short hall past the science labs to the fire exit" },
-  { id: "CAM-3M", floor: 3, kind: "hallway", name: "Third-floor main hallway", area: "in the third-floor main hallway", view: "Looking down the west hall from Room 301" },
-  { id: "CAM-3L", floor: 3, kind: "stairwell", name: "Third-floor east stairwell landing", area: "on the third-floor east stairwell landing", view: "Top landing of the east stairs" },
-  { id: "CAM-3W", floor: 3, kind: "stairwell", name: "Third-floor west stairwell landing", area: "on the third-floor west stairwell landing", view: "Top landing of the west stairs" },
-  { id: "CAM-3B", floor: 3, kind: "back-hallway", name: "Library wing back hallway", area: "in the library wing back hallway", view: "Quiet hall behind the library, toward the fire exit" },
+  { id: "CAM-1M", areaId: "hall-1", floor: 1, kind: "hallway", name: "First-floor main hallway", area: "in the first-floor main hallway", view: "Looking down the main hall from the front office" },
+  { id: "CAM-1U", areaId: "stairs-1", floor: 1, kind: "stairwell", name: "Under the east stairwell", area: "under the east stairwell", view: "Alcove beneath the east stairs, by Room 108" },
+  { id: "CAM-1W", areaId: "stairs-1w", floor: 1, kind: "stairwell", name: "Under the west stairwell", area: "under the west stairwell", view: "Alcove beneath the west stairs, by Room 101" },
+  { id: "CAM-1G", areaId: "back-1", floor: 1, kind: "back-hallway", name: "Back hallway by the gym", area: "in the back hallway by the gym", view: "Dead-end hall toward the gym's side doors" },
+  { id: "CAM-2M", areaId: "hall-2", floor: 2, kind: "hallway", name: "Second-floor main hallway", area: "in the second-floor main hallway", view: "Looking down the center hall toward Room 230" },
+  { id: "CAM-2U", areaId: "stairs-2", floor: 2, kind: "stairwell", name: "Under the west stairwell, second floor", area: "under the west stairwell on the second floor", view: "Alcove beneath the west stairs to the third floor" },
+  { id: "CAM-2E", areaId: "stairs-2e", floor: 2, kind: "stairwell", name: "East stairwell, second floor", area: "at the second-floor east stairwell", view: "Landing and alcove of the east stairs" },
+  { id: "CAM-2S", areaId: "back-2", floor: 2, kind: "back-hallway", name: "Science wing back hallway", area: "in the science wing back hallway", view: "Short hall past the science labs to the fire exit" },
+  { id: "CAM-3M", areaId: "hall-3", floor: 3, kind: "hallway", name: "Third-floor main hallway", area: "in the third-floor main hallway", view: "Looking down the west hall from Room 301" },
+  { id: "CAM-3L", areaId: "stairs-3", floor: 3, kind: "stairwell", name: "Third-floor east stairwell landing", area: "on the third-floor east stairwell landing", view: "Top landing of the east stairs" },
+  { id: "CAM-3W", areaId: "stairs-3w", floor: 3, kind: "stairwell", name: "Third-floor west stairwell landing", area: "on the third-floor west stairwell landing", view: "Top landing of the west stairs" },
+  { id: "CAM-3B", areaId: "back-3", floor: 3, kind: "back-hallway", name: "Library wing back hallway", area: "in the library wing back hallway", view: "Quiet hall behind the library, toward the fire exit" },
 ];
+
+/** The school's buildings, floors and shared areas. Each school's own (applyDirectory). */
+export const BUILDINGS: Building[] = DEFAULT_BUILDINGS.map((b) => ({ ...b }));
+export const FLOORS: Floor[] = DEFAULT_FLOORS.map((f) => ({ ...f }));
+const AREA_SIZE = { hallway: 60, stairwell: 20, "back-hallway": 15 };
+/** A demo school's areas are the ones its simulated cameras watch. */
+export const areasOf = (zones: WatchZone[]): Area[] => zones.map((z) => ({ id: z.areaId, kind: z.kind, floor: z.floor, name: z.name, capacity: AREA_SIZE[z.kind] }));
+export const AREAS: Area[] = areasOf(HALLWAY_ZONES);
 
 /** Staff who appear in Teacher Chat (fictional). */
 export const CHAT_STAFF = [
@@ -370,9 +388,8 @@ const facilityIndex = new Map(FACILITIES.map((f) => [f.id, f]));
 /**
  * Everything that differs from one school to the next. It is plain JSON so the
  * server can store it per school and send it to the browser with the school's
- * records. Ids of destinations and bathrooms come from the shared building
- * template, so every school has the same seven bathrooms and four other
- * destinations (names, locations and rules are per school).
+ * records. The building is the school's own: a new school starts from the
+ * template (three floors, seven bathrooms) and changes it from there.
  */
 export interface SchoolDirectory {
   /** Goes up whenever a teacher or student changes (real schools and server demos). */
@@ -386,7 +403,13 @@ export interface SchoolDirectory {
   chatStaff: { name: string; role: string }[];
   destinations: Destination[];
   facilities: FacilityMeta[];
-  cameras: { id: string; floor: FloorId; location: string }[];
+  /** Bathrooms that were removed. Only their names are used, for older records. */
+  oldPlaces?: Destination[];
+  buildings: Building[];
+  floors: Floor[];
+  areas: Area[];
+  /** Demo schools only. A real school's sensors are devices (src/server/devices.ts). */
+  doorwaySensors: DoorwaySensor[];
   sensors: { id: string; name: string; floor: FloorId; area: string }[];
   /** Hallway camera watch areas (lingering during class). Empty for schools without them. */
   zones: WatchZone[];
@@ -407,7 +430,10 @@ export const TEMPLATE_DIRECTORY: SchoolDirectory = clone({
   chatStaff: CHAT_STAFF,
   destinations: DESTINATIONS,
   facilities: FACILITIES,
-  cameras: CAMERAS,
+  buildings: BUILDINGS,
+  floors: FLOORS,
+  areas: AREAS,
+  doorwaySensors: DOORWAY_SENSORS,
   sensors: HALLWAY_SENSORS,
   zones: HALLWAY_ZONES,
   nameMap: [],
@@ -458,7 +484,12 @@ export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDi
   replaceAll(ADMIN_STAFF, dir.adminStaff);
   replaceAll(CHAT_STAFF, dir.chatStaff);
   replaceAll(DESTINATIONS, dir.destinations);
-  replaceAll(CAMERAS, dir.cameras);
+  replaceAll(DOORWAY_SENSORS, dir.doorwaySensors);
+  replaceAll(BUILDINGS, dir.buildings);
+  replaceAll(FLOORS, dir.floors);
+  replaceAll(AREAS, dir.areas);
+  for (const k of Object.keys(FLOOR_LABEL)) delete FLOOR_LABEL[Number(k)];
+  Object.assign(FLOOR_LABEL, floorLabels(dir.floors, dir.buildings));
   replaceAll(HALLWAY_SENSORS, dir.sensors);
   replaceAll(HALLWAY_ZONES, dir.zones ?? []);
   replaceAll(FACILITIES, dir.facilities);
@@ -470,7 +501,9 @@ export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDi
   teacherIndex.clear();
   for (const x of TEACHERS) teacherIndex.set(x.id, x);
   destinationIndex.clear();
+  for (const x of clone(dir.oldPlaces ?? [])) destinationIndex.set(x.id, x);
   for (const x of DESTINATIONS) destinationIndex.set(x.id, x);
+  replaceAll(BATHROOM_IDS, bathroomGroups().flatMap((g) => g.ids));
   facilityIndex.clear();
   for (const x of FACILITIES) facilityIndex.set(x.id, x);
   localizer = makeLocalizer(dir.nameMap);
@@ -478,10 +511,12 @@ export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDi
 
 /** The directory currently installed (for the server to store, or tests). */
 export function currentDirectory(): SchoolDirectory {
-  return clone({ school: SCHOOL, personas: PERSONA, teachers: TEACHERS, students: STUDENTS, substitutes: SUBSTITUTES, adminStaff: ADMIN_STAFF, chatStaff: CHAT_STAFF, destinations: DESTINATIONS, facilities: FACILITIES, cameras: CAMERAS, sensors: HALLWAY_SENSORS, zones: HALLWAY_ZONES, nameMap: [] });
+  return clone({ school: SCHOOL, personas: PERSONA, teachers: TEACHERS, students: STUDENTS, substitutes: SUBSTITUTES, adminStaff: ADMIN_STAFF, chatStaff: CHAT_STAFF, destinations: DESTINATIONS, facilities: FACILITIES, buildings: BUILDINGS, floors: FLOORS, areas: AREAS, doorwaySensors: DOORWAY_SENSORS, sensors: HALLWAY_SENSORS, zones: HALLWAY_ZONES, nameMap: [] });
 }
 
-export const getStudent = (id: string) => studentIndex.get(id)!;
+/** Stands in for the student of a bathroom pass that is over (lib/bathroom-privacy.ts). */
+const NOT_KEPT: Student = { id: "", firstName: "Name", lastName: "not kept", grade: 9, teacherId: "" };
+export const getStudent = (id: string) => (id === "" ? NOT_KEPT : studentIndex.get(id)!);
 /** Bathrooms a simulated student would use (gender-neutral is open to everyone). */
 export const bathroomsFor = (studentId: string) => {
   const r = studentIndex.get(studentId)?.restroom;
@@ -500,4 +535,7 @@ export const studentName = (id: string) => {
   const s = studentIndex.get(id);
   return s ? `${s.firstName} ${s.lastName}` : "Unknown student";
 };
-export const FLOOR_LABEL: Record<FloorId, string> = { 1: "First floor", 2: "Second floor", 3: "Third floor" };
+/** Each floor's name at this school, by number (applyDirectory keeps it up to date). */
+export const FLOOR_LABEL: Record<FloorId, string> = floorLabels(DEFAULT_FLOORS, DEFAULT_BUILDINGS);
+/** For small spaces: "Floor 2" where the school kept the usual name, and its own name otherwise. */
+export const floorShort = (n: FloorId) => (BUILDINGS.length < 2 && DEFAULT_FLOORS.some((f) => f.number === n && f.name === FLOOR_LABEL[n]) ? `Floor ${n}` : (FLOOR_LABEL[n] ?? `Floor ${n}`));

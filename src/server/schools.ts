@@ -6,8 +6,9 @@
  * for that person's role. All of it is one transaction that holds the
  * school's lock.
  */
+import { DEFAULT_AREAS, DEFAULT_BUILDINGS, DEFAULT_FLOORS } from "@/lib/building";
 import { demoDirectory, demoSchoolSettings, DEMO_CODES, type DemoCode } from "@/lib/demo-schools";
-import { createSim, step, type World } from "@/lib/engine";
+import { createSim, startCountingDay, step, type World } from "@/lib/engine";
 import { applyDirectory, syncDirectory, TEMPLATE_DIRECTORY, type SchoolDirectory } from "@/lib/school";
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
@@ -16,6 +17,7 @@ import { SERVER_COMMAND, recordAccess, ROLE_NAME } from "./access-log";
 import { newId, newToken, refreshSession, sha256, type Session } from "./auth";
 import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
+import { addLive } from "./live";
 import { clearDemoRecords, currentRev, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, sameWorld, saveUserState, saveWorld, withUserState, type SchoolRow, type UserState, unchangedView } from "./repo";
 import { buildSnapshot, type Snapshot } from "./snapshot";
 
@@ -167,9 +169,12 @@ export async function createRealSchool(db: Db, input: NewSchool, realNow = Date.
     substitutes: [],
     adminStaff: [],
     chatStaff: [],
-    // A real school starts with no cameras or hallway counters: nothing is
-    // shown as monitored until approved hardware reports.
-    cameras: [],
+    // A real school starts with no sensors or cameras: nothing is shown as
+    // monitored until approved hardware reports.
+    buildings: DEFAULT_BUILDINGS,
+    floors: DEFAULT_FLOORS,
+    areas: DEFAULT_AREAS,
+    doorwaySensors: [],
     sensors: [],
     zones: [],
     nameMap: [],
@@ -272,7 +277,8 @@ export async function withSchool<T = undefined>(db: Db | Tx, session: Session, f
       await resetDemoSchool(t, school.id, realNow);
       loaded = (await loadWorld(t, school.id))!;
     }
-    const { world: base, rev } = loaded;
+    const { rev } = loaded;
+    const base = await addLive(t, loaded.world);
     const user = await loadUserState(t, school.id, live.userId);
     const personas = personasFor(live, dir);
 
@@ -349,7 +355,7 @@ async function saveReadMarks(t: Tx, school: SchoolRow, session: Session, before:
  * Unit of work with no signed-in person (approved hardware reporting counts).
  * Real schools only; nothing here can read or return private records.
  */
-export async function updateSchoolAsSystem(t: Tx, fn: (world: World, now: number, realNow: number) => World) {
+export async function updateSchoolAsSystem(t: Tx, fn: (world: World, now: number, realNow: number) => World = (w) => w) {
   await lockSchool(t);
   const school = await getSchool(t, t.schoolId!);
   if (!school) throw new HttpError(404, "School not found.");
@@ -357,6 +363,13 @@ export async function updateSchoolAsSystem(t: Tx, fn: (world: World, now: number
   const dir = await loadDirectory(t, school);
   const loaded = await loadWorld(t, school.id);
   if (!loaded) throw new HttpError(500, "School records are missing.");
-  const world = compute(dir, { studentId: "", teacherId: "" }, loaded.world, () => step(fn(loaded.world, realNow + loaded.world.state.clockOffset, realNow), realNow));
-  await saveWorld(t, school.id, loaded.world, world, loaded.rev);
+  const live = await addLive(t, loaded.world);
+  const world = compute(dir, { studentId: "", teacherId: "" }, live, () => {
+    const base = onSchoolClock(live, realNow);
+    installRules(base);
+    const now = realNow + base.state.clockOffset;
+    // The counts belong to a day. Start today's before anything is added.
+    return step(fn(startCountingDay(base, now), now, realNow), realNow);
+  });
+  if (!sameWorld(loaded.world, world)) await saveWorld(t, school.id, loaded.world, world, loaded.rev);
 }

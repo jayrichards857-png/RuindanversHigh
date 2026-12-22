@@ -11,10 +11,13 @@
  * school's retention settings remove them (see purgeExpired).
  */
 import { demoDirectory, isDemoCode } from "@/lib/demo-schools";
-import type { SchoolDirectory } from "@/lib/school";
+import type { FacilityMeta, SchoolDirectory } from "@/lib/school";
+import { sortFloors, type Area, type AreaKind, type Building, type Floor } from "@/lib/building";
 import type { SimState, World } from "@/lib/engine";
-import type { Announcement, AuditEntry, ChatMessage, Coverage, DemoState, Destination, OpsAlert, Pass, Role, Settings, Student, StudentException, Teacher, ActivityEvent } from "@/lib/types";
+import type { AreaCheck, Announcement, AuditEntry, ChatMessage, Coverage, DemoState, Destination, OpsAlert, Pass, Role, Settings, Student, StudentException, Teacher, ActivityEvent, SecureMode } from "@/lib/types";
 import { toJson, type Db, type Queryable, type Tx } from "./db";
+import { forgetBathroomVisits } from "./bathroom-privacy";
+import { LIVE_SQL, liveOf, withLive, type LiveRow } from "./live";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -43,6 +46,8 @@ interface Meta {
   clockOffset: number;
   dayStart: number;
   seq: number;
+  secure?: SecureMode;
+  checks?: Record<string, AreaCheck>;
 }
 
 /** Per-person view state: what they have read and opened. */
@@ -62,7 +67,7 @@ export async function insertRows(t: Queryable, table: string, columns: Record<st
   const names = Object.keys(columns);
   // The simulation makes times with fractions of a millisecond; these columns hold whole ones.
   const times = names.filter((n) => columns[n] === "bigint");
-  if (times.length) rows = rows.map((r) => ({ ...r, ...Object.fromEntries(times.map((n) => [n, Math.round(r[n] as number)])) }));
+  if (times.length) rows = rows.map((r) => ({ ...r, ...Object.fromEntries(times.map((n) => [n, r[n] == null ? null : Math.round(r[n] as number)])) }));
   await t.run(
     `INSERT INTO ${table} (${names.join(", ")})
      SELECT ${names.join(", ")} FROM ROWS FROM (jsonb_to_recordset($1::jsonb) AS (${names.map((n) => `${n} ${columns[n]}`).join(", ")})) WITH ORDINALITY ORDER BY ordinality ${onConflict}`,
@@ -89,7 +94,7 @@ const teacherRow = (schoolId: string, t: Teacher) => ({ school_id: schoolId, id:
 const studentRow = (schoolId: string, s: Student) => ({ school_id: schoolId, id: s.id, first_name: s.firstName, last_name: s.lastName, grade: s.grade, teacher_id: s.teacherId || null, restroom: s.restroom ?? null });
 
 export async function insertSchool(t: Tx, dir: SchoolDirectory, simMode: "simulated" | "hardware", now: number) {
-  const { teachers, students, destinations, ...rest } = dir;
+  const { teachers, students, destinations, buildings, floors, areas, ...rest } = dir;
   const id = dir.school.id;
   await t.run("INSERT INTO schools (id, code, name, is_demo, sim_mode, directory_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)", [id, dir.school.code, dir.school.name, dir.school.demo, simMode, toJson(rest), now]);
   await insertRows(t, "teachers", TEACHER_COLUMNS, teachers.map((x) => teacherRow(id, x)));
@@ -100,7 +105,25 @@ export async function insertSchool(t: Tx, dir: SchoolDirectory, simMode: "simula
     { school_id: "text", id: "text", name: "text", short_name: "text", kind: "text", floor: "int", location: "text", gender: "text", facility_id: "text" },
     destinations.map((d) => ({ school_id: id, id: d.id, name: d.name, short_name: d.shortName, kind: d.kind, floor: d.floor, location: d.location, gender: d.gender ?? null, facility_id: d.facilityId ?? null })),
   );
+  // Demo schools have a fixed building that comes from the code (demoDirectory).
+  if (dir.school.demo) return;
+  await insertRows(t, "buildings", { school_id: "text", id: "text", name: "text" }, buildings.map((b) => ({ school_id: id, ...b })));
+  await insertRows(t, "floors", { school_id: "text", number: "int", building_id: "text", level: "int", name: "text" }, floors.map((f) => ({ school_id: id, number: f.number, building_id: f.buildingId, level: f.level, name: f.name })));
+  await insertRows(t, "areas", { school_id: "text", id: "text", kind: "text", floor: "int", name: "text", capacity: "int", add_cameras: "boolean" }, areas.map((a) => ({ school_id: id, id: a.id, kind: a.kind, floor: a.floor, name: a.name, capacity: a.capacity ?? null, add_cameras: a.addCameras ?? false })));
 }
+
+/** A real school's building, from its own tables. */
+async function loadBuilding(t: Tx, schoolId: string): Promise<{ buildings: Building[]; floors: Floor[]; areas: Area[] }> {
+  const buildings = await t.all<Building>("SELECT id, name FROM buildings WHERE school_id = $1 ORDER BY seq", [schoolId]);
+  const floors = (await t.all<{ number: number; building_id: string; level: number; name: string }>("SELECT number, building_id, level, name FROM floors WHERE school_id = $1", [schoolId])).map((f) => ({ number: f.number, buildingId: f.building_id, level: f.level, name: f.name }));
+  const areas = (await t.all<{ id: string; kind: AreaKind; floor: number; name: string; capacity: number | null; add_cameras: boolean }>("SELECT id, kind, floor, name, capacity, add_cameras FROM areas WHERE school_id = $1 AND removed_at IS NULL ORDER BY seq", [schoolId])).map(
+    (a): Area => ({ id: a.id, kind: a.kind, floor: a.floor, name: a.name, ...(a.capacity ? { capacity: a.capacity } : {}), ...(a.add_cameras ? { addCameras: true } : {}) }),
+  );
+  return { buildings, floors: sortFloors(floors, buildings), areas };
+}
+
+/** What the count rules need to know about a real bathroom. The simulation numbers don't apply. */
+const facilityOf = (d: Destination): FacilityMeta => ({ id: d.facilityId!, name: d.name, floor: d.floor, sensorId: "", sensorLocation: "", baseRate: 0, currentLift: 1, missRate: 0 });
 
 /** Call after changing teachers or students, so every server and browser notices. */
 export async function rosterChanged(t: Tx) {
@@ -131,8 +154,9 @@ export async function loadDirectory(t: Tx, school: SchoolRow): Promise<SchoolDir
   const students = (await people("students", "student_id")).map(
     (r): Student => ({ id: r.id as string, firstName: r.first_name as string, lastName: r.last_name as string, grade: r.grade as Student["grade"], teacherId: (r.teacher_id as string | null) ?? "", ...(r.restroom ? { restroom: r.restroom as Student["restroom"] } : {}), ...(r.left ? { left: true } : {}) }),
   );
-  const destinations = (await t.all("SELECT * FROM destinations WHERE school_id = $1 ORDER BY seq", [school.id])).map(
-    (r): Destination => ({
+  const places = (await t.all("SELECT * FROM destinations WHERE school_id = $1 ORDER BY seq", [school.id])).map((r) => ({
+    gone: r.removed_at !== null,
+    place: {
       id: r.id as string,
       name: r.name as string,
       shortName: r.short_name as string,
@@ -141,12 +165,20 @@ export async function loadDirectory(t: Tx, school: SchoolRow): Promise<SchoolDir
       location: r.location as string,
       ...(r.gender ? { gender: r.gender as Destination["gender"] } : {}),
       ...(r.facility_id ? { facilityId: r.facility_id as Destination["facilityId"] } : {}),
-    }),
-  );
-  // Demo schools always use the current demo cameras (they are not editable), so a
-  // database made by an older version picks up cameras added since.
-  const zones = school.is_demo && isDemoCode(school.code) ? demoDirectory(school.code).zones : (rest.zones ?? []);
-  const dir = { ...rest, rev: school.roster_rev, zones, school: { ...rest.school, name: school.name }, teachers, students, destinations };
+    } as Destination,
+  }));
+  const destinations = places.filter((p) => !p.gone).map((p) => p.place);
+  const base = { ...rest, rev: school.roster_rev, school: { ...rest.school, name: school.name }, teachers, students, destinations };
+  let dir: SchoolDirectory;
+  if (school.is_demo && isDemoCode(school.code)) {
+    // Demo schools always use the current demo building (it can't be edited), so a
+    // database made by an older version picks up what was changed since.
+    const { zones, sensors, doorwaySensors, facilities, buildings, floors, areas } = demoDirectory(school.code);
+    dir = { ...base, zones, sensors, doorwaySensors, facilities, buildings, floors, areas };
+  } else {
+    const oldPlaces = places.filter((p) => p.gone).map((p) => p.place);
+    dir = { ...base, ...(await loadBuilding(t, school.id)), oldPlaces, facilities: destinations.filter((d) => d.facilityId).map(facilityOf), zones: [], sensors: [], doorwaySensors: [] };
+  }
   t.afterCommit(() => (cacheOf(school.id).directory = { key, dir }));
   return dir;
 }
@@ -188,12 +220,13 @@ export async function currentRev(t: Tx, schoolId: string): Promise<number | null
 export async function unchangedView(t: Tx, schoolId: string, userId: string): Promise<{ world: World; dir: SchoolDirectory; school: SchoolRow; user: UserState } | null> {
   const { world, directory } = cacheOf(schoolId);
   if (!world || !directory) return null;
-  const r = await t.one<SchoolRow & { rev: number; user_state: UserState | null }>(
-    "SELECT s.*, r.rev, u.data_json AS user_state FROM schools s JOIN school_runtime r ON r.school_id = s.id LEFT JOIN user_state u ON u.school_id = s.id AND u.user_id = $2 WHERE s.id = $1",
+  const r = await t.one<SchoolRow & { rev: number; user_state: UserState | null; live: LiveRow }>(
+    `SELECT s.*, r.rev, u.data_json AS user_state, ${LIVE_SQL} AS live FROM schools s JOIN school_runtime r ON r.school_id = s.id LEFT JOIN user_state u ON u.school_id = s.id AND u.user_id = $2 WHERE s.id = $1`,
     [schoolId, userId],
   );
   if (!r || r.rev !== world.rev || directory.key !== `${r.roster_rev}:${r.name}`) return null;
-  return { world: world.world, dir: directory.dir, school: r, user: r.user_state ?? NOTHING_READ };
+  const now = world.world.sim.mode === "hardware" ? liveOf(world.world, r.live) : world.world;
+  return { world: now, dir: directory.dir, school: r, user: r.user_state ?? NOTHING_READ };
 }
 const NOTHING_READ: UserState = { visited: [], notifRead: [] };
 
@@ -254,12 +287,12 @@ export class StaleSaveError extends Error {
   }
 }
 
-const metaOf = (s: DemoState): Meta => ({ version: s.version, schoolId: s.schoolId, sessionId: s.sessionId, sessionStart: s.sessionStart, clockOffset: s.clockOffset, dayStart: s.dayStart, seq: s.seq });
+const metaOf = (s: DemoState): Meta => ({ version: s.version, schoolId: s.schoolId, sessionId: s.sessionId, sessionStart: s.sessionStart, clockOffset: s.clockOffset, dayStart: s.dayStart, seq: s.seq, secure: s.secure, checks: s.checks });
 const SHARED: (keyof DemoState)[] = ["passes", "activity", "settings", "alerts", "audit", "announcements", "exceptions", "coverage", "chat"];
 
 /** True when nothing that is stored differs. Clock ticks alone don't count. */
 export function sameWorld(a: World, b: World): boolean {
-  const timeless = (w: World) => JSON.stringify([metaOf(w.state), { ...w.sim, lastTick: 0, timers: 0 }]);
+  const timeless = (w: World) => JSON.stringify([metaOf(w.state), { ...w.sim, lastTick: 0, timers: 0, live: 0 }]);
   return SHARED.every((k) => a.state[k] === b.state[k] || JSON.stringify(a.state[k]) === JSON.stringify(b.state[k])) && (a.sim === b.sim || timeless(a) === timeless(b));
 }
 
@@ -268,7 +301,9 @@ export function sameWorld(a: World, b: World): boolean {
  * `rev` is the revision `before` was loaded at: if the stored one has moved
  * on, nothing is written. Pass `before = null` to write everything (seeding).
  */
-export async function saveWorld(t: Tx, schoolId: string, before: World | null, after: World, rev: number): Promise<number> {
+export async function saveWorld(t: Tx, schoolId: string, before: World | null, world: World, rev: number): Promise<number> {
+  // What devices say about themselves is read for each request and isn't part of the records.
+  const after = withLive(world, undefined);
   const s = after.state;
   if (s.schoolId !== schoolId) throw new Error("Refusing to save records into another school");
   const b = before?.state;
@@ -293,7 +328,7 @@ export async function saveWorld(t: Tx, schoolId: string, before: World | null, a
     t,
     "passes",
     { school_id: "text", id: "text", student_id: "text", teacher_id: "text", destination_id: "text", status: "text", requested_at: "bigint", updated_at: "bigint", data_json: "jsonb" },
-    changed(b?.passes, s.passes).map((p) => ({ ...school, id: p.id, student_id: p.studentId, teacher_id: p.teacherId, destination_id: p.destinationId, status: p.status, requested_at: p.requestedAt, updated_at: now, data_json: p })),
+    changed(b?.passes, s.passes).map((p) => ({ ...school, id: p.id, student_id: p.studentId || null, teacher_id: p.teacherId, destination_id: p.destinationId, status: p.status, requested_at: p.requestedAt, updated_at: now, data_json: p })),
     "ON CONFLICT (school_id, id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, data_json = excluded.data_json",
   );
   await insertRows(
@@ -376,6 +411,7 @@ export async function purgeExpired(t: Tx, schoolId: string, settings: Settings, 
   await del("DELETE FROM occupancy_events WHERE school_id = $1 AND at < $2", schoolNow - p.anonymousEventRetentionHours * 60 * 60_000);
   await del("DELETE FROM passes WHERE school_id = $1 AND requested_at < $2 AND status NOT IN ('active', 'pending')", passesFrom);
   await del("DELETE FROM activity_events WHERE school_id = $1 AND at < $2", passesFrom);
+  gone += await forgetBathroomVisits(t, schoolNow);
   // Things that mention people live as long as the passes they are about.
   await del("DELETE FROM alerts WHERE school_id = $1 AND updated_at < $2", passesFrom);
   await del("DELETE FROM chat_messages WHERE school_id = $1 AND at < $2", passesFrom);

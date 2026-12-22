@@ -463,7 +463,7 @@ describe("real schools: invitations, sign-in, roles, hardware", () => {
     assert.equal(snap.sim.facilities["b1-girls"].occupancy, 1);
     assert.equal((await call(routes.hardware.POST, { sameSite: false, headers: { authorization: `Bearer ${token}` }, body: { facilityId: "b2-boys", events: [{ direction: "entry" }] } })).status, 403);
     assert.equal((await call(routes.hardware.POST, { sameSite: false, headers: { authorization: "Bearer rpd_fake" }, body: { facilityId: "b1-girls", events: [{ direction: "entry" }] } })).status, 401);
-    assert.equal((await call(routes.hardware.POST, { sameSite: false, headers: { authorization: `Bearer ${token}` }, body: { facilityId: "b1-girls", events: [{ direction: "entry", at: now - 3_600_000 }] } })).status, 400);
+    assert.equal((await call(routes.hardware.POST, { sameSite: false, headers: { authorization: `Bearer ${token}` }, body: { facilityId: "b1-girls", events: [{ direction: "entry", at: now - 25 * 3_600_000 }] } })).status, 400);
     const demoAdmin = await enterDemo("RPS-DEMO-1042", "admin");
     assert.equal((await call(routes.devices.POST, { cookie: demoAdmin, body: { name: "x", facilityIds: ["b1-girls"] } })).status, 403);
   });

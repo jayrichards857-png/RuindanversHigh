@@ -41,17 +41,21 @@ export async function exportStudent(db: Db, session: Session, body: unknown, v: 
     const teacher = s.teacher_id && (await t.one<{ display_name: string }>("SELECT display_name FROM teachers WHERE school_id = $1 AND id = $2", [t.schoolId, s.teacher_id]));
     const account = await t.one<{ email: string; created_at: number; status: string }>("SELECT u.email, u.created_at, m.status FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.student_id = $2", [t.schoolId, id]);
     const mine = [t.schoolId, id];
+    const bathrooms = "(SELECT d.id FROM destinations d WHERE d.school_id = $1 AND d.kind = 'bathroom')";
+    const notBathroom = `coalesce(data_json ->> 'destinationId', '') NOT IN ${bathrooms} AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.school_id = $1 AND p.id = data_json ->> 'passId' AND p.destination_id IN ${bathrooms})`;
     const data = {
       about: "Everything RealPass holds about this student. Times are milliseconds since 1970; those in passes and history use the school's local clock.",
       school: school.name,
       exportedAt: new Date().toISOString(),
       student: { id, firstName: s.first_name, lastName: s.last_name, grade: s.grade, homeroomTeacher: teacher ? teacher.display_name : null },
       account: account ? { email: account.email, createdAt: account.created_at, status: account.status } : null,
-      passes: await json(t, "SELECT data_json FROM passes WHERE school_id = $1 AND student_id = $2 ORDER BY requested_at", mine),
+      // A file with a list of bathroom visits is exactly what must not exist.
+      leftOut: "Bathroom passes. RealPass keeps no record of a student's bathroom visits: a day after such a pass ends, the student is removed from it.",
+      passes: await json(t, `SELECT data_json FROM passes WHERE school_id = $1 AND student_id = $2 AND destination_id NOT IN ${bathrooms} ORDER BY requested_at`, mine),
       accommodationsAndExceptions: await json(t, "SELECT data_json FROM student_exceptions WHERE school_id = $1 AND student_id = $2 ORDER BY seq", mine),
-      alerts: await json(t, "SELECT data_json FROM alerts WHERE school_id = $1 AND data_json ->> 'studentId' = $2 ORDER BY created_at", mine),
-      activity: await json(t, "SELECT data_json FROM activity_events WHERE school_id = $1 AND data_json ->> 'studentId' = $2 ORDER BY at", mine),
-      changeHistory: await json(t, "SELECT data_json FROM audit_events WHERE school_id = $1 AND data_json ->> 'studentId' = $2 ORDER BY at", mine),
+      alerts: await json(t, `SELECT data_json FROM alerts WHERE school_id = $1 AND data_json ->> 'studentId' = $2 AND ${notBathroom} ORDER BY created_at`, mine),
+      activity: await json(t, `SELECT data_json FROM activity_events WHERE school_id = $1 AND data_json ->> 'studentId' = $2 AND ${notBathroom} ORDER BY at`, mine),
+      changeHistory: await json(t, `SELECT data_json FROM audit_events WHERE school_id = $1 AND data_json ->> 'studentId' = $2 AND ${notBathroom} ORDER BY at`, mine),
       staffChatMentions: await json(t, "SELECT data_json FROM chat_messages WHERE school_id = $1 AND position(lower($2) in lower(data_json ->> 'text')) > 0 ORDER BY at", [t.schoolId, s.name]),
       signIns: account ? await t.all("SELECT at, type, detail, network FROM access_events WHERE school_id = $1 AND (target = $2 OR target = $3) ORDER BY id", [t.schoolId, s.name, account.email]) : [],
     };
@@ -102,7 +106,7 @@ export async function removeStudent(t: Tx, id: string, name: string): Promise<{ 
 /* ------------- A whole school leaving (command line, database owner) ------------- */
 
 /** Columns that are secrets rather than the school's records. */
-const SECRETS = ["token_hash", "password_hash", "totp_secret", "totp_pending", "totp_last_step", "recovery_codes_json", "refresh_token"];
+const SECRETS = ["token_hash", "old_token_hash", "code_hash", "password_hash", "totp_secret", "totp_pending", "totp_last_step", "recovery_codes_json", "refresh_token"];
 
 async function schoolTables(c: Client): Promise<string[]> {
   return (await c.query<{ t: string }>("SELECT table_name AS t FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'school_id' ORDER BY 1")).rows.map((r) => r.t);

@@ -132,6 +132,7 @@ async function known(t: Tx, provider: Provider | null): Promise<Known[]> {
 async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boolean): Promise<Work> {
   const provider = source === "file" ? null : source;
   const all = await known(t, provider);
+  const floors = (await t.all<{ number: number }>("SELECT number FROM floors WHERE school_id = $1 ORDER BY number", [t.schoolId])).map((f) => f.number);
   const at = source === "google" ? "Google" : "Clever";
   /**
    * May the provider's word alone open this account? Google checks that an
@@ -184,7 +185,7 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     if (seen.has(email)) { wrong(`This email is on the list twice${seen.get(email) ? ` (also line ${seen.get(email)})` : ""}.`); continue; }
     seen.set(email, raw.line);
     if (raw.role === "student" && !(Number.isInteger(raw.grade) && raw.grade! >= 9 && raw.grade! <= 12)) { wrong(raw.grade === undefined ? "The grade is missing." : "RealPass works with grades 9 to 12."); continue; }
-    if (raw.floor !== undefined && ![1, 2, 3].includes(raw.floor)) { wrong("The floor must be 1, 2 or 3."); continue; }
+    if (raw.floor !== undefined && !floors.includes(raw.floor)) { wrong(`The school has no floor ${raw.floor}. Its floors are ${floors.join(", ")}.`); continue; }
     const other = byEmail.get(email);
     if (k && other && other !== k) { wrong("This email now belongs to somebody else at the school. Remove that person first."); continue; }
     if (k?.subject && raw.subject && k.subject !== raw.subject) { wrong("This email is linked to a different account at the provider. If it was given to a new person, remove the old one first."); continue; }
@@ -212,7 +213,7 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
         displayName: displayNameOf(first, last, title),
         subject: tidy(raw.teaches, 60) || (k?.t_subject ?? ""),
         room: roomName(raw.room) || (k?.room ?? ""),
-        floor: (raw.floor ?? k?.floor ?? 1) as Teacher["floor"],
+        floor: raw.floor ?? k?.floor ?? floors[0] ?? 1,
       };
       if (teacherId && active) {
         if (row.displayName !== k!.display_name) changes.push(`Shown as ${row.displayName}`);

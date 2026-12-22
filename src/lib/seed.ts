@@ -419,11 +419,12 @@ function seededState(realNow: number): DemoState {
   ];
   for (const p of passes) {
     if (!p.decidedAt || p.decidedAt > schoolNow || p.decidedBy !== "teacher" || p.requestedAt < today) continue;
-    const t = `Pass ${p.id} · ${studentName(p.studentId)} · ${getDestination(p.destinationId).name}`;
+    // The same as the reducer writes: for a bathroom only the pass number.
+    const about = getDestination(p.destinationId).kind === "bathroom" ? { target: `Pass ${p.id} · Bathroom` } : { target: `Pass ${p.id} · ${studentName(p.studentId)} · ${getDestination(p.destinationId).name}`, studentId: p.studentId, destinationId: p.destinationId };
     auditRows.push(
       p.status === "denied"
-        ? { at: p.decidedAt, actor: p.decidedByName ?? "Teacher", actorRole: "Teacher", action: "pass.denied", target: t, studentId: p.studentId, destinationId: p.destinationId, reason: p.denialReason }
-        : { at: p.decidedAt, actor: p.decidedByName ?? "Teacher", actorRole: "Teacher", action: "pass.approved", target: t, studentId: p.studentId, destinationId: p.destinationId, next: "Active" },
+        ? { at: p.decidedAt, actor: p.decidedByName ?? "Teacher", actorRole: "Teacher", action: "pass.denied", ...about, reason: p.denialReason }
+        : { at: p.decidedAt, actor: p.decidedByName ?? "Teacher", actorRole: "Teacher", action: "pass.approved", ...about, next: "Active" },
     );
   }
   const audit: AuditEntry[] = auditRows.sort((a, b) => b.at - a.at).map((r, i) => ({ ...r, id: `AU-seed-${i}` }));

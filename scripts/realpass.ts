@@ -10,6 +10,7 @@
  *   npm run account:reset -- --code LHS-2027 --email principal@example.org [--two-step-off]
  *        a reset link for someone nobody else at the school can help
  *   npm run maintenance                     remove what is past its retention time (the server also does this hourly)
+ *   npm run erase-bathroom-history [-- --yes]  whose bathroom passes were from before migration 0008: how many, or erase them for good
  *   npm run roster:sync                     nightly update of people from Google and Clever, for schools that turned it on
  *   npm run db:backup -- [FOLDER] [--check] encrypted backup, old ones removed; --check also test-restores it (owner)
  *   npm run db:backup-check -- [FILE|FOLDER]  restore into a temporary database and compare (owner)
@@ -24,6 +25,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { serverReset } from "@/server/account";
+import { eraseOldBathroomVisits } from "@/server/bathroom-privacy";
 import { checkBackup, createBackup, listBackups, pruneBackups, restoreBackup } from "@/server/backup";
 import { syncAll } from "@/server/connections";
 import { closeDb, connect, getDb } from "@/server/db";
@@ -108,6 +110,14 @@ async function main() {
       if (r.failed) process.exitCode = 1;
       return;
     }
+    case "erase-bathroom-history": {
+      const go = rest.includes("--yes");
+      let total = 0;
+      for (const { id } of await getDb().all<{ id: string }>("SELECT id FROM (SELECT all_school_ids() AS id) s")) total += await eraseOldBathroomVisits(getDb(), id, go);
+      if (go) console.log(`Erased who went from ${total} old bathroom passes. Which bathroom, when and for how long stays. Backups made before now still have the names until they are too old and removed.`);
+      else console.log(`${total} old bathroom passes still say whose they were. Nothing was changed. To erase that for good: npm run erase-bathroom-history -- --yes`);
+      return;
+    }
     case "roster-sync": {
       await startJob(getDb(), "roster");
       const r = await syncAll(getDb());
@@ -171,7 +181,7 @@ async function main() {
       return;
     }
     default:
-      console.log("Commands: account-reset | maintenance | backup | backup-check | restore | export-school | delete-school | new-key | change-key | migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
+      console.log("Commands: account-reset | maintenance | erase-bathroom-history | backup | backup-check | restore | export-school | delete-school | new-key | change-key | migrate | seed | reset-demo CODE | import-sqlite FILE | create-school --name --code --admin-email [--timezone]");
       process.exitCode = command ? 1 : 0;
   }
 }

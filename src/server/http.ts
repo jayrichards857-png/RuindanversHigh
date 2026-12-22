@@ -125,6 +125,12 @@ export async function requireSession(req: Request, { beforeTwoStep = false } = {
   return s;
 }
 
+/** The key a doorway sensor or gateway sent. */
+export function bearer(req: Request): string | null {
+  const auth = req.headers.get("authorization");
+  return auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null;
+}
+
 /** A short name for the browser and system, so people recognise their own devices. */
 export function deviceName(req: Request): string {
   const ua = req.headers.get("user-agent") ?? "";

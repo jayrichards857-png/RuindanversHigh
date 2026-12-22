@@ -41,7 +41,7 @@ describe("hall monitors", () => {
   });
 
   test("can send none of the commands of other roles", async () => {
-    const body = { passId: pass1.id, alertId: "AL-1", destinationId: "nurse", reason: "x", note: "x", question: "x", answer: "x", minutes: 5, patch: {}, id: "x", teacherId: A.teacherId, substitute: "Zed", text: "x", facilityId: "b1-boys", observed: 1, op: "resolve", assignee: "x", reviewAt: 1,
+    const body = { passId: pass1.id, alertId: "AL-1", destinationId: "nurse", reason: "x", note: "x", question: "x", answer: "x", minutes: 5, patch: {}, id: "x", teacherId: A.teacherId, substitute: "Zed", text: "x", facilityId: "b1-boys", observed: 1, drill: true, op: "resolve", assignee: "x", reviewAt: 1,
       announcement: { title: "T", body: "x", audience: "staff", severity: "info", expiresAt: 1 }, exception: { studentId: A.studentId, kind: "auto-approve", reason: "x", effectiveFrom: 0 } };
     const denied = Object.keys(COMMAND_ROLES).filter((k) => !COMMAND_ROLES[k].includes("monitor"));
     assert.ok(denied.length >= 20);
@@ -64,7 +64,7 @@ describe("hall monitors", () => {
     assert.equal((await send(A.monitor)).status, 200);
     for (const c of [A.student, A.teacher, A.admin]) assert.equal((await send(c)).status, 403);
     const a = (await snap(A.admin)).state.alerts.find((x) => x.type === "staff-report");
-    assert.deepEqual([a.title, a.detail, a.severity, a.source, a.history[0].by], ["A group is gathering: Floor 2 stairs", "About ten students by the stairs", "warning", "staff", "Mo Nitor"]);
+    assert.deepEqual([a.title, a.detail, a.severity, a.source, a.history[0].by], ["A group is gathering: Second-floor stairs", "About ten students by the stairs", "warning", "staff", "Mo Nitor"]);
     for (const c of [A.teacher, A.student, B.admin]) assert.ok(!JSON.stringify((await snap(c)).state.alerts).includes("staff-report"));
     await cmd(A.admin, { type: "alert", alertId: a.id, op: "resolve", note: SECRET });
     const mine = await snap(A.monitor);

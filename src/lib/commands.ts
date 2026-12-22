@@ -37,6 +37,10 @@ export type Command =
   | { type: "ask-staff-to-check"; alertId: string }
   | { type: "report"; kind: ReportKind; placeId: string; note?: string; passId?: string }
   | { type: "correct-occupancy"; facilityId: FacilityId; observed: number; reason: string }
+  | { type: "start-secure-mode"; drill: boolean; note?: string }
+  | { type: "end-secure-mode"; note?: string }
+  | { type: "check-area"; areaId: string; wentAndLooked: true }
+  | { type: "someone-there"; areaId: string }
   | { type: "set-paused"; paused: boolean }
   | { type: "reset-demo" }
   | { type: "visit"; key: string };
@@ -72,6 +76,10 @@ export const COMMAND_ROLES: Record<CommandType, Role[]> = {
   "ask-staff-to-check": ["teacher", "admin"],
   report: ["monitor"],
   "correct-occupancy": ["admin"],
+  "start-secure-mode": ["admin"],
+  "end-secure-mode": ["admin"],
+  "check-area": ["teacher", "monitor", "admin"],
+  "someone-there": ["teacher", "monitor", "admin"],
   "set-paused": ["student", "teacher", "monitor", "admin"],
   "reset-demo": ["student", "teacher", "monitor", "admin"],
   visit: ["student", "teacher", "monitor", "admin"],
@@ -148,7 +156,6 @@ const text = (o: Obj, key: string, max = 500) => str(o, key, { max })!;
 const optText = (o: Obj, key: string, max = 500) => str(o, key, { max, optional: true });
 
 const EXCEPTION_KINDS: ExceptionKind[] = ["accommodation", "extended-time", "limit-exempt", "auto-approve", "daily-limit"];
-const FACILITY_IDS: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"];
 
 /** Checks the shape of an incoming command. Settings and policy patches are checked in depth on the server. */
 export function parseCommand(input: unknown): Command {
@@ -243,7 +250,16 @@ export function parseCommand(input: unknown): Command {
     case "ask-staff-to-check":
       return { type, alertId: id(o, "alertId") };
     case "correct-occupancy":
-      return { type, facilityId: oneOf(o, "facilityId", FACILITY_IDS)!, observed: num(o, "observed", { min: 0, max: 50, int: true })!, reason: text(o, "reason", 300) };
+      return { type, facilityId: id(o, "facilityId"), observed: num(o, "observed", { min: 0, max: 50, int: true })!, reason: text(o, "reason", 300) };
+    case "start-secure-mode":
+      return { type, drill: bool(o, "drill", false)!, note: optText(o, "note", 300) };
+    case "end-secure-mode":
+      return { type, note: optText(o, "note", 300) };
+    case "check-area":
+      if (o.wentAndLooked !== true) return fail("Only someone who went there and looked can mark a place empty");
+      return { type, areaId: id(o, "areaId"), wentAndLooked: true };
+    case "someone-there":
+      return { type, areaId: id(o, "areaId") };
     case "set-paused":
       return { type, paused: bool(o, "paused", false)! };
     case "visit":

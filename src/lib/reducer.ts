@@ -80,6 +80,12 @@ export type Action =
   | { type: "MARK_READ"; role: Role; ids: string[] }
   | { type: "CHAT_SEND"; now: number; author: string; authorRole: string; text: string; simulated?: boolean }
   | { type: "CHAT_READ"; role: "teacher" | "admin"; at: number }
+  | { type: "SECURE_START"; now: number; actor: Actor; drill: boolean; note?: string }
+  | { type: "SECURE_END"; now: number; actor: Actor; note?: string }
+  | { type: "CHECK_AREA"; now: number; actor: Actor; areaId: string; name: string }
+  | { type: "SOMEONE_THERE"; now: number; actor: Actor; areaId: string; name: string }
+  | { type: "END_CHECK"; now: number; areaId: string; why: string }
+  | { type: "FORGET_CHECKS"; before: number }
   | { type: "AUDIT"; now: number; actor: Actor; entry: HistoryEntry }
   | { type: "LOG"; event: Omit<ActivityEvent, "id"> }
   | { type: "VISIT"; key: string }
@@ -151,7 +157,12 @@ const kindWord = (p: Pass) => {
   const k = getDestination(p.destinationId).kind;
   return k === "office" ? "main office" : k;
 };
-const passTarget = (p: Pass) => `Pass ${p.id} · ${who(p)} · ${where(p)}`;
+/**
+ * How the change history names a pass. The history is kept for years, so for a
+ * bathroom it has the pass number only: never who went, or to which one.
+ */
+const about = (p: Pass): Pick<HistoryEntry, "target" | "studentId" | "destinationId"> =>
+  getDestination(p.destinationId).kind === "bathroom" ? { target: `Pass ${p.id} · Bathroom` } : { target: `Pass ${p.id} · ${who(p)} · ${where(p)}`, studentId: p.studentId, destinationId: p.destinationId };
 
 function blockToDenial(b: PolicyBlock): string {
   if (b.code === "class-limit" || b.code === "school-limit") return "Too many students out of class right now";
@@ -165,7 +176,7 @@ function decide(state: DemoState, pass: Pass, approve: boolean, by: DecisionSour
   if (approve) {
     const policy = resolvePolicy(state, pass.studentId, pass.destinationId, now, { excludePassId: pass.id });
     if (policy.requestBlocks.some(isClosureBlock)) return state;
-    if (policy.approvalBlocks.length && !override) return state;
+    if (policy.approvalBlocks.length && !override && !pass.urgent) return state;
     next = updatePass(next, pass.id, (p) => ({
       ...p,
       status: "active",
@@ -180,9 +191,7 @@ function decide(state: DemoState, pass: Pass, approve: boolean, by: DecisionSour
     }));
     next = audit(next, now, actor, {
       action: override ? "pass.override" : "pass.approved",
-      target: passTarget(pass),
-      studentId: pass.studentId,
-      destinationId: pass.destinationId,
+      ...about(pass),
       next: `Active · ${policy.timeLimitMin}-minute limit`,
       reason: override ? (policy.approvalBlocks.length ? `Approved over limit: ${policy.approvalBlocks.map((b) => b.message).join(" ")}${reason ? ` — ${reason}` : ""}` : reason) : undefined,
     });
@@ -196,7 +205,7 @@ function decide(state: DemoState, pass: Pass, approve: boolean, by: DecisionSour
       denialReason: reason,
       autoDecideAt: undefined,
     }));
-    next = audit(next, now, actor, { action: "pass.denied", target: passTarget(pass), studentId: pass.studentId, destinationId: pass.destinationId, reason });
+    next = audit(next, now, actor, { action: "pass.denied", ...about(pass), reason });
   }
   const suffix = by === "simulated-teacher" ? " (simulated teacher response)" : by === "admin" ? " by an administrator" : override ? " with a staff override" : "";
   return log(next, {
@@ -276,6 +285,11 @@ export function reducer(state: DemoState, action: Action): DemoState {
         limitMin: policy.timeLimitMin,
       });
       let next: DemoState;
+      if (action.urgent && state.secure) {
+        // In Emergency Secure Mode nobody is sent into the hallway without a person deciding it.
+        next = { ...state, seq: state.seq + 1, passes: [...state.passes, { ...pass, urgent: true, autoDecideAt: undefined, autoNote: "Emergency Secure Mode is on, so a teacher decides." }] };
+        return log(next, { at: now, kind: "requested", passId: pass.id, text: `${who(pass)} asked for an urgent pass to ${where(pass)} during Emergency Secure Mode — a teacher decides` });
+      }
       if (action.urgent) {
         const urgent = startNow("Urgent access policy", { urgent: true, policySource: "Urgent access" });
         next = { ...state, seq: state.seq + 1, passes: [...state.passes, urgent] };
@@ -283,11 +297,9 @@ export function reducer(state: DemoState, action: Action): DemoState {
         next = log(next, { at: now, kind: "approved", passId: pass.id, text: `${who(pass)}'s urgent pass started immediately — teacher notified` });
         next = audit(next, now, SYSTEM, {
           action: "pass.override",
-          target: passTarget(pass),
-          studentId: pass.studentId,
-          destinationId: pass.destinationId,
+          ...about(pass),
           next: "Active (urgent access)",
-          reason: `Urgent health or safety request${action.note ? `: ${action.note}` : ""}. Ordinary limits do not apply.`,
+          reason: `Urgent health or safety request${action.note && getDestination(pass.destinationId).kind !== "bathroom" ? `: ${action.note}` : ""}. Ordinary limits do not apply.`,
         });
         return next;
       }
@@ -344,7 +356,7 @@ export function reducer(state: DemoState, action: Action): DemoState {
         info: { question: action.question, askedAt: action.now, askedBy: action.actor.name },
         autoAnswerAt: simulatedStudent ? action.now + (8 + Math.round((pass.requestedAt / 1000) % 7)) * 1000 : undefined,
       }));
-      next = audit(next, action.now, action.actor, { action: "pass.info-requested", target: passTarget(pass), studentId: pass.studentId, reason: action.question });
+      next = audit(next, action.now, action.actor, { action: "pass.info-requested", ...about(pass), reason: action.question });
       return log(next, { at: action.now, kind: "requested", passId: pass.id, text: `${action.actor.name} asked ${who(pass)} for more information` });
     }
 
@@ -378,9 +390,7 @@ export function reducer(state: DemoState, action: Action): DemoState {
       if (action.by !== "student" && action.actor) {
         next = audit(next, now, action.actor, {
           action: "pass.ended",
-          target: passTarget(pass),
-          studentId: pass.studentId,
-          destinationId: pass.destinationId,
+          ...about(pass),
           prev: "Active",
           next: "Ended",
           reason: action.reason ?? "Ended by staff",
@@ -400,7 +410,7 @@ export function reducer(state: DemoState, action: Action): DemoState {
       if (!pass || pass.status !== "returned" || pass.returnVerified) return state;
       let next = updatePass(state, pass.id, (p) => ({ ...p, returnVerified: true, confirmedAt: action.now, confirmedBy: action.actor.name }));
       next = resolveAlertKey(next, `return:${pass.id}`, action.now, `Return confirmed by ${action.actor.name}`, action.actor.name);
-      next = audit(next, action.now, action.actor, { action: "pass.return-confirmed", target: passTarget(pass), studentId: pass.studentId, prev: "Awaiting confirmation", next: "Confirmed" });
+      next = audit(next, action.now, action.actor, { action: "pass.return-confirmed", ...about(pass), prev: "Awaiting confirmation", next: "Confirmed" });
       return log(next, { at: action.now, kind: "verified", passId: pass.id, text: `Return confirmed for ${who(pass)} (${where(pass)})` });
     }
 
@@ -418,9 +428,7 @@ export function reducer(state: DemoState, action: Action): DemoState {
       }
       next = audit(next, action.now, action.actor, {
         action: "pass.extended",
-        target: passTarget(pass),
-        studentId: pass.studentId,
-        destinationId: pass.destinationId,
+        ...about(pass),
         prev: `${before} min`,
         next: `${after} min`,
         reason: action.reason ?? "Temporary exception",
@@ -436,7 +444,7 @@ export function reducer(state: DemoState, action: Action): DemoState {
         escalation: { ...(p.escalation ?? { stage: stageFor(p, action.now, state.settings) }), hold: { at: action.now, by: action.actor.name, reason: action.reason } },
       }));
       next = resolveAlertKey(next, `pass:${pass.id}`, action.now, `Escalation paused: ${action.reason}`, action.actor.name);
-      next = audit(next, action.now, action.actor, { action: "escalation.hold", target: passTarget(pass), studentId: pass.studentId, reason: action.reason, next: "Escalation paused" });
+      next = audit(next, action.now, action.actor, { action: "escalation.hold", ...about(pass), reason: action.reason, next: "Escalation paused" });
       return log(next, { at: action.now, kind: "escalation", passId: pass.id, text: `${action.actor.name} paused escalation for ${who(pass)}: ${action.reason}` });
     }
 
@@ -572,9 +580,9 @@ export function reducer(state: DemoState, action: Action): DemoState {
         action.spec,
         action.now,
         action.spec.source === "anonymous-sensors"
-          ? "Detected by RealPass AI (simulated) from anonymous hallway counts"
+          ? `Detected ${SCHOOL.demo ? "by RealPass AI (simulated) " : ""}from anonymous counts`
           : action.spec.source === "pass-requests"
-            ? "Detected by RealPass AI (simulated) from pass requests"
+            ? `Detected ${SCHOOL.demo ? "by RealPass AI (simulated) " : ""}from pass requests`
             : "Raised by monitoring",
       );
 
@@ -695,6 +703,50 @@ export function reducer(state: DemoState, action: Action): DemoState {
     case "CHAT_READ":
       return action.at <= state.chatReadAt[action.role] ? state : { ...state, chatReadAt: { ...state.chatReadAt, [action.role]: action.at } };
 
+    case "SECURE_START": {
+      if (state.secure) return state;
+      const { now, actor, drill, note } = action;
+      const what = drill ? "Emergency Secure Mode (drill)" : "Emergency Secure Mode";
+      let next: DemoState = { ...state, secure: { since: now, by: actor.name, drill, note } };
+      next = audit(next, now, actor, { action: "secure.started", target: what, next: "On. New routine passes and automatic approval are paused.", reason: note });
+      return log(next, { at: now, kind: "admin", text: `${actor.name} started ${what}` });
+    }
+
+    case "SECURE_END": {
+      if (!state.secure) return state;
+      const { now, actor, note } = action;
+      const what = state.secure.drill ? "Emergency Secure Mode (drill)" : "Emergency Secure Mode";
+      const mins = Math.max(1, Math.round((now - state.secure.since) / MIN));
+      let next: DemoState = { ...state, secure: undefined };
+      next = audit(next, now, actor, { action: "secure.ended", target: what, prev: `On for ${mins} min`, next: "Off", reason: note });
+      return log(next, { at: now, kind: "admin", text: `${actor.name} ended ${what}` });
+    }
+
+    case "CHECK_AREA": {
+      const { now, actor, areaId, name } = action;
+      const checks = { ...state.checks, [areaId]: { at: now, by: actor.name, role: actor.role } };
+      const next = audit({ ...state, checks }, now, actor, { action: "area.checked", target: name, next: "Went there, looked, found nobody. Counts for 10 minutes or until something is noticed there." });
+      return log(next, { at: now, kind: "admin", text: `${actor.name} checked ${name} and found nobody` });
+    }
+
+    case "SOMEONE_THERE": {
+      const { now, actor, areaId, name } = action;
+      const before = state.checks?.[areaId];
+      const ended = { at: now, by: actor.name, why: `${actor.name} saw someone there at ${formatClock(now)}`, someone: true };
+      const checks = { ...state.checks, [areaId]: before && !before.ended ? { ...before, ended } : { at: now, by: actor.name, role: actor.role, ended } };
+      const next = audit({ ...state, checks }, now, actor, { action: "area.someone", target: name, next: "Someone is there" });
+      return log(next, { at: now, kind: "admin", text: `${actor.name} saw someone in ${name}` });
+    }
+
+    case "END_CHECK": {
+      const c = state.checks?.[action.areaId];
+      if (!c || c.ended) return state;
+      return { ...state, checks: { ...state.checks, [action.areaId]: { ...c, ended: { at: action.now, by: SYSTEM.name, why: action.why } } } };
+    }
+
+    case "FORGET_CHECKS":
+      return { ...state, checks: Object.fromEntries(Object.entries(state.checks ?? {}).filter(([, c]) => c.at >= action.before || (c.ended?.at ?? 0) >= action.before)) };
+
     case "AUDIT":
       return audit(state, action.now, action.actor, action.entry);
 
@@ -742,6 +794,8 @@ function tick(state: DemoState, now: number): DemoState {
         }
         continue;
       }
+      // Somebody has to answer an urgent request in an emergency. It doesn't quietly run out.
+      if (current.urgent && next.secure) continue;
       const base = current.info?.answeredAt ?? current.requestedAt;
       if (now - base >= expiryMs) next = expire(next, current, now);
       continue;

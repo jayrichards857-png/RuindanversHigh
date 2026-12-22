@@ -4,17 +4,15 @@ import { Info, Lightbulb, ShieldCheck, Sparkles, TriangleAlert, type LucideIcon 
 import { averageOccupancy } from "@/lib/facility";
 import { buildInsights, type Insight } from "@/lib/insights";
 import { policyFor } from "@/lib/passes";
-import { DESTINATIONS, FACILITIES, getFacility } from "@/lib/school";
+import { DESTINATIONS, FACILITIES, FLOOR_LABEL, getFacility } from "@/lib/school";
 import type { FacilityId } from "@/lib/types";
 import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { Sparkline } from "./charts";
 import { DestinationIcon } from "./passes";
-import { Badge, FloorDot, LevelBadge, Meter, cx } from "./ui";
+import { Badge, FloorDot, LevelBadge, Meter, cx, floorColor } from "./ui";
 
-const FLOOR_COLOR: Record<1 | 2 | 3, string> = { 1: "var(--color-floor-1)", 2: "var(--color-floor-2)", 3: "var(--color-floor-3)" };
-export const floorColor = (f: 1 | 2 | 3) => FLOOR_COLOR[f];
-
-export function SimulationBanner({ compact }: { compact?: boolean }) {
+/** `about`: bathrooms have doorway sensors. Cameras are only in hallways and other shared areas. */
+export function SimulationBanner({ compact, about = "cameras" }: { compact?: boolean; about?: "cameras" | "doorways" }) {
   return (
     <div
       role="note"
@@ -27,9 +25,9 @@ export function SimulationBanner({ compact }: { compact?: boolean }) {
         <Info className="size-3.5" aria-hidden />
       </span>
       <span className={cx("font-bold tracking-wide", compact ? "text-[11px]" : "text-xs sm:text-[13px]")}>
-        SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.
+        {about === "doorways" ? "SIMULATED DOORWAY SENSORS — NO LIVE SENSOR CONNECTION." : "SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION."}
       </span>
-      {!compact && <span className="text-xs text-navy-200">All camera visuals and readings are simulated. No real cameras, images or student data are being used.</span>}
+      {!compact && <span className="text-xs text-navy-200">{about === "doorways" ? "All counts are simulated. Bathrooms and their entrances never have a camera, not even in this demo." : "All camera visuals and readings are simulated. No real cameras, images or student data are being used."}</span>}
     </div>
   );
 }
@@ -51,7 +49,7 @@ export function FacilityCard({ id }: { id: FacilityId }) {
             <FloorDot floor={meta.floor} />
             <h3 className="truncate text-sm font-semibold text-ink">{meta.name}</h3>
           </div>
-          <div className="mt-0.5 text-xs text-ink-3">{meta.cameraId} · entrance zone</div>
+          <div className="mt-0.5 text-xs text-ink-3">{meta.sensorId || "Doorway sensor"} · counts at the door</div>
         </div>
         <LevelBadge level={f.level} />
       </div>
@@ -213,7 +211,7 @@ export function DestinationCapacity() {
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium text-ink">{d.name}</div>
               <div className="text-xs text-ink-3">
-                Floor {d.floor} · {policy.timeLimitMin} min limit
+                {FLOOR_LABEL[d.floor]} · {policy.timeLimitMin} min limit
               </div>
             </div>
             <div className="flex flex-col items-end gap-1">
@@ -234,11 +232,12 @@ export function PrivacySafeguards({ columns = 1 }: { columns?: 1 | 2 }) {
   const simulated = useSession().simMode === "simulated";
   const hours = useDemo().state.settings.privacy.anonymousEventRetentionHours;
   const items = [
-    ["Public areas only", simulated ? "Simulated cameras show public hallways, stairwells and the outside of bathroom entrances. No camera is ever placed or simulated inside a bathroom or any other private space." : "Doorway counters sit in public hallways, outside bathroom entrances. Nothing is ever placed inside a bathroom or any other private space."],
+    ["Public areas only", simulated ? "Simulated cameras watch public hallways and stairwells. Bathrooms have a doorway sensor with light beams instead: no camera is placed or simulated in a bathroom, at its entrance or in any other private space." : "Bathrooms only have a doorway sensor without a camera, on the hallway side. Cameras can only be used in shared areas such as hallways and stairwells, after a named administrator confirmed that no bathroom, bathroom entrance or changing area is in view."],
     ["No facial recognition", "The system does not detect, store or compare faces."],
     ["No biometric identification", "No gait, body, voice or other biometric signatures are collected."],
     ["Anonymous aggregate events", "The only outputs are entry and exit counts, occupancy estimates, and how long anonymous figures stay in a hallway watch area."],
     ["Never linked to students", "Counts are compared only with the total number of passes. They are never matched to a pass, a schedule or a student record."],
+    ["No bathroom histories", "15 minutes after a bathroom pass ends, no screen shows whose it was. A day later the database has forgotten it too."],
     ["Short retention", simulated ? "Designed for counts to be aggregated by minute; raw events would roll off after 24 hours." : `Single counts are deleted after ${hours} ${hours === 1 ? "hour" : "hours"} (Settings, Privacy).`],
   ];
   return (

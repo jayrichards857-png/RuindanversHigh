@@ -34,13 +34,19 @@ export const AUDIT_LABEL: Record<AuditAction, string> = {
   "exception.created": "Individual override created",
   "exception.revoked": "Individual override revoked",
   "alert.updated": "Alert updated",
+  "secure.started": "Emergency Secure Mode started",
+  "secure.ended": "Emergency Secure Mode ended",
+  "area.checked": "Area checked in person: no one there",
+  "area.someone": "Area checked in person: someone there",
+  "building.changed": "Building layout changed",
 };
 
 const ACTION_GROUPS: { label: string; actions: AuditAction[] }[] = [
   { label: "Approvals & denials", actions: ["pass.approved", "pass.denied", "pass.info-requested"] },
   { label: "Overrides & manual actions", actions: ["pass.override", "pass.ended", "pass.extended", "pass.return-confirmed", "escalation.hold"] },
-  { label: "Policies & configuration", actions: ["policy.changed", "destination.updated", "schedule.changed", "settings.changed", "permissions.changed", "exception.created", "exception.revoked"] },
+  { label: "Policies & configuration", actions: ["policy.changed", "destination.updated", "schedule.changed", "settings.changed", "permissions.changed", "exception.created", "exception.revoked", "building.changed"] },
   { label: "Closures & occupancy", actions: ["destination.status", "occupancy.corrected"] },
+  { label: "Emergency Secure Mode", actions: ["secure.started", "secure.ended", "area.checked", "area.someone"] },
   { label: "Coverage, alerts & announcements", actions: ["coverage.changed", "alert.updated", "announcement.published", "announcement.withdrawn"] },
 ];
 

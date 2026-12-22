@@ -1,15 +1,14 @@
 "use client";
 
-import { Cable, FileSpreadsheet, KeyRound, LifeBuoy, LogOut, Mail, Pencil, Search, ShieldOff, Unlink, Trash2, UserPlus, Users } from "lucide-react";
+import { FileSpreadsheet, KeyRound, LifeBuoy, LogOut, Mail, Pencil, Search, ShieldOff, Unlink, Trash2, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { attempt, OneTimeSecret, PasswordPrompt } from "@/components/account";
-import { GroupHeading } from "@/components/destination";
+import { DoorwayCounters, useDevices } from "@/components/devices";
 import { Field, Modal, Select, TextInput, useToast } from "@/components/overlay";
 import { AddPeople, SendLinks, people } from "@/components/roster";
 import { Badge, Button, Card, EmptyState, PageHeader, Segmented } from "@/components/ui";
-import { formatClock } from "@/lib/format";
-import { FACILITIES, STUDENTS, TEACHERS, bathroomGroups, classLine, currentTeachers, findTeacher, getFacility } from "@/lib/school";
-import type { FacilityId, Role } from "@/lib/types";
+import { FLOORS, FLOOR_LABEL, STUDENTS, TEACHERS, classLine, currentTeachers, findTeacher } from "@/lib/school";
+import type { Role } from "@/lib/types";
 import { api, useDemo, useSession } from "@/state/demo";
 
 interface Member {
@@ -32,14 +31,6 @@ interface Invitation {
   name: string;
   createdAt: number;
   expiresAt: number;
-}
-interface Device {
-  id: string;
-  name: string;
-  facilityIds: FacilityId[];
-  createdAt: number;
-  lastSeenAt: number | null;
-  revoked: boolean;
 }
 
 const ROLE_LABEL: Record<Role, string> = { student: "Student", teacher: "Teacher", monitor: "Hall monitor", admin: "Administrator" };
@@ -71,7 +62,7 @@ function ServerPeople({ demo }: { demo: boolean }) {
   const toast = useToast();
   const [members, setMembers] = useState<Member[] | null>(null);
   const [invites, setInvites] = useState<Invitation[]>([]);
-  const [devices, setDevices] = useState<Device[]>([]);
+  const { devices, load: loadDevices } = useDevices(!demo);
   const [error, setError] = useState<string | null>(null);
   const [helping, setHelping] = useState<Member | null>(null);
   const [editing, setEditing] = useState<Member | null>(null);
@@ -81,15 +72,13 @@ function ServerPeople({ demo }: { demo: boolean }) {
 
   const load = useCallback(async () => {
     try {
-      const [m, i, d] = await Promise.all([
+      const [m, i] = await Promise.all([
         api<{ members: Member[] }>("/api/members"),
         demo ? Promise.resolve(null) : api<{ invitations: Invitation[] }>("/api/invitations"),
-        demo ? Promise.resolve(null) : api<{ devices: Device[] }>("/api/devices"),
       ]);
       if (!m.ok) return setError(m.data.error ?? "Couldn't load members.");
       setMembers(m.data.members);
       if (i?.ok) setInvites(i.data.invitations);
-      if (d?.ok) setDevices(d.data.devices);
       setError(null);
     } catch {
       setError("Couldn't reach the RealPass server.");
@@ -190,18 +179,7 @@ function ServerPeople({ demo }: { demo: boolean }) {
               <p className="text-sm text-ink-3">No pending invitations.</p>
             )}
           </Card>
-          <DevicesCard
-            devices={devices}
-            onDone={load}
-            onRevoke={(d) =>
-              setConfirm({
-                title: `Turn off ${d.name}?`,
-                body: "Its key stops working immediately. The bathrooms it covered go back to using pass records.",
-                action: "Turn off device",
-                run: () => post("/api/devices/revoke", { id: d.id }, `${d.name} turned off.`),
-              })
-            }
-          />
+          <DoorwayCounters devices={devices} onDone={loadDevices} />
         </div>
       )}
 
@@ -381,7 +359,7 @@ function EditPerson({ member: m, onClose, onDone }: { member: Member; onClose: (
   const [title, setTitle] = useState(TITLES.find((t) => teacher?.displayName.startsWith(`${t} `)) ?? "");
   const [subject, setSubject] = useState(teacher?.subject ?? "");
   const [room, setRoom] = useState(teacher?.room ?? "");
-  const [floor, setFloor] = useState(String(teacher?.floor ?? 1));
+  const [floor, setFloor] = useState(String(teacher?.floor ?? FLOORS[0]?.number ?? 1));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -466,8 +444,10 @@ const GradeSelect = ({ value, onChange }: Pick) => (
 );
 const FloorSelect = ({ value, onChange }: Pick) => (
   <Select value={value} onChange={(e) => onChange(e.target.value)} className="h-11 w-full">
-    {[1, 2, 3].map((f) => (
-      <option key={f}>{f}</option>
+    {FLOORS.map((f) => (
+      <option key={f.number} value={f.number}>
+        {FLOOR_LABEL[f.number]}
+      </option>
     ))}
   </Select>
 );
@@ -549,7 +529,7 @@ function InviteCard({ onDone }: { onDone: () => void }) {
   const [title, setTitle] = useState("Ms.");
   const [subject, setSubject] = useState("");
   const [room, setRoom] = useState("");
-  const [floor, setFloor] = useState("1");
+  const [floor, setFloor] = useState(() => String(FLOORS[0]?.number ?? 1));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<{ url: string; emailed: string | null } | null>(null);
@@ -643,92 +623,6 @@ function InviteCard({ onDone }: { onDone: () => void }) {
           note={link.emailed ? `Emailed to ${link.emailed}. You can also copy it here. It works once and expires in 7 days.` : "This server isn't set up to send email. Copy this link and send it to the person yourself. It works once and expires in 7 days."}
         />
       )}
-    </Card>
-  );
-}
-
-function DevicesCard({ devices, onDone, onRevoke }: { devices: Device[]; onDone: () => void; onRevoke: (d: Device) => void }) {
-  const [name, setName] = useState("");
-  const [picked, setPicked] = useState<FacilityId[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [key, setKey] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    setKey(null);
-    try {
-      const r = await api<{ token: string }>("/api/devices", { name, facilityIds: picked });
-      if (!r.ok) setError(r.data.error ?? "Couldn't create the device key.");
-      else {
-        setKey(r.data.token);
-        setName("");
-        setPicked([]);
-        onDone();
-      }
-    } catch {
-      setError("Couldn't reach the RealPass server.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const active = devices.filter((d) => !d.revoked);
-  return (
-    <Card title="Doorway counters" icon={Cable} subtitle="Approved hardware that sends anonymous in/out counts">
-      {active.length ? (
-        <ul className="mb-4 divide-y divide-line">
-          {active.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-semibold text-ink">{d.name}</div>
-                <div className="truncate text-xs text-ink-3">
-                  {d.facilityIds.map((f) => FACILITIES.find((x) => x.id === f)?.name ?? f).join(", ")} · {d.lastSeenAt ? `last report ${formatClock(d.lastSeenAt)}` : "has not reported yet"}
-                </div>
-              </div>
-              <Button variant="ghost" size="sm" onClick={() => onRevoke(d)}>
-                Turn off
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mb-4 text-sm text-ink-3">No devices connected. Without one, bathroom availability comes from pass records.</p>
-      )}
-      <form onSubmit={submit} className="grid gap-3 border-t border-line pt-4">
-        <Field label="Device name">
-          <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. 2nd floor east counter" required minLength={2} className="h-11 w-full" />
-        </Field>
-        <fieldset>
-          <legend className="mb-1.5 text-[13px] font-semibold text-ink">Bathroom entrances it covers</legend>
-          <div className="space-y-3">
-            {bathroomGroups().map((g) => (
-              <div key={g.key} role="group" aria-label={g.label}>
-                <GroupHeading>{g.label}</GroupHeading>
-                <div className="grid gap-1.5 sm:grid-cols-2">
-                  {g.ids.map(getFacility).map((f) => (
-                    <label key={f.id} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-ink ring-1 ring-line">
-                      <input type="checkbox" className="size-4" checked={picked.includes(f.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f.id] : p.filter((x) => x !== f.id)))} />
-                      {f.name}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </fieldset>
-        {error && (
-          <p role="alert" className="text-sm font-medium text-crit-ink">
-            {error}
-          </p>
-        )}
-        <Button type="submit" icon={KeyRound} className="h-11" disabled={busy || !picked.length}>
-          {busy ? "Creating…" : "Create device key"}
-        </Button>
-      </form>
-      {key && <OneTimeSecret label="Device key (shown once)" value={key} note="Enter this key in the sensor's settings. RealPass only stores a fingerprint of it, so it can't be shown again." />}
     </Card>
   );
 }

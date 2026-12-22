@@ -1,24 +1,18 @@
 /**
- * Invitations, members and approved hardware devices for real schools.
+ * Invitations and members of real schools. (Sensors and gateways: devices.ts.)
  * Demo schools have fixed fictional accounts and take no invitations.
  */
-import { bool, isObj, num, oneOf, str, ValidationError } from "@/lib/commands";
-import { ingestCount } from "@/lib/engine";
+import { isObj, num, oneOf, str, ValidationError } from "@/lib/commands";
 import { displayNameOf, EMAIL, roomName } from "@/lib/roster-file";
-import { TEMPLATE_DIRECTORY } from "@/lib/school";
-import type { FacilityId, Role, Student, Teacher } from "@/lib/types";
+import type { Role, Student, Teacher } from "@/lib/types";
 import { recordAccess, ROLE_NAME } from "./access-log";
 import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256, type Session } from "./auth";
-import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
+import { inSchool, lockSchool, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
 import { takeByAddress } from "./limits";
 import { mailReady, publicUrl, sendMail } from "./mail";
 import { getSchool, insertRows, rosterChanged, upsertStudents, upsertTeachers } from "./repo";
-import { createInvitation, updateSchoolAsSystem, type InvitationInput } from "./schools";
-
-const FACILITIES: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"];
-
-const facilityName = (id: FacilityId) => TEMPLATE_DIRECTORY.facilities.find((f) => f.id === id)!.name;
+import { createInvitation, type InvitationInput } from "./schools";
 
 function requireAdmin(session: Session) {
   if (session.role !== "admin") throw new HttpError(403, "Only administrators can manage people and devices.");
@@ -48,6 +42,13 @@ export async function requireRealSchool(t: Tx) {
   return school;
 }
 
+/** A teacher's room can only be on a floor the school has. */
+async function schoolFloor(t: Tx, body: Record<string, unknown>): Promise<number> {
+  const floor = num(body, "floor", { min: 1, max: 999, int: true })!;
+  if (!(await t.one("SELECT 1 FROM floors WHERE school_id = $1 AND number = $2", [t.schoolId, floor]))) throw new ValidationError("Choose a floor this school has");
+  return floor;
+}
+
 /* ------------------------------ Invitations ----------------------------- */
 
 export async function parseInvitation(t: Tx, body: unknown): Promise<InvitationInput> {
@@ -66,7 +67,7 @@ export async function parseInvitation(t: Tx, body: unknown): Promise<InvitationI
     details.title = oneOf(body, "title", ["Mr.", "Ms.", "Mrs.", "Mx.", "Dr."] as const)!;
     details.subject = str(body, "subject", { max: 60 })!;
     details.room = str(body, "room", { max: 40 })!;
-    details.floor = num(body, "floor", { min: 1, max: 3, int: true })!;
+    details.floor = await schoolFloor(t, body);
   }
   return { email, role, details };
 }
@@ -288,7 +289,7 @@ export async function editMember(db: Db, session: Session, body: unknown) {
       const title = oneOf(body, "title", TITLES, true) ?? "";
       const subject = str(body, "subject", { max: 60, optional: true }) ?? "";
       const room = roomName(str(body, "room", { max: 40, optional: true }));
-      const floor = num(body, "floor", { min: 1, max: 3, int: true })!;
+      const floor = await schoolFloor(t, body);
       const shown = displayNameOf(first, last, title);
       await t.run("UPDATE teachers SET name = $3, display_name = $4, subject = $5, room = $6, floor = $7 WHERE school_id = $1 AND id = $2", [t.schoolId, m.teacher_id, name, shown, subject, room, floor]);
       now = [shown, subject, room, `floor ${floor}`].filter(Boolean).join(", ");
@@ -360,82 +361,4 @@ export async function setupLinks(db: Db, session: Session, body: unknown): Promi
         }),
       );
   return { emailed: made.length - failed.length, days: LINK_DAYS, links: failed.map((l) => ({ name: l.name, email: l.email, role: l.role, url: `/app/invite#token=${l.token}` })) };
-}
-
-/* --------------------------- Hardware devices --------------------------- */
-
-export function createDevice(db: Db, session: Session, body: unknown) {
-  return asAdmin(db, session, async (t) => {
-    const school = await requireRealSchool(t);
-    if (school.sim_mode !== "hardware") throw new HttpError(400, "This school does not accept hardware counts.");
-    if (!isObj(body)) throw new ValidationError("Request body must be an object");
-    const name = str(body, "name", { max: 80, min: 2 })!;
-    if (!Array.isArray(body.facilityIds) || !body.facilityIds.length) throw new ValidationError("Choose at least one bathroom entrance");
-    const facilityIds = body.facilityIds as FacilityId[];
-    if (!facilityIds.every((f) => FACILITIES.includes(f))) throw new ValidationError("Unknown bathroom");
-    const token = `rpd_${newToken()}`;
-    const id = newId("dev");
-    await t.run("INSERT INTO devices (id, school_id, name, token_hash, facility_ids_json, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)", [id, t.schoolId, name, sha256(token), toJson(facilityIds), session.userId, Date.now()]);
-    await recordAccess(t, "device.created", { actor: session.userName, target: name, detail: `Doorway counter for ${facilityIds.map(facilityName).join(", ")}` });
-    return { id, token, name, facilityIds };
-  });
-}
-
-export function listDevices(db: Db, session: Session) {
-  return readAsAdmin(db, session, async (t) =>
-    (
-      await t.all<{ id: string; name: string; facility_ids_json: FacilityId[]; created_at: number; last_seen_at: number | null; revoked_at: number | null }>(
-        "SELECT id, name, facility_ids_json, created_at, last_seen_at, revoked_at FROM devices WHERE school_id = $1 ORDER BY created_at DESC",
-        [t.schoolId],
-      )
-    ).map((r) => ({ id: r.id, name: r.name, facilityIds: r.facility_ids_json, createdAt: r.created_at, lastSeenAt: r.last_seen_at, revoked: Boolean(r.revoked_at) })),
-  );
-}
-
-export async function revokeDevice(db: Db, session: Session, id: string) {
-  await asAdmin(db, session, async (t) => {
-    const d = await t.one<{ name: string }>("UPDATE devices SET revoked_at = $1 WHERE id = $2 AND school_id = $3 AND revoked_at IS NULL RETURNING name", [Date.now(), id, t.schoolId]);
-    if (!d) throw new HttpError(404, "Device not found.");
-    await recordAccess(t, "device.revoked", { actor: session.userName, target: d.name });
-  });
-}
-
-/**
- * Anonymous doorway counts from an approved device. Accepted fields: the
- * bathroom id and, per event, a direction and an optional time. Nothing that
- * could identify a person is accepted or stored.
- */
-export async function ingestHardware(db: Db, bearer: string | null, body: unknown) {
-  const refused = new HttpError(401, "Missing or invalid device token.");
-  if (!bearer || !bearer.startsWith("rpd_") || bearer.length > 200) throw refused;
-  const schoolId = (await db.one<{ id: string | null }>("SELECT school_by_token('device', $1) AS id", [sha256(bearer)]))?.id;
-  if (!schoolId) throw refused;
-  return inSchool(db, schoolId, async (t) => {
-    const device = await t.one<{ id: string; facility_ids_json: FacilityId[]; revoked_at: number | null }>("SELECT id, facility_ids_json, revoked_at FROM devices WHERE token_hash = $1", [sha256(bearer)]);
-    if (!device || device.revoked_at) throw refused;
-    const school = await getSchool(t, schoolId);
-    if (!school || school.is_demo || school.sim_mode !== "hardware") throw new HttpError(403, "This school does not accept hardware counts.");
-    if (!isObj(body)) throw new ValidationError("Request body must be an object");
-    const facilityId = oneOf(body, "facilityId", FACILITIES)!;
-    if (!device.facility_ids_json.includes(facilityId)) throw new HttpError(403, "This device is not approved for that bathroom.");
-    if (!Array.isArray(body.events) || body.events.length < 1 || body.events.length > 200) throw new ValidationError("events must be a list of 1 to 200 counts");
-    const realNow = Date.now();
-    const events = body.events.map((e) => {
-      if (!isObj(e)) throw new ValidationError("Each event must be an object");
-      const direction = oneOf(e, "direction", ["entry", "exit"] as const)!;
-      const at = num(e, "at", { optional: true }) ?? realNow;
-      if (Math.abs(at - realNow) > 15 * 60_000) throw new ValidationError("Event times must be within 15 minutes of now (send ms since 1970, UTC)");
-      bool(e, "test");
-      return { direction, at };
-    });
-    events.sort((a, b) => a.at - b.at);
-    await updateSchoolAsSystem(t, (world) => {
-      let f = world.sim.facilities[facilityId];
-      const cap = world.state.settings.facilityCapacity[facilityId];
-      for (const e of events) f = ingestCount(f, e.direction, e.at + world.state.clockOffset, cap);
-      return { ...world, sim: { ...world.sim, facilities: { ...world.sim.facilities, [facilityId]: f } } };
-    });
-    await t.run("UPDATE devices SET last_seen_at = $1 WHERE id = $2", [realNow, device.id]);
-    return { accepted: events.length };
-  });
 }

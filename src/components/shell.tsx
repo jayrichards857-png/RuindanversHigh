@@ -4,6 +4,7 @@ import {
   BellRing,
   BookOpenCheck,
   Building2,
+  Cctv,
   ChartColumn,
   Check,
   ChevronDown,
@@ -27,6 +28,7 @@ import {
   SlidersHorizontal,
   FlaskConical,
   ShieldCheck,
+  Siren,
   TicketPlus,
   TriangleAlert,
   Footprints,
@@ -48,6 +50,7 @@ import { siteHref } from "@/site/links";
 import { BrandMark } from "./brand";
 import { NotificationBell } from "./notifications";
 import { SearchPalette } from "./search";
+import { SecureBanner } from "./secure-banner";
 import { Avatar, Button, cx } from "./ui";
 import { useChatUnread } from "@/views/chat";
 
@@ -64,6 +67,8 @@ export const VIEW_META: Record<View, { label: string; icon: LucideIcon }> = {
   building: { label: "Building settings", icon: Building2 },
   "bathroom-intelligence": { label: "Bathrooms", icon: ScanEye },
   hallways: { label: "Hallway Intelligence", icon: Footprints },
+  cameras: { label: "Cameras and sensors", icon: Cctv },
+  secure: { label: "Secure Mode", icon: Siren },
   people: { label: "People and devices", icon: UserCog },
   chat: { label: "Teacher Chat", icon: MessagesSquare },
   analytics: { label: "Reports", icon: ChartColumn },
@@ -147,7 +152,7 @@ function useNavBadges(role: Role): Partial<Record<View, { text: string; tone: "w
 const PRIMARY: Record<Role, View[]> = {
   student: ["dashboard", "request-pass", "pass-history", "guidelines"],
   teacher: ["dashboard", "active-passes", "chat", "my-class"],
-  monitor: ["dashboard", "preferences"],
+  monitor: ["dashboard", "secure", "preferences"],
   admin: ["dashboard", "active-passes", "alerts", "bathroom-intelligence"],
 };
 
@@ -382,9 +387,9 @@ function DemoMenu({ role, onGuideGo, onReset }: { role: Role; onGuideGo: (role: 
 
 /** Administrator navigation: five groups, each with its own pages. */
 export const ADMIN_GROUPS: { id: string; label: string; short: string; icon: LucideIcon; views: View[] }[] = [
-  { id: "overview", label: "Overview", short: "Overview", icon: Home, views: ["dashboard", "announcements", "chat"] },
+  { id: "overview", label: "Overview", short: "Overview", icon: Home, views: ["dashboard", "secure", "announcements", "chat"] },
   { id: "passes", label: "Passes and Alerts", short: "Passes", icon: ClipboardList, views: ["active-passes", "alerts"] },
-  { id: "bathrooms", label: "Bathrooms and Locations", short: "Bathrooms", icon: ScanEye, views: ["bathroom-intelligence", "hallways", "building"] },
+  { id: "bathrooms", label: "Bathrooms and Locations", short: "Bathrooms", icon: ScanEye, views: ["bathroom-intelligence", "hallways", "cameras", "building"] },
   { id: "settings", label: "School Settings", short: "Settings", icon: SettingsIcon, views: ["preferences", "people"] },
   { id: "advanced", label: "Advanced", short: "Advanced", icon: SlidersHorizontal, views: ["advanced", "analytics", "policies", "audit-log"] },
 ];
@@ -565,7 +570,7 @@ function useGuideSteps(): GuideStep[] {
     { id: "chat", label: "Send a message in Teacher Chat", done: chatted, role: "teacher", view: "chat" },
     { id: "see-pass", label: "Switch back to student and view the approved pass", done: v("student:pass-active"), role: "student", view: "dashboard" },
     { id: "admin", label: "As administrator, act on something in “Needs attention”", done: handled, role: "admin", view: "dashboard" },
-    { id: "camera", label: "Open Bathrooms to see the simulated hallway cameras", done: v("admin:bathroom-intelligence"), role: "admin", view: "bathroom-intelligence" },
+    { id: "camera", label: "Open Bathrooms to see the simulated doorway sensors", done: v("admin:bathroom-intelligence"), role: "admin", view: "bathroom-intelligence" },
     { id: "audit", label: "Review the change history", done: v("admin:audit-log"), role: "admin", view: "audit-log" },
     { id: "return", label: "As the student, tap “I’m back” to end the pass", done: mine.some((p) => p.status === "returned"), role: "student", view: "dashboard" },
   ];
@@ -782,6 +787,7 @@ export function AppShell({
         </div>
       </header>
 
+      <SecureBanner view={view} onNavigate={onNavigate} />
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-24 pt-6 sm:px-6 md:pb-8 lg:px-8 lg:pt-8">
         {role === "admin" && <GroupTabs view={view} onNavigate={onNavigate} badges={badges} />}
         {children}

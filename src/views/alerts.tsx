@@ -5,16 +5,16 @@ import { useState } from "react";
 import { AttentionCard } from "@/components/attention";
 import { PassCheckDialog } from "@/components/pass-check";
 import { Button, EmptyState, PageHeader, Segmented } from "@/components/ui";
-import { CAMERAS, HALLWAY_SENSORS, HALLWAY_ZONES } from "@/lib/school";
+import { DOORWAY_SENSORS, HALLWAY_SENSORS, HALLWAY_ZONES } from "@/lib/school";
 import type { AlertType, OpsAlert } from "@/lib/types";
 import { useDemo, useSession } from "@/state/demo";
 
 const GROUPS: Record<"passes" | "bathrooms" | "ai" | "staff" | "other", AlertType[]> = {
   passes: ["pass-overdue", "pass-unresolved", "return-unconfirmed", "pass-approaching"],
-  bathrooms: ["bathroom-activity", "pass-discrepancy", "capacity", "closure", "occupancy-unreliable"],
-  ai: ["hallway-activity", "movement-pattern", "pass-demand", "area-lingering"],
+  bathrooms: ["bathroom-activity", "pass-discrepancy", "capacity", "closure", "occupancy-unreliable", "sensor-offline"],
+  ai: ["hallway-activity", "movement-pattern", "pass-demand", "area-lingering", "area-crowded"],
   staff: ["staff-report"],
-  other: ["feed-paused"],
+  other: ["feed-paused", "camera-problem"],
 };
 type Group = "all" | "passes" | "bathrooms" | "ai" | "staff";
 type Status = "active" | "resolved";
@@ -94,7 +94,7 @@ export function AlertsView() {
             {simulated ? (
               <>
                 <span className="font-medium text-ink">Monitored areas in this demo:</span>{" "}
-                {[`the bathroom entrance hallways (${CAMERAS.map((c) => c.id).join(", ")})`, ...HALLWAY_SENSORS.map((z) => `${z.name.toLowerCase()} (${z.id})`), ...HALLWAY_ZONES.map((z) => `${z.name.toLowerCase()} (${z.id}, hallway camera)`)].join(", ")}. Everywhere else is not monitored. All readings are simulated.
+                {[`the bathroom doors (${DOORWAY_SENSORS.map((c) => c.id).join(", ")}, light beams without a camera)`, ...HALLWAY_SENSORS.map((z) => `${z.name.toLowerCase()} (${z.id})`), ...HALLWAY_ZONES.map((z) => `${z.name.toLowerCase()} (${z.id}, hallway camera)`)].join(", ")}. Everywhere else is not monitored. All readings are simulated.
               </>
             ) : (
               <>

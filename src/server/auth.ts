@@ -5,17 +5,19 @@
  *    created by accepting an invitation from a school administrator (or the
  *    first-admin invitation printed by `npm run school:create`). There is no
  *    default password, no shared administrator account and no bypass.
+ *  - An account belongs to one school. Nothing a school does to it can reach
+ *    another school.
  *  - Demo schools: a demo code opens a session as one of that demo school's
  *    fictional accounts. Demo accounts have no password, cannot sign in any
  *    other way, and their sessions are bound to that demo school only.
  *
- * Passwords are hashed with scrypt (Node's crypto). Session tokens are random
- * 256-bit values; the database stores only their SHA-256 hash. The browser
- * keeps the token in an HttpOnly, SameSite=Lax cookie.
+ * Session tokens are random 256-bit values; the database stores only their
+ * SHA-256 hash. The browser keeps the token in an HttpOnly, SameSite=Lax cookie.
  */
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import type { Role } from "@/lib/types";
-import type { Db } from "./db";
+import { inSchool, type Db, type Queryable, type Tx } from "./db";
 
 export const SESSION_COOKIE = "rp_session";
 const HOUR = 60 * 60_000;
@@ -23,26 +25,37 @@ export const SESSION_HOURS = { real: 12, demo: 8 };
 
 /* ------------------------------ Passwords ------------------------------ */
 
-const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+/**
+ * scrypt with the strength OWASP recommends (N=2^15, r=8, p=3: 32 MB and about
+ * 0.2 seconds each). Slow on purpose: it is what makes a stolen database
+ * expensive to guess passwords from. It runs outside the main thread, so other
+ * requests continue meanwhile.
+ */
+const SCRYPT = { N: 32_768, r: 8, p: 3 };
+const KEY_LENGTH = 64;
+const derive = promisify<string, Buffer, number, { N: number; r: number; p: number; maxmem: number }, Buffer>(scrypt);
+const run = (password: string, salt: Buffer, length: number, c: typeof SCRYPT) => derive(password.normalize("NFKC"), salt, length, { ...c, maxmem: 256 * c.N * c.r });
 
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  const hash = await run(password, salt, KEY_LENGTH, SCRYPT);
   return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString("base64")}$${hash.toString("base64")}`;
 }
 
-export function verifyPassword(password: string, stored: string | null | undefined): boolean {
-  if (!stored) {
-    // Spend the same time as a real check so unknown emails are not detectable by timing.
-    scryptSync(password, "realpass-dummy-salt", SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+export async function verifyPassword(password: string, stored: string | null | undefined): Promise<boolean> {
+  const [kind, n, r, p, salt, hash] = (stored ?? "").split("$");
+  if (kind !== "scrypt") {
+    // Spend the same time as a real check, so an email without an account can't be told apart by timing.
+    await run(password, Buffer.from("realpass-dummy-salt"), KEY_LENGTH, SCRYPT);
     return false;
   }
-  const [kind, n, r, p, salt, hash] = stored.split("$");
-  if (kind !== "scrypt") return false;
   const expected = Buffer.from(hash, "base64");
-  const actual = scryptSync(password, Buffer.from(salt, "base64"), expected.length, { N: Number(n), r: Number(r), p: Number(p) });
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  const actual = await run(password, Buffer.from(salt, "base64"), expected.length, { N: Number(n), r: Number(r), p: Number(p) });
+  return timingSafeEqual(actual, expected);
 }
+
+/** Made with older, weaker settings: hash it again the next time the person types it. */
+export const needsRehash = (stored: string) => !stored.startsWith(`scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$`);
 
 /** Minimum password rules for real accounts. */
 export function passwordProblem(password: string): string | null {
@@ -76,28 +89,21 @@ export interface Session {
   expiresAt: number;
 }
 
-export function createSession(db: Db, membershipId: string, demo: boolean): { token: string; expiresAt: number } {
-  const m = db.prepare("SELECT id, user_id, school_id FROM memberships WHERE id = ? AND status = 'active'").get(membershipId) as { id: string; user_id: string; school_id: string } | undefined;
-  if (!m) throw new Error("Membership not active");
-  purgeSessions(db);
+export async function createSession(t: Tx, membershipId: string, demo: boolean): Promise<{ token: string; expiresAt: number }> {
   const token = newToken();
   const now = Date.now();
   const expiresAt = now + (demo ? SESSION_HOURS.demo : SESSION_HOURS.real) * HOUR;
-  db.prepare("INSERT INTO sessions (token_hash, user_id, membership_id, school_id, is_demo, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
-    sha256(token),
-    m.user_id,
-    m.id,
-    m.school_id,
-    demo ? 1 : 0,
-    now,
-    expiresAt,
-    now,
+  const made = await t.run(
+    `INSERT INTO sessions (token_hash, user_id, membership_id, school_id, is_demo, created_at, expires_at, last_seen_at)
+     SELECT $1, user_id, id, school_id, $3, $4, $5, $4 FROM memberships WHERE id = $2 AND school_id = $6 AND status = 'active'`,
+    [sha256(token), membershipId, demo, now, expiresAt, t.schoolId],
   );
+  if (!made) throw new Error("Membership not active");
   return { token, expiresAt };
 }
 
 /** Resolves a cookie token to a live session, or null. Removed members and expired sessions never resolve. */
-export function readSession(db: Db, token: string | undefined | null): Session | null {
+export async function readSession(db: Db, token: string | undefined | null): Promise<Session | null> {
   if (!token || token.length > 200) return null;
   return readSessionByHash(db, sha256(token));
 }
@@ -107,16 +113,23 @@ export function readSession(db: Db, token: string | undefined | null): Session |
  * fictional accounts. Keeping the token means requests already in flight
  * are not signed out by the switch. Never crosses schools.
  */
-export function switchDemoMembership(db: Db, session: Session, membershipId: string): Session {
-  const r = db
-    .prepare(
+export async function switchDemoMembership(db: Db, session: Session, membershipId: string): Promise<Session> {
+  return inSchool(db, session.schoolId, async (t) => {
+    const changed = await t.run(
       `UPDATE sessions SET membership_id = m.id, user_id = m.user_id
          FROM memberships m JOIN users u ON u.id = m.user_id
-        WHERE sessions.token_hash = ? AND sessions.is_demo = 1 AND m.id = ? AND m.school_id = sessions.school_id AND u.is_demo = 1 AND m.status = 'active'`,
-    )
-    .run(session.tokenHash, membershipId);
-  if (!r.changes) throw new Error("Demo role switch refused");
-  return readSessionByHash(db, session.tokenHash)!;
+        WHERE sessions.token_hash = $1 AND sessions.is_demo AND m.id = $2 AND m.school_id = $3 AND u.is_demo AND m.status = 'active'`,
+      [session.tokenHash, membershipId, session.schoolId],
+    );
+    if (!changed) throw new Error("Demo role switch refused");
+    return (await readSessionByHash(t, session.tokenHash))!;
+  });
+}
+
+/** The fictional account a demo school has for this role. */
+export async function demoMembership(db: Db, schoolId: string, role: Role): Promise<string | undefined> {
+  const m = await inSchool(db, schoolId, (t) => t.one<{ id: string }>("SELECT m.id FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.role = $2 AND u.is_demo AND m.status = 'active'", [schoolId, role]));
+  return m?.id;
 }
 
 /**
@@ -124,51 +137,49 @@ export function switchDemoMembership(db: Db, session: Session, membershipId: str
  * cookie was checked; by then the person may have been removed or signed out.
  * Call this inside the transaction that makes the change.
  */
-export function refreshSession(db: Db, session: Session): Session | null {
-  return readSessionByHash(db, session.tokenHash);
+export function refreshSession(t: Tx, session: Session): Promise<Session | null> {
+  return readSessionByHash(t, session.tokenHash);
 }
 
-function readSessionByHash(db: Db, tokenHash: string): Session | null {
-  const row = db
-    .prepare(
-      `SELECT s.token_hash, s.expires_at, s.is_demo, u.id AS user_id, u.name AS user_name, u.email, m.id AS membership_id, m.role, m.student_id, m.teacher_id,
-              sc.id AS school_id, sc.code, sc.name AS school_name, sc.is_demo AS school_demo
-         FROM sessions s
-         JOIN memberships m ON m.id = s.membership_id AND m.status = 'active'
-         JOIN users u ON u.id = s.user_id
-         JOIN schools sc ON sc.id = s.school_id AND sc.id = m.school_id
-        WHERE s.token_hash = ?`,
-    )
-    .get(tokenHash) as Record<string, unknown> | undefined;
-  if (!row) return null;
-  const now = Date.now();
-  if ((row.expires_at as number) <= now) {
-    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(row.token_hash as string);
-    return null;
-  }
+interface SessionRow {
+  token_hash: string;
+  school_id: string;
+  code: string;
+  school_name: string;
+  school_demo: boolean;
+  is_demo: boolean;
+  expires_at: number;
+  user_id: string;
+  user_name: string;
+  email: string | null;
+  membership_id: string;
+  role: Role;
+  student_id: string | null;
+  teacher_id: string | null;
+}
+
+async function readSessionByHash(q: Queryable, tokenHash: string): Promise<Session | null> {
+  const row = await q.one<SessionRow>("SELECT * FROM session_by_token($1)", [tokenHash]);
+  if (!row || row.expires_at <= Date.now()) return null;
   // A demo session can only ever belong to a demo school.
-  if (row.is_demo && !row.school_demo) return null;
+  if (row.is_demo !== row.school_demo) return null;
   return {
-    tokenHash: row.token_hash as string,
-    userId: row.user_id as string,
-    userName: row.user_name as string,
-    email: (row.email as string | null) ?? null,
-    membershipId: row.membership_id as string,
-    schoolId: row.school_id as string,
-    schoolCode: row.code as string,
-    schoolName: row.school_name as string,
-    role: row.role as Role,
-    studentId: (row.student_id as string | null) ?? null,
-    teacherId: (row.teacher_id as string | null) ?? null,
-    demo: Boolean(row.is_demo),
-    expiresAt: row.expires_at as number,
+    tokenHash: row.token_hash,
+    userId: row.user_id,
+    userName: row.user_name,
+    email: row.email,
+    membershipId: row.membership_id,
+    schoolId: row.school_id,
+    schoolCode: row.code,
+    schoolName: row.school_name,
+    role: row.role,
+    studentId: row.student_id,
+    teacherId: row.teacher_id,
+    demo: row.is_demo,
+    expiresAt: row.expires_at,
   };
 }
 
-export function deleteSession(db: Db, tokenHash: string) {
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
-}
-
-export function purgeSessions(db: Db) {
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
+export async function deleteSession(db: Db | Tx, session: Session) {
+  await inSchool(db, session.schoolId, (t) => t.run("DELETE FROM sessions WHERE token_hash = $1", [session.tokenHash]));
 }

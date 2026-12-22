@@ -6,7 +6,7 @@ It has three parts:
 
 - a **public website** (home, platform, how it works, pricing, request a demo);
 - the **app** at `/app` (also `/demo`): a school picker, then that school's student, teacher and administrator screens;
-- a **backend** (Next.js route handlers + SQLite) that stores every school separately, with accounts, roles, server-side permission checks and an audit trail.
+- a **backend** (Next.js route handlers + PostgreSQL) that stores every school separately, with accounts, roles, server-side permission checks and an audit trail.
 
 > **Status: a working pilot candidate, not production-ready.** Authentication, tenant isolation and authorization are implemented and covered by automated tests, but they have not had an independent security review, there is no email delivery, no SSO, and the database is a single SQLite file. See [Before a real pilot](#before-a-real-pilot).
 
@@ -14,17 +14,35 @@ It has three parts:
 
 ## Quick start
 
+You need **Node 22.18 or newer** and **PostgreSQL 16**. The easiest way to get PostgreSQL on your own computer is Docker.
+
+### Set up the database
+
 ```bash
 npm install
 ```
 
 ```bash
+cp .env.example .env.local
+```
+
+```bash
+docker compose up -d db
+```
+
+```bash
+npm run db:migrate
+```
+
+If you installed PostgreSQL yourself instead, create an empty database and put its address in `DATABASE_ADMIN_URL`. `db:migrate` creates the tables and the app's own limited user (the one in `DATABASE_URL`).
+
+### Start
+
+```bash
 npm run dev
 ```
 
-Open http://localhost:3000/app and choose a demo school. The database (`data/realpass.db`) is created and migrated automatically on first use, and the three demo schools are seeded on first visit.
-
-Requires **Node 22.18 or newer** (built-in `node:sqlite` and TypeScript type stripping for the CLI and unit tests). No extra runtime packages are needed for the database.
+Open http://localhost:3000/app and choose a demo school. The three demo schools are created on first visit.
 
 | Script | What it does |
 | --- | --- |
@@ -82,13 +100,14 @@ Students are linked to a homeroom teacher when invited, so invite teachers first
 
 | Piece | Where |
 | --- | --- |
-| Database, migrations, transactions | `src/server/db.ts`, `src/server/migrations.ts` (SQLite via `node:sqlite`, WAL mode, `BEGIN IMMEDIATE` per request) |
+| Database connection, transactions, one school at a time | `src/server/db.ts` (PostgreSQL through the `pg` package) |
+| Tables, permissions and the rules that keep schools apart | `db/migrations/*.sql`, applied by `src/server/migrate.ts` |
 | School data (load/save, isolation) | `src/server/repo.ts` |
 | Accounts, sessions, passwords | `src/server/auth.ts`, `src/server/accounts.ts` |
 | Authorization of every change | `src/server/commands.ts` (with the command list and validation in `src/lib/commands.ts`, settings validation in `src/server/validate-settings.ts`) |
 | What each role is allowed to see | `src/server/snapshot.ts` |
 | Sign-in limits | `src/server/limits.ts` |
-| Change history (what changed) | `src/lib/settings-history.ts`, protected by triggers in `src/server/migrations.ts` |
+| Change history (what changed) | `src/lib/settings-history.ts`, protected by triggers in `db/migrations/0001_initial.sql` |
 | People and sign-in records (who can get in, who tried) | `src/server/access-log.ts` |
 | Security headers and page policy | `src/server/security-headers.ts`, `src/proxy.api.ts`, `next.config.ts` |
 | Schools, seeding, demo reset | `src/server/schools.ts`, `src/lib/demo-schools.ts` |
@@ -98,7 +117,10 @@ Students are linked to a homeroom teacher when invited, so invite teachers first
 
 ### How data is kept separate
 
-- Every table has a `school_id`, and every query filters by it.
+- **The database itself refuses.** Every request opens a transaction for one school, and PostgreSQL's row-level security then shows and accepts only that school's rows. A query that forgets to name the school still can't reach another one. `tests/unit/isolation.test.mjs` attacks every table this way.
+- The app connects as a limited user that can't switch this off, change tables or delete history. Only the database owner can, and the running app doesn't have the owner's password.
+- Every table has a `school_id`, every query filters by it, and every link between two records includes it.
+- An account belongs to one school. Someone who works at two schools has two accounts, so one school can never reset or lock an account at another.
 - A session belongs to exactly one school. The server takes the school from the session, never from the request.
 - Every change is a command checked on the server: role (student / teacher / administrator), ownership (students only their own passes, teachers only their own class), and the school's permission settings (for example whether teachers may end passes or grant extensions).
 - What is sent back is redacted per role: students see only their own passes (others appear as anonymous counts) and no alerts or chat; teachers don't see other classes' reasons or notes.
@@ -106,7 +128,7 @@ Students are linked to a homeroom teacher when invited, so invite teachers first
 
 ### Authentication
 
-- Passwords are hashed with scrypt; sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax cookie (in production always HTTPS-only, except on `localhost`). Only a hash of the token is stored. Sessions last 12 hours (8 for demo sessions).
+- Passwords are hashed with scrypt at the strength OWASP recommends (N=2^15, r=8, p=3), outside the main thread. Older hashes are upgraded at the next sign-in; sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax cookie (in production always HTTPS-only, except on `localhost`). Only a hash of the token is stored. Sessions last 12 hours (8 for demo sessions).
 - Requests that change anything must carry the `x-realpass: 1` header and come from the same origin (CSRF protection).
 - Wrong passwords are limited to 8 per account in 15 minutes, counted in the database, so changing address or server doesn't help. A browser that has signed in before has its own 8 tries, so a stranger's guesses don't lock out the owner. Using a real invitation is never limited; trying made-up ones is.
 - Administrators see sign-ins, blocked attempts, invitations, removals and device keys under **Change history → People and sign-ins**.
@@ -117,11 +139,13 @@ What was fixed, how it works and what is still open: [docs/security/step-1.md](d
 
 ### Environment variables
 
-Copy `.env.example` to `.env.local`. None of them are secrets.
+Copy `.env.example` to `.env.local`. The database addresses contain passwords, so treat them as secrets.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_PATH` | `data/realpass.db` | SQLite file. Must be on persistent disk in production |
+| `DATABASE_URL` | required | PostgreSQL, as the app's limited user. In production, a database on another machine must use `?sslmode=verify-full` |
+| `DATABASE_ADMIN_URL` | unset | The database owner. For commands only (`db:migrate`, backups); leave it out of the web server |
+| `DATABASE_POOL_MAX` | `10` | Database connections per server |
 | `REALPASS_PUBLIC_URL` | `http://localhost:3000` | Used by the CLI to print invitation links |
 | `REALPASS_DEMO_SCHOOLS` | `on` in development, `off` in production | `on` lets anyone open the fictional demo schools |
 | `REALPASS_TRUSTED_PROXIES` | `1` | How many proxies are in front of the app. Used to find a visitor's real address for the sign-in limits |
@@ -129,7 +153,9 @@ Copy `.env.example` to `.env.local`. None of them are secrets.
 
 ### Migrations and seeding
 
-Migrations run automatically when the server opens the database; `npm run db:migrate` runs them explicitly. Applied migrations are recorded in `schema_migrations`. Add new ones to the list in `src/server/migrations.ts`; never edit an applied one.
+`npm run db:migrate` applies the files in `db/migrations` that have not run yet, in order, each in its own transaction. Run it before starting a new version. The server never changes tables by itself: if the database is behind, `GET /api/health` fails and the server's log says what to run. Add new files at the end; never edit one that has shipped.
+
+**Coming from the old SQLite version?** `npm run db:import-sqlite -- ./data/realpass.db` copies real schools into an empty, migrated database. The old file is only read. Everyone signs in again with the same password.
 
 `npm run db:seed` creates the three demo schools if missing. `npm run db:reset-demo -- CODE` wipes and reseeds one. Administrators can also reset a demo school from the app (with a confirmation).
 
@@ -149,15 +175,16 @@ Only a bathroom id, a direction and a time (within 15 minutes of now) are accept
 
 ### Deploying
 
-RealPass needs a Node 22.18+ server with a **persistent disk** for the SQLite file, for example a VM, a container with a mounted volume, or a platform with persistent volumes. Serverless platforms with temporary file systems (such as a default Vercel deployment) would lose the database; they'd need a different database first.
+RealPass needs a Node 22.18+ server and a PostgreSQL 16 database. Any number of servers, on any machines, can share one database.
 
 ```bash
 npm ci
 npm run build
-DATABASE_PATH=/var/lib/realpass/realpass.db npm run start
+npm run db:migrate
+npm run start
 ```
 
-Put it behind HTTPS: in production people can't sign in without it, because the session cookie is HTTPS-only. Set `REALPASS_TRUSTED_PROXIES` to match your setup, and back up the database file. Several server processes can share one database file on the **same machine** without losing changes; servers on separate machines need a different database first. `GET /api/health` answers `{"ok":true}` when the database opens.
+Put it behind HTTPS: in production people can't sign in without it, because the session cookie is HTTPS-only. Set `REALPASS_TRUSTED_PROXIES` to match your setup. `GET /api/health` answers `{"ok":true}` when the server can use its database.
 
 ---
 
@@ -304,14 +331,14 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 
 | Command | What it checks | Last result |
 | --- | --- | --- |
-| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 33 security tests, 7 tests with several server processes on one database, and 2 for bathrooms separated by gender | 95/95 |
+| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 13 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 8 with several server processes on one database, 1 for moving from SQLite, and 2 for bathrooms separated by gender | 112/112 |
 | `node tests/e2e/security.cjs <url> [<second url>]` | Attacks running servers: headers and page policy, injected scripts, framing, a class joining at once, 60 changes at once, password guessing from made-up addresses, the change history and sign-in records. Give two servers on one database to test both | 34/34 |
-| `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_PATH` in the environment | 73/73 |
+| `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_URL` in the environment | 73/73 |
 | `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathrooms separated by gender, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 61/61 server, 61/61 static |
 | `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, demo phone number, no overflow | 75/75 |
 | `node tests/e2e/mobile.cjs <url> [--static]` | Phone navigation and menus, request and approve on a phone, every view of every role at 320–1440 px | 21/21 |
 
-E2E results above were run against `next start` (production build) and the static export. A production build has demo schools off, so start it with `REALPASS_DEMO_SCHOOLS=on` for these tests. `schools.cjs` and `security.cjs` also need the server's `DATABASE_PATH`.
+E2E results above were run against `next start` (production build) and the static export. A production build has demo schools off, so start it with `REALPASS_DEMO_SCHOOLS=on` for these tests. `schools.cjs` and `security.cjs` also need the server's `DATABASE_URL`. The unit tests make a new database for each test file and delete it afterwards, on the server in `TEST_DATABASE_URL` (default: the local one from `compose.yaml`).
 
 ---
 
@@ -333,13 +360,12 @@ E2E results above were run against `next start` (production build) and the stati
 1. Independent security review and penetration test of authentication, sessions and tenant isolation.
 2. Privacy and legal review (FERPA and state student-privacy law), a data processing agreement, notice to families, and an approved retention policy.
 3. Email delivery for invitations and password resets (password reset doesn't exist yet).
-4. Production hosting with HTTPS, a persistent disk, automated backups and monitoring.
-5. A managed database (PostgreSQL) if one machine is not enough.
-6. Ideally SSO and roster import instead of hand-made invitations.
-7. If occupancy sensors are wanted: choose approved hardware, connect it to the device API, and test accuracy on site.
+4. Production hosting with HTTPS, a managed PostgreSQL database, automated backups and monitoring.
+5. Ideally SSO and roster import instead of hand-made invitations.
+6. If occupancy sensors are wanted: choose approved hardware, connect it to the device API, and test accuracy on site.
 
 ---
 
 ## Tech
 
-Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, lucide-react, SQLite through Node's built-in `node:sqlite`. API route files are named `route.api.ts` so the static export leaves them out (`pageExtensions` in `next.config.ts`).
+Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, lucide-react, PostgreSQL 16 through `pg`. API route files are named `route.api.ts` so the static export leaves them out (`pageExtensions` in `next.config.ts`).

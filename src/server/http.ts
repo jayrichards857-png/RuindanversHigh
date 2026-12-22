@@ -7,7 +7,7 @@ import { SESSION_COOKIE, readSession, type Session } from "./auth";
 import { getDb, isBusy } from "./db";
 import { StaleSaveError } from "./repo";
 import { BROWSER_COOKIE, BROWSER_DAYS, LimitError } from "./limits";
-import { HttpError } from "./schools";
+import { HttpError } from "./errors";
 
 const MAX_BODY = 64 * 1024;
 
@@ -81,13 +81,13 @@ export function clearCookie(req: Request) {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure(req)}`;
 }
 
-export function currentSession(req: Request): Session | null {
-  const s = readSession(getDb(), readCookie(req, SESSION_COOKIE));
+export async function currentSession(req: Request): Promise<Session | null> {
+  const s = await readSession(getDb(), readCookie(req, SESSION_COOKIE));
   return s?.demo && !demoEnabled() ? null : s;
 }
 
-export function requireSession(req: Request): Session {
-  const s = currentSession(req);
+export async function requireSession(req: Request): Promise<Session> {
+  const s = await currentSession(req);
   if (!s) throw new HttpError(401, "Please sign in again.");
   return s;
 }
@@ -117,7 +117,8 @@ export async function readJson(req: Request): Promise<unknown> {
   if (len > MAX_BODY) throw new HttpError(413, "Request is too large.");
   const text = await req.text();
   if (text.length > MAX_BODY) throw new HttpError(413, "Request is too large.");
-  return text ? JSON.parse(text) : {};
+  // PostgreSQL can't store the NUL character or half of an emoji, so they never get past here.
+  return text ? JSON.parse(text, (_, v: unknown) => (typeof v === "string" ? v.toWellFormed().replaceAll("\0", "") : v)) : {};
 }
 
 /**

@@ -1,33 +1,46 @@
 /**
  * School lifecycle and the per-request unit of work.
  *
- * withSchool(): for the session's school only, install that school's
- * directory, load its records, bring time forward, run the caller's change,
- * save what changed and return a snapshot for that person's role. It is fully
- * synchronous, so no other request can run in the middle of it.
+ * withSchool(): for the session's school only, load its records, bring time
+ * forward, run the caller's change, save what changed, and return a snapshot
+ * for that person's role. All of it is one transaction that holds the
+ * school's lock.
  */
 import { demoDirectory, demoSchoolSettings, DEMO_CODES, type DemoCode } from "@/lib/demo-schools";
 import { createSim, step, type World } from "@/lib/engine";
-import { applyDirectory, TEMPLATE_DIRECTORY, type SchoolDirectory } from "@/lib/school";
+import { applyDirectory, syncDirectory, TEMPLATE_DIRECTORY, type SchoolDirectory } from "@/lib/school";
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
-import { syncDirectory } from "@/lib/school";
 import type { Role } from "@/lib/types";
 import { SERVER_COMMAND, recordAccess } from "./access-log";
-import { hashPassword, newId, newToken, refreshSession, sha256, type Session } from "./auth";
-import { tx, type Db } from "./db";
-import { clearSchoolRecords, currentRev, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, purgeExpired, saveUserState, saveWorld, withUserState } from "./repo";
+import { newId, newToken, refreshSession, sha256, type Session } from "./auth";
+import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
+import { HttpError } from "./errors";
+import { clearDemoRecords, currentRev, extractUserState, findSchoolByCode, getSchool, insertSchool, loadDirectory, loadUserState, loadWorld, sameWorld, saveUserState, saveWorld, withUserState, type SchoolRow, type UserState } from "./repo";
 import { buildSnapshot, type Snapshot } from "./snapshot";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
-export class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
+/**
+ * The only place that may use a school's names, rooms and rules from the
+ * shared lookup tables (applyDirectory). They hold ONE school at a time for
+ * the whole server, so `fn` must not wait for anything: while it runs, no
+ * other request can run, and the tables cannot change under it.
+ *
+ * So: load what you need first, compute here, save afterwards.
+ */
+export function compute<T>(dir: SchoolDirectory, personas: Partial<SchoolDirectory["personas"]>, world: World | null, fn: () => T): T {
+  applyDirectory(dir, personas);
+  if (world) installRules(world);
+  const out = fn();
+  if (out instanceof Promise) throw new Error("compute() must not wait for anything: another school's request could run in between");
+  return out;
+}
+
+function installRules(world: World) {
+  setActiveSchedule(world.state.settings.schedule, world.state.dayStart);
+  syncDirectory(world.state.settings.policies, world.state.settings.general.schoolName);
 }
 
 /** Milliseconds to add to UTC so that UTC wall-clock fields show local time in `timeZone`. */
@@ -52,39 +65,46 @@ const DEMO_ACCOUNTS: { role: Role; label: string }[] = [
 ];
 
 function freshDemoWorld(dir: SchoolDirectory, code: DemoCode, realNow: number): World {
-  applyDirectory(dir);
-  const state = createInitialState(realNow, { customize: (s) => demoSchoolSettings(code, s) });
-  setActiveSchedule(state.settings.schedule, state.dayStart);
-  return { state, sim: createSim(state, "simulated", realNow) };
+  return compute(dir, dir.personas, null, () => {
+    const state = createInitialState(realNow, { customize: (s) => demoSchoolSettings(code, s) });
+    setActiveSchedule(state.settings.schedule, state.dayStart);
+    return { state, sim: createSim(state, "simulated", realNow) };
+  });
+}
+
+function demoName(dir: SchoolDirectory, role: Role): string {
+  if (role === "admin") return dir.personas.admin.name;
+  if (role === "teacher") return dir.teachers.find((t) => t.id === dir.personas.teacherId)!.displayName;
+  const s = dir.students.find((x) => x.id === dir.personas.studentId)!;
+  return `${s.firstName} ${s.lastName}`;
 }
 
 /** Creates any of the three demo schools that do not exist yet. Idempotent. */
-export function seedDemoSchools(db: Db, realNow = Date.now()): string[] {
+export async function seedDemoSchools(db: Db, realNow = Date.now()): Promise<string[]> {
   const created: string[] = [];
   for (const code of DEMO_CODES) {
-    if (findSchoolByCode(db, code)) continue;
+    if (await findSchoolByCode(db, code)) continue;
     const dir = demoDirectory(code);
-    tx(db, () => {
-      if (findSchoolByCode(db, code)) return; // another server created it while this one waited
-      insertSchool(db, dir, "simulated", realNow);
+    const id = dir.school.id;
+    await inSchool(db, id, async (t) => {
+      // Servers starting together take turns; the later ones find it done.
+      await t.one("SELECT pg_advisory_xact_lock(hashtext($1))", [`seed:${id}`]);
+      if (await findSchoolByCode(t, code)) return;
+      await insertSchool(t, dir, "simulated", realNow);
       for (const a of DEMO_ACCOUNTS) {
-        const userId = `demo_${dir.school.id}_${a.label}`;
-        const name = a.role === "admin" ? dir.personas.admin.name : a.role === "teacher" ? dir.teachers.find((t) => t.id === dir.personas.teacherId)!.displayName : (() => {
-          const s = dir.students.find((x) => x.id === dir.personas.studentId)!;
-          return `${s.firstName} ${s.lastName}`;
-        })();
-        db.prepare("INSERT INTO users (id, email, name, password_hash, is_demo, created_at) VALUES (?, NULL, ?, NULL, 1, ?)").run(userId, `${name} (demo ${a.label})`, realNow);
-        db.prepare("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)").run(
+        const userId = `demo_${id}_${a.label}`;
+        await t.run("INSERT INTO users (id, school_id, email, name, password_hash, is_demo, created_at) VALUES ($1, $2, NULL, $3, NULL, true, $4)", [userId, id, `${demoName(dir, a.role)} (demo ${a.label})`, realNow]);
+        await t.run("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7)", [
           `m_${userId}`,
-          dir.school.id,
+          id,
           userId,
           a.role,
           a.role === "student" ? dir.personas.studentId : null,
           a.role === "teacher" ? dir.personas.teacherId : null,
           realNow,
-        );
+        ]);
       }
-      saveWorld(db, dir.school.id, null, freshDemoWorld(dir, code, realNow), 0);
+      await saveWorld(t, id, null, freshDemoWorld(dir, code, realNow), 0);
       created.push(code);
     });
   }
@@ -92,16 +112,16 @@ export function seedDemoSchools(db: Db, realNow = Date.now()): string[] {
 }
 
 /** Demo reset: wipes the demo school's records and seeds a fresh simulated day. Demo schools only. */
-export function resetDemoSchool(db: Db, schoolId: string, realNow = Date.now()) {
-  const school = getSchool(db, schoolId);
-  if (!school || !school.is_demo) throw new HttpError(403, "Only demo schools can be reset.");
-  const dir = loadDirectory(db, schoolId);
-  const world = freshDemoWorld(dir, school.code as DemoCode, realNow);
-  tx(db, () => {
+export async function resetDemoSchool(db: Db | Tx, schoolId: string, realNow = Date.now()) {
+  await inSchool(db, schoolId, async (t) => {
+    await lockSchool(t);
+    const school = await getSchool(t, schoolId);
+    if (!school || !school.is_demo) throw new HttpError(403, "Only demo schools can be reset.");
+    const dir = await loadDirectory(t, school);
     // Keep counting up: another server may still remember the old numbers.
-    const rev = currentRev(db, schoolId) ?? 0;
-    clearSchoolRecords(db, schoolId);
-    saveWorld(db, schoolId, null, world, rev);
+    const rev = (await currentRev(t, schoolId)) ?? 0;
+    await clearDemoRecords(t, schoolId);
+    await saveWorld(t, schoolId, null, freshDemoWorld(dir, school.code as DemoCode, realNow), rev);
   });
 }
 
@@ -118,17 +138,18 @@ export interface NewSchool {
  * people and no records, plus a one-time invitation for its first
  * administrator. Returns the invitation token. There is no default password.
  */
-export function createRealSchool(db: Db, input: NewSchool, realNow = Date.now()): { schoolId: string; inviteToken: string } {
+export async function createRealSchool(db: Db, input: NewSchool, realNow = Date.now()): Promise<{ schoolId: string; inviteToken: string }> {
   const code = input.code.trim().toUpperCase();
+  const name = input.name.trim();
   if (!/^[A-Z0-9][A-Z0-9-]{2,30}$/.test(code)) throw new HttpError(400, "School code: 3 to 31 letters, numbers or dashes.");
   if (code.startsWith("RPS-DEMO")) throw new HttpError(400, "Codes starting with RPS-DEMO are reserved for demo schools.");
-  if (findSchoolByCode(db, code)) throw new HttpError(409, "That school code is already in use.");
+  if (!name) throw new HttpError(400, "The school needs a name.");
+  if (await findSchoolByCode(db, code)) throw new HttpError(409, "That school code is already in use.");
   tzOffsetMs(input.timezone); // throws on an invalid time zone
   const schoolId = `sch_${sha256(code + realNow).slice(0, 16)}`;
-  const t = TEMPLATE_DIRECTORY;
   const dir: SchoolDirectory = {
-    ...JSON.parse(JSON.stringify(t)),
-    school: { id: schoolId, code, name: input.name.trim(), district: "", districtId: "", enrollment: 0, demo: false, timezone: input.timezone },
+    ...(JSON.parse(JSON.stringify(TEMPLATE_DIRECTORY)) as SchoolDirectory),
+    school: { id: schoolId, code, name, district: "", districtId: "", enrollment: 0, demo: false, timezone: input.timezone },
     personas: { studentId: "", teacherId: "", admin: { name: "Administrator", title: "Administrator", short: "Administrator" } },
     teachers: [],
     students: [],
@@ -142,23 +163,24 @@ export function createRealSchool(db: Db, input: NewSchool, realNow = Date.now())
     zones: [],
     nameMap: [],
   };
-  let token = "";
-  tx(db, () => {
-    insertSchool(db, dir, "hardware", realNow);
-    applyDirectory(dir);
+  const world = compute(dir, dir.personas, null, () => {
     const state = createInitialState(realNow, {
       empty: true,
       clockOffset: tzOffsetMs(input.timezone, realNow),
       customize: (s) => {
-        s.general.schoolName = input.name.trim();
+        s.general.schoolName = name;
         s.general.timezone = input.timezone;
       },
     });
-    saveWorld(db, schoolId, null, { state, sim: createSim(state, "hardware", realNow) }, 0);
-    recordAccess(db, schoolId, "school.created", { actor: SERVER_COMMAND, target: input.name.trim(), detail: `School code ${code}` });
-    token = createInvitation(db, schoolId, { email: input.adminEmail, role: "admin", details: { name: input.adminName ?? "" } }, null, realNow);
+    return { state, sim: createSim(state, "hardware", realNow) };
   });
-  return { schoolId, inviteToken: token };
+  const inviteToken = await inSchool(db, schoolId, async (t) => {
+    await insertSchool(t, dir, "hardware", realNow);
+    await saveWorld(t, schoolId, null, world, 0);
+    await recordAccess(t, "school.created", { actor: SERVER_COMMAND, target: name, detail: `School code ${code}` });
+    return createInvitation(t, { email: input.adminEmail, role: "admin", details: { name: input.adminName ?? "" } }, null, realNow);
+  });
+  return { schoolId, inviteToken };
 }
 
 export interface InvitationInput {
@@ -168,27 +190,24 @@ export interface InvitationInput {
 }
 
 /** Makes a one-time link. An earlier unused invitation for the same person stops working. `createdBy` is null for the server command line. */
-export function createInvitation(db: Db, schoolId: string, input: InvitationInput, createdBy: { userId: string; name: string } | null, realNow = Date.now()): string {
+export async function createInvitation(t: Tx, input: InvitationInput, createdBy: { userId: string; name: string } | null, realNow = Date.now()): Promise<string> {
   const token = newToken();
-  const replaced = db.prepare("UPDATE invitations SET revoked_at = ? WHERE school_id = ? AND lower(email) = lower(?) AND accepted_at IS NULL AND revoked_at IS NULL").run(realNow, schoolId, input.email);
-  db.prepare("INSERT INTO invitations (id, school_id, email, role, details_json, token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+  const email = input.email.trim().toLowerCase();
+  const replaced = await t.run("UPDATE invitations SET revoked_at = $1 WHERE school_id = $2 AND email = $3 AND accepted_at IS NULL AND revoked_at IS NULL", [realNow, t.schoolId, email]);
+  await t.run("INSERT INTO invitations (id, school_id, email, role, details_json, token_hash, created_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
     newId("inv"),
-    schoolId,
-    input.email.trim().toLowerCase(),
+    t.schoolId,
+    email,
     input.role,
-    JSON.stringify(input.details),
+    toJson(input.details),
     sha256(token),
     createdBy?.userId ?? null,
     realNow,
     realNow + 7 * 24 * HOUR,
-  );
+  ]);
   const role = input.role === "admin" ? "Administrator" : input.role === "teacher" ? "Teacher" : "Student";
-  recordAccess(db, schoolId, "invitation.created", { actor: createdBy?.name ?? SERVER_COMMAND, target: input.email.trim().toLowerCase(), detail: replaced.changes ? `${role}. Replaces an earlier invitation.` : role });
+  await recordAccess(t, "invitation.created", { actor: createdBy?.name ?? SERVER_COMMAND, target: email, detail: replaced ? `${role}. Replaces an earlier invitation.` : role });
   return token;
-}
-
-export function setUserPassword(db: Db, userId: string, password: string) {
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(password), userId);
 }
 
 /* ------------------------------------------------------------------ */
@@ -216,7 +235,6 @@ function needsDemoRefresh(world: World, realNow: number): boolean {
 }
 
 export interface UnitContext {
-  db: Db;
   session: Session;
   dir: SchoolDirectory;
   world: World;
@@ -224,91 +242,83 @@ export interface UnitContext {
   /** School-clock now. */
   now: number;
 }
+type Change<T> = (ctx: UnitContext) => { world: World; result?: T };
 
 /**
- * Runs `fn` against the session's school and saves the result.
- * `fn` returns the new world (or the same one for read-only requests).
- *
- * Loading, changing and saving are one transaction that holds the write lock
- * from the start. Two servers can therefore never both load the same copy and
- * overwrite each other's change.
+ * Runs `fn` against the session's school and saves the result. `fn` returns
+ * the new world (or the same one), and must not wait for anything (compute).
  */
-export function withSchool<T = undefined>(db: Db, session: Session, fn?: (ctx: UnitContext) => { world: World; result?: T }): { snapshot: Snapshot; result?: T } {
-  return tx(db, () => {
-    const live = refreshSession(db, session);
+export async function withSchool<T = undefined>(db: Db | Tx, session: Session, fn?: Change<T>): Promise<{ snapshot: Snapshot; result?: T }> {
+  return inSchool(db, session.schoolId, async (t) => {
+    await lockSchool(t);
+    const live = await refreshSession(t, session);
     if (!live) throw new HttpError(401, "Please sign in again.");
-    return runWithSchool(db, live, fn);
+    const { school, dir, realNow } = await openSchool(t, live);
+    let loaded = await loadWorld(t, school.id);
+    if (!loaded) throw new HttpError(500, "School records are missing. Run the seed or create-school command.");
+    if (school.is_demo && needsDemoRefresh(loaded.world, realNow)) {
+      await resetDemoSchool(t, school.id, realNow);
+      loaded = (await loadWorld(t, school.id))!;
+    }
+    const { world: base, rev } = loaded;
+    const user = await loadUserState(t, school.id, live.userId);
+    const personas = personasFor(live, dir);
+
+    const { world, result, snapshot } = compute(dir, personas, base, () => {
+      let world = school.is_demo ? base : onSchoolClock(base, realNow);
+      installRules(world);
+      world = step({ ...world, state: withUserState(world.state, live.role, user) }, realNow);
+      let result: T | undefined;
+      if (fn) {
+        const out = fn({ session: live, dir, world, realNow, now: realNow + world.state.clockOffset });
+        if (out instanceof Promise) throw new Error("A change must not wait for anything (see compute)");
+        ({ world, result } = out);
+        installRules(world);
+      }
+      return { world, result, snapshot: buildSnapshot(world, live, { ...dir, personas }, school, realNow) };
+    });
+
+    if (school.is_demo || !sameWorld(base, world)) await saveWorld(t, school.id, base, world, rev);
+    await saveReadMarks(t, school, live, user, world);
+    return { snapshot, result };
   });
 }
 
-function runWithSchool<T>(db: Db, session: Session, fn?: (ctx: UnitContext) => { world: World; result?: T }): { snapshot: Snapshot; result?: T } {
-  const school = getSchool(db, session.schoolId);
+/** The session's school, checked. */
+async function openSchool(t: Tx, session: Session): Promise<{ school: SchoolRow; dir: SchoolDirectory; realNow: number }> {
+  const school = await getSchool(t, session.schoolId);
   if (!school) throw new HttpError(404, "School not found.");
   if (session.demo && !school.is_demo) throw new HttpError(403, "Demo access cannot open a real school.");
-  const realNow = Date.now();
-  const dir = loadDirectory(db, school.id);
-  applyDirectory(dir, personasFor(session, dir));
+  return { school, dir: await loadDirectory(t, school), realNow: Date.now() };
+}
 
-  let loaded = loadWorld(db, school.id);
-  if (!loaded) throw new HttpError(500, "School records are missing. Run the seed or create-school command.");
-  if (school.is_demo && needsDemoRefresh(loaded.world, realNow)) {
-    resetDemoSchool(db, school.id, realNow);
-    applyDirectory(dir, personasFor(session, dir));
-    loaded = loadWorld(db, school.id)!;
-  }
-  const { rev } = loaded;
-  let world = loaded.world;
-  const base = world;
+/** Real schools run on real time in their own time zone. */
+function onSchoolClock(world: World, realNow: number): World {
+  const s = world.state;
+  const offset = tzOffsetMs(s.settings.general.timezone || "UTC", realNow);
+  const midnight = new Date(realNow + offset).setUTCHours(0, 0, 0, 0);
+  if (s.clockOffset === offset && s.dayStart >= midnight) return world;
+  const dayStart = midnight + (scheduleForDate(s.settings.schedule, midnight).periods[0]?.start ?? 8 * 60) * MIN;
+  return { ...world, state: { ...s, clockOffset: offset, dayStart } };
+}
 
-  if (!school.is_demo) {
-    // Real schools run on real time in their own time zone.
-    const offset = tzOffsetMs(world.state.settings.general.timezone || "UTC", realNow);
-    const midnight = new Date(realNow + offset).setUTCHours(0, 0, 0, 0);
-    const dayStart = midnight + (scheduleForDate(world.state.settings.schedule, midnight).periods[0]?.start ?? 8 * 60) * MIN;
-    if (world.state.clockOffset !== offset || world.state.dayStart < midnight) world = { ...world, state: { ...world.state, clockOffset: offset, dayStart } };
-  }
-  setActiveSchedule(world.state.settings.schedule, world.state.dayStart);
-  syncDirectory(world.state.settings.policies, world.state.settings.general.schoolName);
-
-  const user = loadUserState(db, school.id, session.userId);
-  world = { ...world, state: withUserState(world.state, session.role, user) };
-  world = step(world, realNow);
-
-  let result: T | undefined;
-  if (fn) {
-    const out = fn({ db, session, dir, world, realNow, now: realNow + world.state.clockOffset });
-    world = out.world;
-    result = out.result;
-    setActiveSchedule(world.state.settings.schedule, world.state.dayStart);
-    syncDirectory(world.state.settings.policies, world.state.settings.general.schoolName);
-  }
-
-  saveWorld(db, school.id, base, world, rev);
-  const nextUser = extractUserState(world.state, session.role);
-  if (JSON.stringify(nextUser) !== JSON.stringify(user)) saveUserState(db, school.id, session.userId, nextUser);
-  db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(realNow, session.tokenHash);
-  if (Math.random() < 0.02) purgeExpired(db, school.id, world.state.settings, realNow + world.state.clockOffset);
-
-  return { snapshot: buildSnapshot(world, session, { ...dir, personas: personasFor(session, dir) }, school, realNow), result };
+async function saveReadMarks(t: Tx, school: SchoolRow, session: Session, before: UserState, world: World) {
+  const after = extractUserState(world.state, session.role);
+  if (JSON.stringify(after) !== JSON.stringify(before)) await saveUserState(t, school.id, session.userId, after);
 }
 
 /**
  * Unit of work with no signed-in person (approved hardware reporting counts).
  * Real schools only; nothing here can read or return private records.
- * Call it inside tx(), like ingestHardware does.
  */
-export function updateSchoolAsSystem(db: Db, schoolId: string, fn: (world: World, now: number, realNow: number) => World) {
-  const school = getSchool(db, schoolId);
+export async function updateSchoolAsSystem(t: Tx, fn: (world: World, now: number, realNow: number) => World) {
+  await lockSchool(t);
+  const school = await getSchool(t, t.schoolId!);
   if (!school) throw new HttpError(404, "School not found.");
   const realNow = Date.now();
-  const dir = loadDirectory(db, school.id);
-  applyDirectory(dir, { studentId: "", teacherId: "" });
-  const loaded = loadWorld(db, school.id);
+  const dir = await loadDirectory(t, school);
+  const loaded = await loadWorld(t, school.id);
   if (!loaded) throw new HttpError(500, "School records are missing.");
-  let world = loaded.world;
-  setActiveSchedule(world.state.settings.schedule, world.state.dayStart);
-  syncDirectory(world.state.settings.policies, world.state.settings.general.schoolName);
-  world = fn(world, realNow + world.state.clockOffset, realNow);
-  world = step(world, realNow);
-  saveWorld(db, school.id, loaded.world, world, loaded.rev);
+  const world = compute(dir, { studentId: "", teacherId: "" }, loaded.world, () => step(fn(loaded.world, realNow + loaded.world.state.clockOffset, realNow), realNow));
+  await saveWorld(t, school.id, loaded.world, world, loaded.rev);
 }

@@ -4,7 +4,7 @@ import { API_CSP, HEADERS } from "./src/server/security-headers";
 /**
  * Two builds:
  * - `npm run build` / `next start`: the full platform. API routes (route.api.ts)
- *   store every school in the SQLite database at DATABASE_PATH.
+ *   store every school in the PostgreSQL database at DATABASE_URL.
  * - `npm run build:static` (REALPASS_STATIC=1): a portable offline preview in
  *   `out/`. No server and no API: the three demo schools run in the browser and
  *   are saved in localStorage only. Real schools can't sign in there.

@@ -10,7 +10,8 @@ import { reducer, type Action, type Actor } from "@/lib/reducer";
 import { findTeacher, getDestination, getStudent, PERSONA, STUDENTS } from "@/lib/school";
 import { actorFor, chatIdentity } from "@/lib/actors";
 import type { DemoState, FacilityId, Pass, Settings } from "@/lib/types";
-import { HttpError, type UnitContext } from "./schools";
+import { HttpError } from "./errors";
+import type { UnitContext } from "./schools";
 import { SIMULATION_KEYS, checkPatchKeys, validatePolicy, validateSettings } from "./validate-settings";
 
 const forbid = (msg = "You don't have permission to do that."): never => {

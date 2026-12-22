@@ -1,0 +1,16 @@
+# A PostgreSQL database for your own computer:  docker compose up -d db
+# The passwords match .env.example. They are for local use only: the port is
+# opened to this computer and nothing else.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres-dev
+      POSTGRES_DB: realpass
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - realpass-dev-db:/var/lib/postgresql/data
+
+volumes:
+  realpass-dev-db:

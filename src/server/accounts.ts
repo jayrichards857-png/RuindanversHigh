@@ -4,36 +4,46 @@
  */
 import { bool, isObj, num, oneOf, str, ValidationError } from "@/lib/commands";
 import { ingestCount } from "@/lib/engine";
-import { getFacility } from "@/lib/school";
+import { TEMPLATE_DIRECTORY } from "@/lib/school";
 import type { FacilityId, Role, Student, Teacher } from "@/lib/types";
-import { recordAccess, recordFailedSignIn } from "./access-log";
-import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256, verifyPassword, type Session } from "./auth";
-import { tx, type Db } from "./db";
-import { limitGuesses, takeByAddress, type Guess } from "./limits";
-import { getSchool, loadDirectory, upsertStudent, upsertTeacher } from "./repo";
-import { HttpError, createInvitation, updateSchoolAsSystem, type InvitationInput } from "./schools";
+import { recordAccess } from "./access-log";
+import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256, type Session } from "./auth";
+import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
+import { HttpError } from "./errors";
+import { takeByAddress } from "./limits";
+import { getSchool, upsertStudents, upsertTeachers } from "./repo";
+import { createInvitation, updateSchoolAsSystem, type InvitationInput } from "./schools";
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const FACILITIES: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"];
 
-const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", admin: "Administrator" };
+const facilityName = (id: FacilityId) => TEMPLATE_DIRECTORY.facilities.find((f) => f.id === id)!.name;
+
+export const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", admin: "Administrator" };
 
 function requireAdmin(session: Session) {
   if (session.role !== "admin") throw new HttpError(403, "Only administrators can manage people and devices.");
 }
 
-/** Runs a change as an administrator, checking inside the transaction that they still are one. */
-function asAdmin<T>(db: Db, session: Session, fn: () => T): T {
-  return tx(db, () => {
-    const live = refreshSession(db, session);
+/** Runs a change as an administrator: takes the school's turn, then checks that they still are one. */
+export function asAdmin<T>(db: Db, session: Session, fn: (t: Tx) => Promise<T>): Promise<T> {
+  return inSchool(db, session.schoolId, async (t) => {
+    await lockSchool(t);
+    const live = await refreshSession(t, session);
     if (!live) throw new HttpError(401, "Please sign in again.");
     requireAdmin(live);
-    return fn();
+    return fn(t);
   });
 }
 
-function requireRealSchool(db: Db, session: Session) {
-  const school = getSchool(db, session.schoolId);
+/** Reads something as an administrator. */
+export function readAsAdmin<T>(db: Db, session: Session, fn: (t: Tx) => Promise<T>): Promise<T> {
+  requireAdmin(session);
+  return inSchool(db, session.schoolId, fn);
+}
+
+export async function requireRealSchool(t: Tx) {
+  const school = await getSchool(t, t.schoolId!);
   if (!school) throw new HttpError(404, "School not found.");
   if (school.is_demo) throw new HttpError(403, "Demo schools use fixed fictional accounts. Invitations and devices are available in real schools.");
   return school;
@@ -41,7 +51,7 @@ function requireRealSchool(db: Db, session: Session) {
 
 /* ------------------------------ Invitations ----------------------------- */
 
-export function parseInvitation(db: Db, schoolId: string, body: unknown): InvitationInput {
+export async function parseInvitation(t: Tx, body: unknown): Promise<InvitationInput> {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const email = str(body, "email", { max: 254, pattern: EMAIL })!.toLowerCase();
   const role = oneOf(body, "role", ["student", "teacher", "admin"] as const)!;
@@ -50,7 +60,7 @@ export function parseInvitation(db: Db, schoolId: string, body: unknown): Invita
   if (role === "student") {
     details.grade = num(body, "grade", { min: 9, max: 12, int: true })!;
     details.teacherId = str(body, "teacherId", { max: 80 })!;
-    if (!db.prepare("SELECT 1 FROM teachers WHERE school_id = ? AND id = ?").get(schoolId, details.teacherId)) throw new ValidationError("Choose a teacher who has joined this school");
+    if (!(await t.one("SELECT 1 FROM teachers WHERE school_id = $1 AND id = $2", [t.schoolId, details.teacherId]))) throw new ValidationError("Choose a teacher who has joined this school");
   }
   if (role === "teacher") {
     details.title = oneOf(body, "title", ["Mr.", "Ms.", "Mrs.", "Mx.", "Dr."] as const)!;
@@ -62,31 +72,32 @@ export function parseInvitation(db: Db, schoolId: string, body: unknown): Invita
 }
 
 export function inviteMember(db: Db, session: Session, body: unknown) {
-  return asAdmin(db, session, () => {
-    requireRealSchool(db, session);
-    const input = parseInvitation(db, session.schoolId, body);
-    const existing = db
-      .prepare("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = ? AND lower(u.email) = ? AND m.status = 'active'")
-      .get(session.schoolId, input.email);
+  return asAdmin(db, session, async (t) => {
+    await requireRealSchool(t);
+    const input = await parseInvitation(t, body);
+    const existing = await t.one("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND u.email = $2 AND m.status = 'active'", [t.schoolId, input.email]);
     if (existing) throw new HttpError(409, "That person is already a member of this school.");
-    const token = createInvitation(db, session.schoolId, input, { userId: session.userId, name: session.userName });
+    const token = await createInvitation(t, input, { userId: session.userId, name: session.userName });
     return { token, email: input.email, role: input.role };
   });
 }
 
 export function listInvitations(db: Db, session: Session) {
-  requireAdmin(session);
-  return (
-    db.prepare("SELECT id, email, role, details_json, created_at, expires_at FROM invitations WHERE school_id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC").all(session.schoolId, Date.now()) as Record<string, unknown>[]
-  ).map((r) => ({ id: r.id, email: r.email, role: r.role, name: (JSON.parse(r.details_json as string) as { name?: string }).name ?? "", createdAt: r.created_at, expiresAt: r.expires_at }));
+  return readAsAdmin(db, session, async (t) =>
+    (
+      await t.all<{ id: string; email: string; role: Role; details_json: { name?: string }; created_at: number; expires_at: number }>(
+        "SELECT id, email, role, details_json, created_at, expires_at FROM invitations WHERE school_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2 ORDER BY created_at DESC",
+        [t.schoolId, Date.now()],
+      )
+    ).map((r) => ({ id: r.id, email: r.email, role: r.role, name: r.details_json.name ?? "", createdAt: r.created_at, expiresAt: r.expires_at })),
+  );
 }
 
-export function revokeInvitation(db: Db, session: Session, id: string) {
-  asAdmin(db, session, () => {
-    const inv = db.prepare("SELECT email, role FROM invitations WHERE id = ? AND school_id = ? AND accepted_at IS NULL AND revoked_at IS NULL").get(id, session.schoolId) as { email: string; role: Role } | undefined;
+export async function revokeInvitation(db: Db, session: Session, id: string) {
+  await asAdmin(db, session, async (t) => {
+    const inv = await t.one<{ email: string; role: Role }>("UPDATE invitations SET revoked_at = $1 WHERE id = $2 AND school_id = $3 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING email, role", [Date.now(), id, t.schoolId]);
     if (!inv) throw new HttpError(404, "Invitation not found.");
-    db.prepare("UPDATE invitations SET revoked_at = ? WHERE id = ?").run(Date.now(), id);
-    recordAccess(db, session.schoolId, "invitation.revoked", { actor: session.userName, target: inv.email, detail: ROLE_NAME[inv.role] });
+    await recordAccess(t, "invitation.revoked", { actor: session.userName, target: inv.email, detail: ROLE_NAME[inv.role] });
   });
 }
 
@@ -95,15 +106,14 @@ interface InvitationRow {
   school_id: string;
   email: string;
   role: Role;
-  details_json: string;
+  details_json: InvitationInput["details"];
   expires_at: number;
   accepted_at: number | null;
   revoked_at: number | null;
 }
 
-function findInvitation(db: Db, token: string): InvitationRow {
-  if (typeof token !== "string" || token.length < 20 || token.length > 200) throw new HttpError(404, "This invitation link is not valid.");
-  const inv = db.prepare("SELECT * FROM invitations WHERE token_hash = ?").get(sha256(token)) as InvitationRow | undefined;
+async function findInvitation(t: Tx, token: string): Promise<InvitationRow> {
+  const inv = await t.one<InvitationRow>("SELECT * FROM invitations WHERE token_hash = $1", [sha256(token)]);
   if (!inv || inv.revoked_at) throw new HttpError(404, "This invitation link is not valid or was withdrawn.");
   if (inv.accepted_at) throw new HttpError(410, "This invitation has already been used. Sign in instead.");
   if (inv.expires_at <= Date.now()) throw new HttpError(410, "This invitation has expired. Ask your administrator for a new one.");
@@ -115,61 +125,58 @@ function findInvitation(db: Db, token: string): InvitationRow {
  * exist are counted against the address: a whole school may join from one
  * network, and a real link always works however many wrong ones came before.
  */
-function openInvitation(db: Db, token: string, address: string): InvitationRow {
+async function openInvitation(db: Db, token: string, address: string): Promise<{ schoolId: string; inv: InvitationRow }> {
   try {
-    return findInvitation(db, token);
+    const found = token.length >= 20 && token.length <= 200 ? await db.one<{ id: string | null }>("SELECT school_by_token('invitation', $1) AS id", [sha256(token)]) : null;
+    if (!found?.id) throw new HttpError(404, "This invitation link is not valid.");
+    const schoolId = found.id;
+    return { schoolId, inv: await inSchool(db, schoolId, (t) => findInvitation(t, token)) };
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404) takeByAddress(db, "invitation", address, "Too many invitation links that don't exist were tried from this network.");
+    if (e instanceof HttpError && e.status === 404) await takeByAddress(db, "invitation", address, "Too many invitation links that don't exist were tried from this network.");
     throw e;
   }
 }
 
-export function previewInvitation(db: Db, token: string, address: string) {
-  const inv = openInvitation(db, token, address);
-  const school = getSchool(db, inv.school_id)!;
-  const details = JSON.parse(inv.details_json) as InvitationInput["details"];
-  // Doesn't say whether this email already has an account: an administrator could otherwise invite any address to find out.
-  return { schoolName: school.name, schoolCode: school.code, email: inv.email, role: inv.role, name: details.name ?? "" };
+export async function previewInvitation(db: Db, token: string, address: string) {
+  const { schoolId, inv } = await openInvitation(db, token, address);
+  const school = (await inSchool(db, schoolId, (t) => getSchool(t, schoolId)))!;
+  return { schoolName: school.name, schoolCode: school.code, email: inv.email, role: inv.role, name: inv.details_json.name ?? "" };
 }
 
-type Account = { id: string; password_hash: string | null };
-const findAccount = (db: Db, email: string) => db.prepare("SELECT id, password_hash FROM users WHERE lower(email) = ?").get(email) as Account | undefined;
-
-/** Creates (or links) the account, the school record and the membership. */
-export function acceptInvitation(db: Db, body: unknown, from: Omit<Guess, "email">): { membershipId: string; userId: string } {
+/**
+ * Creates the account, the school record and the membership.
+ *
+ * The account is for this school only, so the person always chooses a password
+ * here. Someone who was removed and is invited again gets their old account
+ * back with the new password.
+ */
+export async function acceptInvitation(db: Db, body: unknown, address: string): Promise<{ schoolId: string; membershipId: string; userId: string }> {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const token = str(body, "token", { max: 200 })!;
   const password = typeof body.password === "string" ? body.password : "";
+  const typedName = str(body, "name", { max: 80, min: 2, optional: true });
 
-  // The password is checked before the transaction below, so that a wrong guess stays counted when nothing is saved.
-  const { email } = openInvitation(db, token, from.address);
-  const known = findAccount(db, email);
+  const { schoolId } = await openInvitation(db, token, address);
   const problem = passwordProblem(password);
   if (problem) throw new ValidationError(problem);
-  const wrong = (last: boolean) => recordFailedSignIn(db, known!.id, last, { address: from.address, detail: "Wrong password, while using an invitation" });
-  if (known?.password_hash && !limitGuesses(db, { ...from, email }, () => verifyPassword(password, known.password_hash), wrong)) {
-    throw new HttpError(401, "This email already has a RealPass account. Enter that account's password to join this school.");
-  }
-  const passwordHash = known?.password_hash ? null : hashPassword(password);
+  const passwordHash = await hashPassword(password); // slow, so before the school's turn is taken
 
-  return tx(db, () => {
-    const inv = findInvitation(db, token);
-    const school = getSchool(db, inv.school_id)!;
-    if (school.is_demo) throw new HttpError(403, "Demo schools do not take invitations.");
-    const details = JSON.parse(inv.details_json) as InvitationInput["details"];
-    const name = (str(body, "name", { max: 80, min: 2, optional: true }) ?? details.name ?? "").trim();
+  return inSchool(db, schoolId, async (t) => {
+    await lockSchool(t);
+    const inv = await findInvitation(t, token);
+    await requireRealSchool(t);
+    const details = inv.details_json;
+    const name = (typedName ?? details.name ?? "").trim();
     if (name.length < 2) throw new ValidationError("Please enter your name");
     const now = Date.now();
-    let user = findAccount(db, inv.email);
-    if ((user?.password_hash ?? null) !== (known?.password_hash ?? null)) throw new HttpError(409, "This account just changed. Please try again.");
-    if (passwordHash) {
-      if (user) db.prepare("UPDATE users SET password_hash = ?, name = ? WHERE id = ?").run(passwordHash, name, user.id);
-      else {
-        user = { id: newId("usr"), password_hash: passwordHash };
-        db.prepare("INSERT INTO users (id, email, name, password_hash, is_demo, created_at) VALUES (?, ?, ?, ?, 0, ?)").run(user.id, inv.email, name, passwordHash, now);
-      }
-    }
+    const user = await t.one<{ id: string }>(
+      "INSERT INTO users (id, school_id, email, name, password_hash, is_demo, created_at) VALUES ($1, $2, $3, $4, $5, false, $6) ON CONFLICT (school_id, email) DO UPDATE SET name = excluded.name, password_hash = excluded.password_hash RETURNING id",
+      [newId("usr"), schoolId, inv.email, name, passwordHash, now],
+    );
     const userId = user!.id;
+    const existing = await t.one<{ id: string; status: string }>("SELECT id, status FROM memberships WHERE school_id = $1 AND user_id = $2", [schoolId, userId]);
+    if (existing?.status === "active") throw new HttpError(409, "This person is already a member of this school. Sign in instead.");
+
     let studentId: string | null = null;
     let teacherId: string | null = null;
     const [first, ...rest] = name.split(/\s+/);
@@ -177,86 +184,89 @@ export function acceptInvitation(db: Db, body: unknown, from: Omit<Guess, "email
     if (inv.role === "student") {
       studentId = newId("s");
       const s: Student = { id: studentId, firstName: first, lastName: last, grade: (details.grade ?? 9) as Student["grade"], teacherId: details.teacherId ?? "" };
-      upsertStudent(db, school.id, s);
+      await upsertStudents(t, [s]);
     } else if (inv.role === "teacher") {
       teacherId = newId("t");
-      const t: Teacher = { id: teacherId, name, displayName: `${details.title ?? "Mx."} ${last}`, subject: details.subject ?? "", room: details.room ?? "", floor: (details.floor ?? 1) as Teacher["floor"] };
-      upsertTeacher(db, school.id, t);
+      const teacher: Teacher = { id: teacherId, name, displayName: `${details.title ?? "Mx."} ${last}`, subject: details.subject ?? "", room: details.room ?? "", floor: (details.floor ?? 1) as Teacher["floor"] };
+      await upsertTeachers(t, [teacher]);
     }
-    const existing = db.prepare("SELECT id FROM memberships WHERE school_id = ? AND user_id = ?").get(school.id, userId) as { id: string } | undefined;
-    let membershipId: string;
-    if (existing) {
-      membershipId = existing.id;
-      db.prepare("UPDATE memberships SET role = ?, student_id = ?, teacher_id = ?, status = 'active' WHERE id = ?").run(inv.role, studentId, teacherId, membershipId);
-    } else {
-      membershipId = newId("m");
-      db.prepare("INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)").run(membershipId, school.id, userId, inv.role, studentId, teacherId, now);
-    }
-    db.prepare("UPDATE invitations SET accepted_at = ? WHERE id = ?").run(now, inv.id);
-    recordAccess(db, school.id, "member.joined", { actor: name, target: name, detail: `${ROLE_NAME[inv.role]}, ${inv.email}${details.name && details.name !== name ? `, invited as ${details.name}` : ""}`, address: from.address });
-    return { membershipId, userId };
+    const membershipId = existing?.id ?? newId("m");
+    await t.run(
+      "INSERT INTO memberships (id, school_id, user_id, role, student_id, teacher_id, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7) ON CONFLICT (school_id, user_id) DO UPDATE SET role = excluded.role, student_id = excluded.student_id, teacher_id = excluded.teacher_id, status = 'active'",
+      [membershipId, schoolId, userId, inv.role, studentId, teacherId, now],
+    );
+    await t.run("UPDATE invitations SET accepted_at = $1 WHERE id = $2", [now, inv.id]);
+    await recordAccess(t, "member.joined", { actor: name, target: name, detail: `${ROLE_NAME[inv.role]}, ${inv.email}${details.name && details.name !== name ? `, invited as ${details.name}` : ""}`, address });
+    return { schoolId, membershipId, userId };
   });
 }
 
 /* -------------------------------- Members ------------------------------- */
 
 export function listMembers(db: Db, session: Session) {
-  requireAdmin(session);
-  return (
-    db.prepare("SELECT m.id, m.role, m.status, m.created_at, u.name, u.email, u.is_demo FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = ? AND m.status = 'active' ORDER BY m.role, u.name").all(session.schoolId) as Record<string, unknown>[]
-  ).map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, demo: Boolean(r.is_demo), joinedAt: r.created_at, isYou: r.id === session.membershipId }));
+  return readAsAdmin(db, session, async (t) =>
+    (
+      await t.all<{ id: string; role: Role; created_at: number; name: string; email: string | null; is_demo: boolean }>(
+        "SELECT m.id, m.role, m.created_at, u.name, u.email, u.is_demo FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.status = 'active' ORDER BY m.role, u.name",
+        [t.schoolId],
+      )
+    ).map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, demo: r.is_demo, joinedAt: r.created_at, isYou: r.id === session.membershipId })),
+  );
 }
 
-export function removeMember(db: Db, session: Session, membershipId: string) {
-  asAdmin(db, session, () => {
-    requireRealSchool(db, session);
+/** A member of the administrator's own school, or 404. */
+export async function findMember(t: Tx, membershipId: string) {
+  const m = await t.one<{ user_id: string; role: Role; name: string; email: string }>("SELECT m.user_id, m.role, u.name, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = $1 AND m.school_id = $2 AND m.status = 'active'", [membershipId, t.schoolId]);
+  if (!m) throw new HttpError(404, "Member not found.");
+  return m;
+}
+
+export async function removeMember(db: Db, session: Session, membershipId: string) {
+  await asAdmin(db, session, async (t) => {
+    await requireRealSchool(t);
     if (membershipId === session.membershipId) throw new HttpError(400, "You can't remove yourself. Ask another administrator.");
-    const m = db.prepare("SELECT m.role, u.name, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.school_id = ? AND m.status = 'active'").get(membershipId, session.schoolId) as { role: Role; name: string; email: string } | undefined;
-    if (!m) throw new HttpError(404, "Member not found.");
-    db.prepare("UPDATE memberships SET status = 'removed' WHERE id = ?").run(membershipId);
-    db.prepare("DELETE FROM sessions WHERE membership_id = ?").run(membershipId);
-    recordAccess(db, session.schoolId, "member.removed", { actor: session.userName, target: m.name, detail: `${ROLE_NAME[m.role]}, ${m.email}` });
+    const m = await findMember(t, membershipId);
+    await t.run("UPDATE memberships SET status = 'removed' WHERE id = $1", [membershipId]);
+    await t.run("DELETE FROM sessions WHERE membership_id = $1", [membershipId]);
+    await recordAccess(t, "member.removed", { actor: session.userName, target: m.name, detail: `${ROLE_NAME[m.role]}, ${m.email}` });
   });
 }
 
 /* --------------------------- Hardware devices --------------------------- */
 
 export function createDevice(db: Db, session: Session, body: unknown) {
-  return asAdmin(db, session, () => addDevice(db, session, body));
-}
-
-function addDevice(db: Db, session: Session, body: unknown) {
-  const school = requireRealSchool(db, session);
-  if (school.sim_mode !== "hardware") throw new HttpError(400, "This school does not accept hardware counts.");
-  if (!isObj(body)) throw new ValidationError("Request body must be an object");
-  const name = str(body, "name", { max: 80, min: 2 })!;
-  if (!Array.isArray(body.facilityIds) || !body.facilityIds.length) throw new ValidationError("Choose at least one bathroom entrance");
-  const facilityIds = body.facilityIds.map((f) => (FACILITIES.includes(f as FacilityId) ? (f as FacilityId) : (() => { throw new ValidationError("Unknown bathroom"); })()));
-  const token = `rpd_${newToken()}`;
-  const id = newId("dev");
-  db.prepare("INSERT INTO devices (id, school_id, name, token_hash, facility_ids_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, session.schoolId, name, sha256(token), JSON.stringify(facilityIds), session.userId, Date.now());
-  recordAccess(db, session.schoolId, "device.created", { actor: session.userName, target: name, detail: `Doorway counter for ${facilityIds.map((f) => getFacility(f).name).join(", ")}` });
-  return { id, token, name, facilityIds };
+  return asAdmin(db, session, async (t) => {
+    const school = await requireRealSchool(t);
+    if (school.sim_mode !== "hardware") throw new HttpError(400, "This school does not accept hardware counts.");
+    if (!isObj(body)) throw new ValidationError("Request body must be an object");
+    const name = str(body, "name", { max: 80, min: 2 })!;
+    if (!Array.isArray(body.facilityIds) || !body.facilityIds.length) throw new ValidationError("Choose at least one bathroom entrance");
+    const facilityIds = body.facilityIds as FacilityId[];
+    if (!facilityIds.every((f) => FACILITIES.includes(f))) throw new ValidationError("Unknown bathroom");
+    const token = `rpd_${newToken()}`;
+    const id = newId("dev");
+    await t.run("INSERT INTO devices (id, school_id, name, token_hash, facility_ids_json, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)", [id, t.schoolId, name, sha256(token), toJson(facilityIds), session.userId, Date.now()]);
+    await recordAccess(t, "device.created", { actor: session.userName, target: name, detail: `Doorway counter for ${facilityIds.map(facilityName).join(", ")}` });
+    return { id, token, name, facilityIds };
+  });
 }
 
 export function listDevices(db: Db, session: Session) {
-  requireAdmin(session);
-  return (db.prepare("SELECT id, name, facility_ids_json, created_at, last_seen_at, revoked_at FROM devices WHERE school_id = ? ORDER BY created_at DESC").all(session.schoolId) as Record<string, unknown>[]).map((r) => ({
-    id: r.id,
-    name: r.name,
-    facilityIds: JSON.parse(r.facility_ids_json as string) as FacilityId[],
-    createdAt: r.created_at,
-    lastSeenAt: r.last_seen_at,
-    revoked: Boolean(r.revoked_at),
-  }));
+  return readAsAdmin(db, session, async (t) =>
+    (
+      await t.all<{ id: string; name: string; facility_ids_json: FacilityId[]; created_at: number; last_seen_at: number | null; revoked_at: number | null }>(
+        "SELECT id, name, facility_ids_json, created_at, last_seen_at, revoked_at FROM devices WHERE school_id = $1 ORDER BY created_at DESC",
+        [t.schoolId],
+      )
+    ).map((r) => ({ id: r.id, name: r.name, facilityIds: r.facility_ids_json, createdAt: r.created_at, lastSeenAt: r.last_seen_at, revoked: Boolean(r.revoked_at) })),
+  );
 }
 
-export function revokeDevice(db: Db, session: Session, id: string) {
-  asAdmin(db, session, () => {
-    const d = db.prepare("SELECT name FROM devices WHERE id = ? AND school_id = ? AND revoked_at IS NULL").get(id, session.schoolId) as { name: string } | undefined;
+export async function revokeDevice(db: Db, session: Session, id: string) {
+  await asAdmin(db, session, async (t) => {
+    const d = await t.one<{ name: string }>("UPDATE devices SET revoked_at = $1 WHERE id = $2 AND school_id = $3 AND revoked_at IS NULL RETURNING name", [Date.now(), id, t.schoolId]);
     if (!d) throw new HttpError(404, "Device not found.");
-    db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ?").run(Date.now(), id);
-    recordAccess(db, session.schoolId, "device.revoked", { actor: session.userName, target: d.name });
+    await recordAccess(t, "device.revoked", { actor: session.userName, target: d.name });
   });
 }
 
@@ -265,42 +275,37 @@ export function revokeDevice(db: Db, session: Session, id: string) {
  * bathroom id and, per event, a direction and an optional time. Nothing that
  * could identify a person is accepted or stored.
  */
-export function ingestHardware(db: Db, bearer: string | null, body: unknown) {
-  if (!bearer || !bearer.startsWith("rpd_") || bearer.length > 200) throw new HttpError(401, "Missing or invalid device token.");
-  const device = db.prepare("SELECT id, school_id, facility_ids_json, revoked_at FROM devices WHERE token_hash = ?").get(sha256(bearer)) as
-    | { id: string; school_id: string; facility_ids_json: string; revoked_at: number | null }
-    | undefined;
-  if (!device || device.revoked_at) throw new HttpError(401, "Missing or invalid device token.");
-  const school = getSchool(db, device.school_id);
-  if (!school || school.is_demo || school.sim_mode !== "hardware") throw new HttpError(403, "This school does not accept hardware counts.");
-  if (!isObj(body)) throw new ValidationError("Request body must be an object");
-  const facilityId = oneOf(body, "facilityId", FACILITIES)!;
-  const allowed = JSON.parse(device.facility_ids_json) as FacilityId[];
-  if (!allowed.includes(facilityId)) throw new HttpError(403, "This device is not approved for that bathroom.");
-  if (!Array.isArray(body.events) || body.events.length < 1 || body.events.length > 200) throw new ValidationError("events must be a list of 1 to 200 counts");
-  const realNow = Date.now();
-  const events = body.events.map((e) => {
-    if (!isObj(e)) throw new ValidationError("Each event must be an object");
-    const direction = oneOf(e, "direction", ["entry", "exit"] as const)!;
-    const at = num(e, "at", { optional: true }) ?? realNow;
-    if (Math.abs(at - realNow) > 15 * 60_000) throw new ValidationError("Event times must be within 15 minutes of now (send ms since 1970, UTC)");
-    bool(e, "test");
-    return { direction, at };
-  });
-  events.sort((a, b) => a.at - b.at);
-  let applied = 0;
-  tx(db, () => {
-    loadDirectory(db, school.id);
-    updateSchoolAsSystem(db, school.id, (world) => {
+export async function ingestHardware(db: Db, bearer: string | null, body: unknown) {
+  const refused = new HttpError(401, "Missing or invalid device token.");
+  if (!bearer || !bearer.startsWith("rpd_") || bearer.length > 200) throw refused;
+  const schoolId = (await db.one<{ id: string | null }>("SELECT school_by_token('device', $1) AS id", [sha256(bearer)]))?.id;
+  if (!schoolId) throw refused;
+  return inSchool(db, schoolId, async (t) => {
+    const device = await t.one<{ id: string; facility_ids_json: FacilityId[]; revoked_at: number | null }>("SELECT id, facility_ids_json, revoked_at FROM devices WHERE token_hash = $1", [sha256(bearer)]);
+    if (!device || device.revoked_at) throw refused;
+    const school = await getSchool(t, schoolId);
+    if (!school || school.is_demo || school.sim_mode !== "hardware") throw new HttpError(403, "This school does not accept hardware counts.");
+    if (!isObj(body)) throw new ValidationError("Request body must be an object");
+    const facilityId = oneOf(body, "facilityId", FACILITIES)!;
+    if (!device.facility_ids_json.includes(facilityId)) throw new HttpError(403, "This device is not approved for that bathroom.");
+    if (!Array.isArray(body.events) || body.events.length < 1 || body.events.length > 200) throw new ValidationError("events must be a list of 1 to 200 counts");
+    const realNow = Date.now();
+    const events = body.events.map((e) => {
+      if (!isObj(e)) throw new ValidationError("Each event must be an object");
+      const direction = oneOf(e, "direction", ["entry", "exit"] as const)!;
+      const at = num(e, "at", { optional: true }) ?? realNow;
+      if (Math.abs(at - realNow) > 15 * 60_000) throw new ValidationError("Event times must be within 15 minutes of now (send ms since 1970, UTC)");
+      bool(e, "test");
+      return { direction, at };
+    });
+    events.sort((a, b) => a.at - b.at);
+    await updateSchoolAsSystem(t, (world) => {
       let f = world.sim.facilities[facilityId];
       const cap = world.state.settings.facilityCapacity[facilityId];
-      for (const e of events) {
-        f = ingestCount(f, e.direction, e.at + world.state.clockOffset, cap);
-        applied++;
-      }
+      for (const e of events) f = ingestCount(f, e.direction, e.at + world.state.clockOffset, cap);
       return { ...world, sim: { ...world.sim, facilities: { ...world.sim.facilities, [facilityId]: f } } };
     });
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(realNow, device.id);
+    await t.run("UPDATE devices SET last_seen_at = $1 WHERE id = $2", [realNow, device.id]);
+    return { accepted: events.length };
   });
-  return { accepted: applied };
 }

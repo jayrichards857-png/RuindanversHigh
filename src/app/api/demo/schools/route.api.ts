@@ -5,8 +5,8 @@ import { seedDemoSchools } from "@/server/schools";
 
 export const runtime = "nodejs";
 
-export const GET = handle(() => {
+export const GET = handle(async () => {
   if (!demoEnabled()) return json({ schools: [] });
-  seedDemoSchools(getDb());
+  await seedDemoSchools(getDb());
   return json({ schools: DEMO_SCHOOLS });
 });

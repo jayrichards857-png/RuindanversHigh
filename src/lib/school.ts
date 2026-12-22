@@ -373,6 +373,8 @@ const facilityIndex = new Map(FACILITIES.map((f) => [f.id, f]));
  * destinations (names, locations and rules are per school).
  */
 export interface SchoolDirectory {
+  /** Goes up whenever a teacher or student changes (real schools and server demos). */
+  rev?: number;
   school: { id: string; code: string; name: string; district: string; districtId: string; enrollment: number; demo: boolean; timezone: string };
   personas: { studentId: string; teacherId: string; admin: { name: string; title: string; short: string } };
   teachers: Teacher[];
@@ -432,13 +434,14 @@ let appliedKey = "";
 
 /**
  * Installs a school's directory into the shared lookup tables, in place, so
- * every module that imported them sees the new school. On the server this runs
- * synchronously inside each request (no await in between), so two requests for
- * different schools can never interleave. Database queries are always scoped
- * by school id as well; this only swaps names and building details.
+ * every module that imported them sees the new school. The tables are shared by
+ * the whole server, so the server only uses them inside compute() in
+ * src/server/schools.ts, which never waits for anything. That is what keeps two
+ * schools' requests from mixing. Database queries are limited to one school
+ * separately; this only swaps names and building details.
  */
 export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDirectory["personas"]>) {
-  const key = `${dir.school.id}:${dir.teachers.length}:${dir.students.length}:${JSON.stringify(personas ?? null)}:${dir.school.name}`;
+  const key = `${dir.school.id}:${dir.rev ?? ""}:${dir.teachers.length}:${dir.students.length}:${JSON.stringify(personas ?? null)}:${dir.school.name}`;
   Object.assign(PERSONA, clone(dir.personas), personas ? clone(personas) : {});
   if (key === appliedKey) return;
   appliedKey = key;

@@ -1,16 +1,12 @@
-// Backend tests: real route handlers, real SQLite database (a temp file), no
-// mocks. Each request goes through the same code a browser request would.
+// Backend tests: real route handlers and a real PostgreSQL database, no mocks.
+// Each request goes through the same code a browser request would.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, describe, test } from "node:test";
+import { openApp } from "./helpers.mjs";
 
-const dir = mkdtempSync(join(tmpdir(), "realpass-test-"));
-process.env.DATABASE_PATH = join(dir, "test.db");
-process.env.REALPASS_DEMO_SCHOOLS = "on";
-
-const { getDb, openDb, setDb } = await import("@/server/db");
+const app = await openApp();
+after(app.cleanup);
+const { getDb, sql } = app;
 const { createRealSchool } = await import("@/server/schools");
 const { facilityViews } = await import("@/lib/engine");
 const routes = {
@@ -59,8 +55,6 @@ const getState = async (cookie) => {
 };
 const command = (cookie, body) => call(routes.commands.POST, { body, cookie });
 
-after(() => rmSync(dir, { recursive: true, force: true }));
-
 /* -------------------------------- tests -------------------------------- */
 
 /** An Etc/GMT zone where it is about 10 AM on a weekday right now. */
@@ -81,7 +75,7 @@ describe("database and demo schools", () => {
     const r = await call(routes.health.GET, { method: "GET" });
     assert.equal(r.status, 200);
     assert.equal(r.data.ok, true);
-    const tables = getDb().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
+    const tables = (await sql.all("SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'")).map((t) => t.name);
     for (const t of ["schools", "users", "memberships", "sessions", "invitations", "passes", "alerts", "announcements", "audit_events", "occupancy_events", "devices"]) assert.ok(tables.includes(t), t);
   });
 
@@ -132,8 +126,7 @@ describe("school isolation", () => {
     const leak = otherAdmin.state.passes.find((p) => p.id === created.id && p.requestedAt === created.requestedAt && p.reason === created.reason);
     assert.equal(leak, undefined);
     // Every record the database returns for a school carries that school's id.
-    const db = getDb();
-    const foreign = db.prepare("SELECT COUNT(*) AS n FROM passes WHERE school_id = ? AND json_extract(data_json, '$.requestedAt') = ? AND json_extract(data_json, '$.reason') = ?").get("rps-demo-1042", created.requestedAt, created.reason);
+    const foreign = await sql.one("SELECT COUNT(*) AS n FROM passes WHERE school_id = ? AND (data_json->>'requestedAt')::numeric = ? AND data_json->>'reason' = ?", "rps-demo-1042", created.requestedAt, created.reason);
     assert.equal(foreign.n, 0);
   });
 
@@ -147,7 +140,7 @@ describe("school isolation", () => {
   });
 
   test("demo access never opens a real school", async () => {
-    createRealSchool(getDb(), { name: "Isolation Test High", code: "ISO-100", timezone: "America/Chicago", adminEmail: "iso-admin@example.org" });
+    await createRealSchool(getDb(), { name: "Isolation Test High", code: "ISO-100", timezone: "America/Chicago", adminEmail: "iso-admin@example.org" });
     const r = await call(routes.enter.POST, { body: { code: "ISO-100", role: "admin" } });
     assert.equal(r.status, 403);
     assert.equal(r.cookie, null);
@@ -365,9 +358,9 @@ describe("persistence", () => {
   test("records and sessions survive a server restart", async () => {
     const admin = await enterDemo("RPS-DEMO-1042", "admin");
     await command(admin, { type: "chat-send", text: "persistence marker 42" });
-    // Simulate a restart: a brand-new connection to the same database file and an empty cache.
+    // Simulate a restart: new connections to the same database and an empty memory.
+    await (await import("@/server/db")).closeDb();
     globalThis.__realpassCache?.clear();
-    setDb(openDb(process.env.DATABASE_PATH_REAL ?? join(dir, "test.db")), join(dir, "test.db"));
     const snap = await getState(admin);
     assert.ok(snap.state.chat.some((m) => m.text === "persistence marker 42"));
   });
@@ -379,7 +372,7 @@ describe("real schools: invitations, sign-in, roles, hardware", () => {
   test("first administrator joins through the one-time invitation", async () => {
     // A real school runs on the real clock. Pick a zone where it is mid-morning on a
     // school day so pass rules (dismissal, after hours, weekends) don't change the outcome.
-    const { inviteToken } = createRealSchool(getDb(), { name: "Lakeside Pilot High", code: "LPH-2027", timezone: midMorningZone(), adminEmail: "principal@lakeside.example" });
+    const { inviteToken } = await createRealSchool(getDb(), { name: "Lakeside Pilot High", code: "LPH-2027", timezone: midMorningZone(), adminEmail: "principal@lakeside.example" });
     const p = await call(routes.preview.POST, { body: { token: inviteToken } });
     assert.equal(p.status, 200);
     assert.equal(p.data.role, "admin");
@@ -494,8 +487,4 @@ describe("real schools: invitations, sign-in, roles, hardware", () => {
     for (let i = 0; i < 10; i++) last = await call(routes.login.POST, { body: { code: "LPH-2027", email: "throttle@lakeside.example", password: `wrong ${i} pass` } });
     assert.equal(last.status, 429);
   });
-});
-
-before(() => {
-  getDb();
 });

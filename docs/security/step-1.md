@@ -1,5 +1,7 @@
 # Security, step 1: closing the confirmed vulnerabilities
 
+> **Later change:** the database is now PostgreSQL and every account belongs to one school. This report describes the app as it was at the end of Step 1.
+
 **Status: fixed and tested on test data. RealPass is not production-ready.** These tests were written by the same people who wrote the fixes. They show that the specific problems below are gone. They do not show that no others exist, and they are not an independent penetration test.
 
 "Before" is commit `4eb737e`. "After" is the commit that added this page. Every number was measured by running the same test on both.

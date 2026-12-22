@@ -1,29 +1,35 @@
 /**
- * School records in the database. Every read and write here takes a school id
- * and filters on it; nothing reads across schools. A school's working set
- * (recent passes, open alerts, latest audit entries, settings, simulation) is
- * assembled into the same DemoState shape the app already uses, changed by the
- * shared reducer, and written back as row-level upserts.
+ * School records in the database. Everything here runs inside inSchool()
+ * (db.ts), so PostgreSQL itself limits it to one school. The queries name the
+ * school as well: two independent checks, and the indexes start with it.
  *
- * History is append-only: audit entries, activity and chat that fall out of
- * the working set stay in the database until the school's retention settings
- * remove them (see purgeExpired).
+ * A school's working set (recent passes, open alerts, latest history, settings,
+ * simulation) is assembled into the same DemoState shape the app already uses,
+ * changed by the shared reducer, and written back as the rows that changed.
+ *
+ * Entries that fall out of the working set stay in the database until the
+ * school's retention settings remove them (see purgeExpired).
  */
 import { demoDirectory, isDemoCode } from "@/lib/demo-schools";
 import type { SchoolDirectory } from "@/lib/school";
 import type { SimState, World } from "@/lib/engine";
 import type { Announcement, AuditEntry, ChatMessage, Coverage, DemoState, Destination, OpsAlert, Pass, Role, Settings, Student, StudentException, Teacher, ActivityEvent } from "@/lib/types";
-import { afterCommit, tx, type Db } from "./db";
+import { toJson, type Db, type Queryable, type Tx } from "./db";
 
 const DAY = 24 * 60 * 60_000;
 
-export interface SchoolRow {
+/** What anyone may know about a school from its code. */
+export interface SchoolName {
   id: string;
   code: string;
   name: string;
-  is_demo: number;
+  is_demo: boolean;
+}
+
+export interface SchoolRow extends SchoolName {
   sim_mode: "simulated" | "hardware";
-  directory_json: string;
+  directory_json: StoredDirectory;
+  roster_rev: number;
   created_at: number;
 }
 
@@ -46,62 +52,83 @@ export interface UserState {
   chatReadAt?: number;
 }
 
+/**
+ * Inserts many rows with one statement. `columns` maps each column to its
+ * PostgreSQL type. The rows travel as one JSON value, never as SQL text.
+ * Table and column names come from this file only.
+ */
+async function insertRows(t: Queryable, table: string, columns: Record<string, string>, rows: Record<string, unknown>[], onConflict = "") {
+  if (!rows.length) return;
+  const names = Object.keys(columns);
+  // The simulation makes times with fractions of a millisecond; these columns hold whole ones.
+  const times = names.filter((n) => columns[n] === "bigint");
+  if (times.length) rows = rows.map((r) => ({ ...r, ...Object.fromEntries(times.map((n) => [n, Math.round(r[n] as number)])) }));
+  await t.run(
+    `INSERT INTO ${table} (${names.join(", ")})
+     SELECT ${names.join(", ")} FROM ROWS FROM (jsonb_to_recordset($1::jsonb) AS (${names.map((n) => `${n} ${columns[n]}`).join(", ")})) WITH ORDINALITY ORDER BY ordinality ${onConflict}`,
+    [toJson(rows)],
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Schools and directory                                               */
 /* ------------------------------------------------------------------ */
 
-export function findSchoolByCode(db: Db, code: string): SchoolRow | undefined {
-  return db.prepare("SELECT * FROM schools WHERE code = ?").get(code.trim().toUpperCase()) as SchoolRow | undefined;
+/** Works without a school set: the code is how the school is found in the first place. */
+export function findSchoolByCode(db: Db | Queryable, code: string): Promise<SchoolName | undefined> {
+  return db.one<SchoolName>("SELECT * FROM school_by_code($1)", [code]);
 }
 
-export function getSchool(db: Db, schoolId: string): SchoolRow | undefined {
-  return db.prepare("SELECT * FROM schools WHERE id = ?").get(schoolId) as SchoolRow | undefined;
+export function getSchool(t: Tx, schoolId: string): Promise<SchoolRow | undefined> {
+  return t.one<SchoolRow>("SELECT * FROM schools WHERE id = $1", [schoolId]);
 }
 
-export function listDemoSchools(db: Db): SchoolRow[] {
-  return db.prepare("SELECT * FROM schools WHERE is_demo = 1 ORDER BY code").all() as unknown as SchoolRow[];
-}
+const TEACHER_COLUMNS = { school_id: "text", id: "text", name: "text", display_name: "text", subject: "text", room: "text", floor: "int" };
+const STUDENT_COLUMNS = { school_id: "text", id: "text", first_name: "text", last_name: "text", grade: "int", teacher_id: "text", restroom: "text" };
+const teacherRow = (schoolId: string, t: Teacher) => ({ school_id: schoolId, id: t.id, name: t.name, display_name: t.displayName, subject: t.subject, room: t.room, floor: t.floor });
+const studentRow = (schoolId: string, s: Student) => ({ school_id: schoolId, id: s.id, first_name: s.firstName, last_name: s.lastName, grade: s.grade, teacher_id: s.teacherId || null, restroom: s.restroom ?? null });
 
-export function insertSchool(db: Db, dir: SchoolDirectory, simMode: "simulated" | "hardware", now: number) {
+export async function insertSchool(t: Tx, dir: SchoolDirectory, simMode: "simulated" | "hardware", now: number) {
   const { teachers, students, destinations, ...rest } = dir;
-  db.prepare("INSERT INTO schools (id, code, name, is_demo, sim_mode, directory_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
-    dir.school.id,
-    dir.school.code,
-    dir.school.name,
-    dir.school.demo ? 1 : 0,
-    simMode,
-    JSON.stringify(rest),
-    now,
+  const id = dir.school.id;
+  await t.run("INSERT INTO schools (id, code, name, is_demo, sim_mode, directory_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)", [id, dir.school.code, dir.school.name, dir.school.demo, simMode, toJson(rest), now]);
+  await insertRows(t, "teachers", TEACHER_COLUMNS, teachers.map((x) => teacherRow(id, x)));
+  await insertRows(t, "students", STUDENT_COLUMNS, students.map((x) => studentRow(id, x)));
+  await insertRows(
+    t,
+    "destinations",
+    { school_id: "text", id: "text", name: "text", short_name: "text", kind: "text", floor: "int", location: "text", gender: "text", facility_id: "text" },
+    destinations.map((d) => ({ school_id: id, id: d.id, name: d.name, short_name: d.shortName, kind: d.kind, floor: d.floor, location: d.location, gender: d.gender ?? null, facility_id: d.facilityId ?? null })),
   );
-  for (const t of teachers) upsertTeacher(db, dir.school.id, t);
-  for (const s of students) upsertStudent(db, dir.school.id, s);
-  const ins = db.prepare("INSERT INTO destinations (school_id, id, name, short_name, kind, floor, location, gender, facility_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  for (const d of destinations) ins.run(dir.school.id, d.id, d.name, d.shortName, d.kind, d.floor, d.location, d.gender ?? null, d.facilityId ?? null);
 }
 
-export function upsertTeacher(db: Db, schoolId: string, t: Teacher) {
-  db.prepare(
-    "INSERT INTO teachers (school_id, id, name, display_name, subject, room, floor) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO UPDATE SET name = excluded.name, display_name = excluded.display_name, subject = excluded.subject, room = excluded.room, floor = excluded.floor",
-  ).run(schoolId, t.id, t.name, t.displayName, t.subject, t.room, t.floor);
+/** Call after changing teachers or students, so every server and browser notices. */
+export async function rosterChanged(t: Tx) {
+  await t.run("UPDATE schools SET roster_rev = roster_rev + 1 WHERE id = $1", [t.schoolId]);
 }
 
-export function upsertStudent(db: Db, schoolId: string, s: Student) {
-  db.prepare(
-    "INSERT INTO students (school_id, id, first_name, last_name, grade, teacher_id, restroom) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, grade = excluded.grade, teacher_id = excluded.teacher_id, restroom = excluded.restroom",
-  ).run(schoolId, s.id, s.firstName, s.lastName, s.grade, s.teacherId, s.restroom ?? null);
+export async function upsertTeachers(t: Tx, list: Teacher[]) {
+  await insertRows(t, "teachers", TEACHER_COLUMNS, list.map((x) => teacherRow(t.schoolId!, x)), "ON CONFLICT (school_id, id) DO UPDATE SET name = excluded.name, display_name = excluded.display_name, subject = excluded.subject, room = excluded.room, floor = excluded.floor");
+  await rosterChanged(t);
 }
 
-export function loadDirectory(db: Db, schoolId: string): SchoolDirectory {
-  const school = getSchool(db, schoolId);
-  if (!school) throw new Error(`Unknown school ${schoolId}`);
-  const rest = JSON.parse(school.directory_json) as StoredDirectory;
-  const teachers = (db.prepare("SELECT * FROM teachers WHERE school_id = ? ORDER BY rowid").all(schoolId) as Record<string, unknown>[]).map(
+export async function upsertStudents(t: Tx, list: Student[]) {
+  await insertRows(t, "students", STUDENT_COLUMNS, list.map((x) => studentRow(t.schoolId!, x)), "ON CONFLICT (school_id, id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, grade = excluded.grade, teacher_id = excluded.teacher_id, restroom = excluded.restroom");
+  await rosterChanged(t);
+}
+
+export async function loadDirectory(t: Tx, school: SchoolRow): Promise<SchoolDirectory> {
+  const key = `${school.roster_rev}:${school.name}`;
+  const hit = cacheOf(school.id).directory;
+  if (hit?.key === key) return hit.dir;
+  const rest = school.directory_json;
+  const teachers = (await t.all("SELECT * FROM teachers WHERE school_id = $1 ORDER BY seq", [school.id])).map(
     (r): Teacher => ({ id: r.id as string, name: r.name as string, displayName: r.display_name as string, subject: r.subject as string, room: r.room as string, floor: r.floor as Teacher["floor"] }),
   );
-  const students = (db.prepare("SELECT * FROM students WHERE school_id = ? ORDER BY rowid").all(schoolId) as Record<string, unknown>[]).map(
-    (r): Student => ({ id: r.id as string, firstName: r.first_name as string, lastName: r.last_name as string, grade: r.grade as Student["grade"], teacherId: r.teacher_id as string, ...(r.restroom ? { restroom: r.restroom as Student["restroom"] } : {}) }),
+  const students = (await t.all("SELECT * FROM students WHERE school_id = $1 ORDER BY seq", [school.id])).map(
+    (r): Student => ({ id: r.id as string, firstName: r.first_name as string, lastName: r.last_name as string, grade: r.grade as Student["grade"], teacherId: (r.teacher_id as string | null) ?? "", ...(r.restroom ? { restroom: r.restroom as Student["restroom"] } : {}) }),
   );
-  const destinations = (db.prepare("SELECT * FROM destinations WHERE school_id = ? ORDER BY rowid").all(schoolId) as Record<string, unknown>[]).map(
+  const destinations = (await t.all("SELECT * FROM destinations WHERE school_id = $1 ORDER BY seq", [school.id])).map(
     (r): Destination => ({
       id: r.id as string,
       name: r.name as string,
@@ -116,60 +143,66 @@ export function loadDirectory(db: Db, schoolId: string): SchoolDirectory {
   // Demo schools always use the current demo cameras (they are not editable), so a
   // database made by an older version picks up cameras added since.
   const zones = school.is_demo && isDemoCode(school.code) ? demoDirectory(school.code).zones : (rest.zones ?? []);
-  return { ...rest, zones, school: { ...rest.school, name: school.name }, teachers, students, destinations };
+  const dir = { ...rest, rev: school.roster_rev, zones, school: { ...rest.school, name: school.name }, teachers, students, destinations };
+  t.afterCommit(() => (cacheOf(school.id).directory = { key, dir }));
+  return dir;
 }
 
 /* ------------------------------------------------------------------ */
 /* Working set                                                         */
 /* ------------------------------------------------------------------ */
 
-const parseAll = <T>(rows: unknown[]): T[] => (rows as { data_json: string }[]).map((r) => JSON.parse(r.data_json) as T);
-
-interface Cached {
-  rev: number;
-  world: World;
+/**
+ * What this server remembers about each school, so an unchanged school isn't
+ * read again for every request. It is only used after comparing its number
+ * with the one stored in the database, so several servers can share one
+ * database. Never change these objects: make new ones.
+ */
+interface Remembered {
+  world?: { rev: number; world: World };
+  directory?: { key: string; dir: SchoolDirectory };
 }
-const g = globalThis as unknown as { __realpassCache?: Map<string, Cached> };
+const g = globalThis as unknown as { __realpassCache?: Map<string, Remembered> };
 const cache = (g.__realpassCache ??= new Map());
 
-export function currentRev(db: Db, schoolId: string): number | null {
-  const r = db.prepare("SELECT rev FROM school_runtime WHERE school_id = ?").get(schoolId) as { rev: number } | undefined;
-  return r ? r.rev : null;
+function cacheOf(schoolId: string): Remembered {
+  let c = cache.get(schoolId);
+  if (!c) cache.set(schoolId, (c = {}));
+  return c;
 }
 
-/**
- * Loads a school's working set. The result is cached per process and
- * revalidated against the stored revision, so several processes can share
- * one database safely.
- */
-export function loadWorld(db: Db, schoolId: string): { world: World; rev: number } | null {
-  const rt = db.prepare("SELECT rev, meta_json, sim_json FROM school_runtime WHERE school_id = ?").get(schoolId) as { rev: number; meta_json: string; sim_json: string } | undefined;
-  if (!rt) return null;
-  const hit = cache.get(schoolId);
-  if (hit && hit.rev === rt.rev) return { world: hit.world, rev: rt.rev };
+const list = async <T>(t: Tx, sql: string, params: unknown[]) => (await t.all<{ data_json: T }>(sql, params)).map((r) => r.data_json);
 
-  const meta = JSON.parse(rt.meta_json) as Meta;
-  const sim = JSON.parse(rt.sim_json) as SimState;
-  const settingsRow = db.prepare("SELECT settings_json FROM school_settings WHERE school_id = ?").get(schoolId) as { settings_json: string };
-  const now = Date.now() + meta.clockOffset;
-  const passes = parseAll<Pass>(db.prepare("SELECT data_json FROM passes WHERE school_id = ? AND requested_at >= ? ORDER BY requested_at, rowid").all(schoolId, now - 45 * DAY));
-  const alerts = parseAll<OpsAlert>(
-    db.prepare("SELECT data_json FROM alerts WHERE school_id = ? AND (status <> 'resolved' OR updated_at >= ?) ORDER BY created_at DESC LIMIT 220").all(schoolId, now - 3 * DAY),
-  );
-  const audit = parseAll<AuditEntry>(db.prepare("SELECT data_json FROM audit_events WHERE school_id = ? ORDER BY at DESC, rowid DESC LIMIT 900").all(schoolId));
-  const activity = parseAll<ActivityEvent>(db.prepare("SELECT data_json FROM activity_events WHERE school_id = ? ORDER BY at DESC, rowid DESC LIMIT 150").all(schoolId));
-  const announcements = parseAll<Announcement>(db.prepare("SELECT data_json FROM announcements WHERE school_id = ? AND expires_at >= ? ORDER BY created_at DESC").all(schoolId, now - 14 * DAY));
-  const exceptions = parseAll<StudentException>(db.prepare("SELECT data_json FROM student_exceptions WHERE school_id = ? ORDER BY rowid DESC").all(schoolId));
-  const chat = parseAll<ChatMessage>(db.prepare("SELECT data_json FROM chat_messages WHERE school_id = ? ORDER BY at DESC, rowid DESC LIMIT 300").all(schoolId)).reverse();
-  const coverage = parseAll<Coverage>(db.prepare("SELECT data_json FROM coverage WHERE school_id = ?").all(schoolId));
+export async function currentRev(t: Tx, schoolId: string): Promise<number | null> {
+  return (await t.one<{ rev: number }>("SELECT rev FROM school_runtime WHERE school_id = $1", [schoolId]))?.rev ?? null;
+}
+
+/** The school's working set, and the revision it was loaded at. */
+export async function loadWorld(t: Tx, schoolId: string): Promise<{ world: World; rev: number } | null> {
+  const rev = await currentRev(t, schoolId);
+  if (rev === null) return null;
+  const hit = cacheOf(schoolId).world;
+  if (hit?.rev === rev) return hit;
+
+  const rt = (await t.one<{ rev: number; meta_json: Meta; sim_json: SimState }>("SELECT rev, meta_json, sim_json FROM school_runtime WHERE school_id = $1", [schoolId]))!;
+  const settings = (await t.one<{ settings_json: Settings }>("SELECT settings_json FROM school_settings WHERE school_id = $1", [schoolId]))!.settings_json;
+  const now = Date.now() + rt.meta_json.clockOffset;
+  const passes = await list<Pass>(t, "SELECT data_json FROM passes WHERE school_id = $1 AND requested_at >= $2 ORDER BY requested_at, seq", [schoolId, now - 45 * DAY]);
+  const alerts = await list<OpsAlert>(t, "SELECT data_json FROM alerts WHERE school_id = $1 AND (status <> 'resolved' OR updated_at >= $2) ORDER BY created_at DESC LIMIT 220", [schoolId, now - 3 * DAY]);
+  const audit = await list<AuditEntry>(t, "SELECT data_json FROM audit_events WHERE school_id = $1 ORDER BY at DESC, seq DESC LIMIT 900", [schoolId]);
+  const activity = await list<ActivityEvent>(t, "SELECT data_json FROM activity_events WHERE school_id = $1 ORDER BY at DESC, seq DESC LIMIT 150", [schoolId]);
+  const announcements = await list<Announcement>(t, "SELECT data_json FROM announcements WHERE school_id = $1 AND expires_at >= $2 ORDER BY created_at DESC", [schoolId, now - 14 * DAY]);
+  const exceptions = await list<StudentException>(t, "SELECT data_json FROM student_exceptions WHERE school_id = $1 ORDER BY seq DESC", [schoolId]);
+  const chat = (await list<ChatMessage>(t, "SELECT data_json FROM chat_messages WHERE school_id = $1 ORDER BY at DESC, seq DESC LIMIT 300", [schoolId])).reverse();
+  const coverage = await list<Coverage>(t, "SELECT data_json FROM coverage WHERE school_id = $1", [schoolId]);
 
   const state: DemoState = {
-    ...meta,
+    ...rt.meta_json,
     visited: [],
     role: "admin",
     passes,
     activity,
-    settings: JSON.parse(settingsRow.settings_json) as Settings,
+    settings,
     alerts,
     audit,
     announcements,
@@ -179,21 +212,19 @@ export function loadWorld(db: Db, schoolId: string): { world: World; rev: number
     chat,
     chatReadAt: { teacher: 0, admin: 0 },
   };
-  const world = { state, sim };
-  afterCommit(db, () => cache.set(schoolId, { rev: rt.rev, world }));
-  return { world, rev: rt.rev };
+  const loaded = { world: { state, sim: rt.sim_json }, rev };
+  t.afterCommit(() => (cacheOf(schoolId).world = loaded));
+  return loaded;
 }
 
 function changed<T extends { id: string }>(before: T[] | undefined, after: T[]): T[] {
   if (!before) return after;
+  if (before === after) return [];
   const prev = new Map(before.map((x) => [x.id, x]));
-  const out: T[] = [];
-  for (const x of after) {
+  return after.filter((x) => {
     const p = prev.get(x.id);
-    if (p === x) continue;
-    if (!p || JSON.stringify(p) !== JSON.stringify(x)) out.push(x);
-  }
-  return out;
+    return p !== x && (!p || JSON.stringify(p) !== JSON.stringify(x));
+  });
 }
 
 /** Another request saved this school after this one loaded it. Saving anyway would erase that change. */
@@ -203,113 +234,156 @@ export class StaleSaveError extends Error {
   }
 }
 
+const metaOf = (s: DemoState): Meta => ({ version: s.version, schoolId: s.schoolId, sessionId: s.sessionId, sessionStart: s.sessionStart, clockOffset: s.clockOffset, dayStart: s.dayStart, seq: s.seq });
+const SHARED: (keyof DemoState)[] = ["passes", "activity", "settings", "alerts", "audit", "announcements", "exceptions", "coverage", "chat"];
+
+/** True when nothing that is stored differs. Clock ticks alone don't count. */
+export function sameWorld(a: World, b: World): boolean {
+  const timeless = (w: World) => JSON.stringify([metaOf(w.state), { ...w.sim, lastTick: 0, timers: 0 }]);
+  return SHARED.every((k) => a.state[k] === b.state[k] || JSON.stringify(a.state[k]) === JSON.stringify(b.state[k])) && (a.sim === b.sim || timeless(a) === timeless(b));
+}
+
 /**
  * Writes what changed between `before` and `after` and bumps the revision.
  * `rev` is the revision `before` was loaded at: if the stored one has moved
  * on, nothing is written. Pass `before = null` to write everything (seeding).
  */
-export function saveWorld(db: Db, schoolId: string, before: World | null, after: World, rev: number): number {
+export async function saveWorld(t: Tx, schoolId: string, before: World | null, after: World, rev: number): Promise<number> {
   const s = after.state;
   if (s.schoolId !== schoolId) throw new Error("Refusing to save records into another school");
   const b = before?.state;
   const next = rev + 1;
-  tx(db, () => {
-    const meta: Meta = { version: s.version, schoolId: s.schoolId, sessionId: s.sessionId, sessionStart: s.sessionStart, clockOffset: s.clockOffset, dayStart: s.dayStart, seq: s.seq };
-    const t = Date.now();
-    if (b) {
-      const r = db.prepare("UPDATE school_runtime SET rev = ?, meta_json = ?, sim_json = ?, updated_at = ? WHERE school_id = ? AND rev = ?").run(next, JSON.stringify(meta), JSON.stringify(after.sim), t, schoolId, rev);
-      if (!r.changes) throw new StaleSaveError();
-    } else {
-      db.prepare("INSERT INTO school_runtime (school_id, rev, meta_json, sim_json, updated_at) VALUES (?, ?, ?, ?, ?)").run(schoolId, next, JSON.stringify(meta), JSON.stringify(after.sim), t);
-    }
-    if (!b || b.settings !== s.settings) {
-      db.prepare("INSERT INTO school_settings (school_id, settings_json, updated_at) VALUES (?, ?, ?) ON CONFLICT (school_id) DO UPDATE SET settings_json = excluded.settings_json, updated_at = excluded.updated_at").run(
-        schoolId,
-        JSON.stringify(s.settings),
-        t,
-      );
-      if (s.settings.general.schoolName.trim()) db.prepare("UPDATE schools SET name = ? WHERE id = ?").run(s.settings.general.schoolName.trim(), schoolId);
-    }
-    const passStmt = db.prepare(
-      "INSERT INTO passes (school_id, id, student_id, teacher_id, destination_id, status, requested_at, updated_at, data_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, data_json = excluded.data_json",
-    );
-    for (const p of changed(b?.passes, s.passes)) passStmt.run(schoolId, p.id, p.studentId, p.teacherId, p.destinationId, p.status, p.requestedAt, t, JSON.stringify(p));
-    const alertStmt = db.prepare(
-      "INSERT INTO alerts (school_id, id, alert_key, type, status, created_at, updated_at, data_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO UPDATE SET status = excluded.status, type = excluded.type, updated_at = excluded.updated_at, data_json = excluded.data_json",
-    );
-    for (const a of changed(b?.alerts, s.alerts)) alertStmt.run(schoolId, a.id, a.key, a.type, a.status, a.createdAt, a.updatedAt, JSON.stringify(a));
-    const annStmt = db.prepare(
-      "INSERT INTO announcements (school_id, id, audience, created_at, expires_at, data_json) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO UPDATE SET expires_at = excluded.expires_at, data_json = excluded.data_json",
-    );
-    for (const a of changed(b?.announcements, s.announcements)) annStmt.run(schoolId, a.id, a.audience, a.createdAt, a.expiresAt, JSON.stringify(a));
-    const auditStmt = db.prepare("INSERT INTO audit_events (school_id, id, at, actor, action, target, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)");
-    for (const e of changed(b?.audit, s.audit)) auditStmt.run(schoolId, e.id, e.at, e.actor, e.action, e.target, JSON.stringify(e));
-    const actStmt = db.prepare("INSERT INTO activity_events (school_id, id, at, kind, data_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO NOTHING");
-    for (const e of changed(b?.activity, s.activity)) actStmt.run(schoolId, e.id, e.at, e.kind, JSON.stringify(e));
-    const excStmt = db.prepare(
-      "INSERT INTO student_exceptions (school_id, id, student_id, data_json) VALUES (?, ?, ?, ?) ON CONFLICT (school_id, id) DO UPDATE SET data_json = excluded.data_json",
-    );
-    for (const e of changed(b?.exceptions, s.exceptions)) excStmt.run(schoolId, e.id, e.studentId, JSON.stringify(e));
-    const chatStmt = db.prepare("INSERT INTO chat_messages (school_id, id, at, author, data_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO NOTHING");
-    for (const m of changed(b?.chat, s.chat)) chatStmt.run(schoolId, m.id, m.at, m.author, JSON.stringify(m));
-    if (!b || b.coverage !== s.coverage) {
-      db.prepare("DELETE FROM coverage WHERE school_id = ?").run(schoolId);
-      const covStmt = db.prepare("INSERT INTO coverage (school_id, teacher_id, data_json) VALUES (?, ?, ?)");
-      for (const c of s.coverage) covStmt.run(schoolId, c.teacherId, JSON.stringify(c));
-    }
-    // Anonymous occupancy events (counts only: a direction and a time).
-    const evStmt = db.prepare(
-      "INSERT INTO occupancy_events (school_id, id, facility_id, at, direction, occupancy_after, source) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (school_id, id) DO NOTHING",
-    );
-    for (const [fid, f] of Object.entries(after.sim.facilities)) {
-      const prevIds = new Set((before?.sim.facilities[fid as keyof typeof after.sim.facilities]?.events ?? []).map((e) => e.id));
-      for (const e of f.events) {
-        if (prevIds.has(e.id)) continue;
-        const source = e.direction === "correction" ? "staff" : after.sim.mode === "hardware" ? "hardware" : "simulated";
-        evStmt.run(schoolId, `${e.id}@${e.at}`, fid, e.at, e.direction, e.occupancyAfter, source);
-      }
-    }
-    afterCommit(db, () => cache.set(schoolId, { rev: next, world: after }));
-  });
+  const now = Date.now();
+  const school = { school_id: schoolId };
+
+  const saved = await t.run(
+    b
+      ? "UPDATE school_runtime SET rev = $2, meta_json = $3, sim_json = $4, updated_at = $5 WHERE school_id = $1 AND rev = $2 - 1"
+      : "INSERT INTO school_runtime (school_id, rev, meta_json, sim_json, updated_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (school_id) DO UPDATE SET rev = excluded.rev, meta_json = excluded.meta_json, sim_json = excluded.sim_json, updated_at = excluded.updated_at",
+    [schoolId, next, toJson(metaOf(s)), toJson(after.sim), now],
+  );
+  if (!saved) throw new StaleSaveError();
+
+  if (!b || b.settings !== s.settings) {
+    await t.run("INSERT INTO school_settings (school_id, settings_json, updated_at) VALUES ($1, $2, $3) ON CONFLICT (school_id) DO UPDATE SET settings_json = excluded.settings_json, updated_at = excluded.updated_at", [schoolId, toJson(s.settings), now]);
+    const name = s.settings.general.schoolName.trim();
+    if (name) await t.run("UPDATE schools SET name = $2 WHERE id = $1 AND name <> $2", [schoolId, name]);
+  }
+  await insertRows(
+    t,
+    "passes",
+    { school_id: "text", id: "text", student_id: "text", teacher_id: "text", destination_id: "text", status: "text", requested_at: "bigint", updated_at: "bigint", data_json: "jsonb" },
+    changed(b?.passes, s.passes).map((p) => ({ ...school, id: p.id, student_id: p.studentId, teacher_id: p.teacherId, destination_id: p.destinationId, status: p.status, requested_at: p.requestedAt, updated_at: now, data_json: p })),
+    "ON CONFLICT (school_id, id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, data_json = excluded.data_json",
+  );
+  await insertRows(
+    t,
+    "alerts",
+    { school_id: "text", id: "text", alert_key: "text", type: "text", status: "text", created_at: "bigint", updated_at: "bigint", data_json: "jsonb" },
+    changed(b?.alerts, s.alerts).map((a) => ({ ...school, id: a.id, alert_key: a.key, type: a.type, status: a.status, created_at: a.createdAt, updated_at: a.updatedAt, data_json: a })),
+    "ON CONFLICT (school_id, id) DO UPDATE SET status = excluded.status, type = excluded.type, updated_at = excluded.updated_at, data_json = excluded.data_json",
+  );
+  await insertRows(
+    t,
+    "announcements",
+    { school_id: "text", id: "text", audience: "text", created_at: "bigint", expires_at: "bigint", data_json: "jsonb" },
+    changed(b?.announcements, s.announcements).map((a) => ({ ...school, id: a.id, audience: a.audience, created_at: a.createdAt, expires_at: a.expiresAt, data_json: a })),
+    "ON CONFLICT (school_id, id) DO UPDATE SET expires_at = excluded.expires_at, data_json = excluded.data_json",
+  );
+  // The app holds these newest first; oldest first here, so "seq" follows time.
+  await insertRows(
+    t,
+    "audit_events",
+    { school_id: "text", id: "text", at: "bigint", actor: "text", action: "text", target: "text", data_json: "jsonb" },
+    changed(b?.audit, s.audit).reverse().map((e) => ({ ...school, id: e.id, at: e.at, actor: e.actor, action: e.action, target: e.target, data_json: e })),
+  );
+  await insertRows(
+    t,
+    "activity_events",
+    { school_id: "text", id: "text", at: "bigint", kind: "text", data_json: "jsonb" },
+    changed(b?.activity, s.activity).reverse().map((e) => ({ ...school, id: e.id, at: e.at, kind: e.kind, data_json: e })),
+    "ON CONFLICT (school_id, id) DO NOTHING",
+  );
+  await insertRows(
+    t,
+    "student_exceptions",
+    { school_id: "text", id: "text", student_id: "text", data_json: "jsonb" },
+    changed(b?.exceptions, s.exceptions).reverse().map((e) => ({ ...school, id: e.id, student_id: e.studentId, data_json: e })),
+    "ON CONFLICT (school_id, id) DO UPDATE SET data_json = excluded.data_json",
+  );
+  await insertRows(
+    t,
+    "chat_messages",
+    { school_id: "text", id: "text", at: "bigint", author: "text", data_json: "jsonb" },
+    changed(b?.chat, s.chat).map((m) => ({ ...school, id: m.id, at: m.at, author: m.author, data_json: m })),
+    "ON CONFLICT (school_id, id) DO NOTHING",
+  );
+  if (!b || b.coverage !== s.coverage) {
+    await t.run("DELETE FROM coverage WHERE school_id = $1", [schoolId]);
+    await insertRows(t, "coverage", { school_id: "text", teacher_id: "text", data_json: "jsonb" }, s.coverage.map((c) => ({ ...school, teacher_id: c.teacherId, data_json: c })));
+  }
+  // Anonymous occupancy events (counts only: a direction and a time).
+  await insertRows(
+    t,
+    "occupancy_events",
+    { school_id: "text", id: "text", facility_id: "text", at: "bigint", direction: "text", occupancy_after: "int", source: "text" },
+    Object.entries(after.sim.facilities).flatMap(([fid, f]) => {
+      const prev = new Set((before?.sim.facilities[fid as keyof typeof after.sim.facilities]?.events ?? []).map((e) => e.id));
+      return f.events
+        .filter((e) => !prev.has(e.id))
+        .map((e) => ({ ...school, id: `${e.id}@${e.at}`, facility_id: fid, at: e.at, direction: e.direction, occupancy_after: e.occupancyAfter, source: e.direction === "correction" ? "staff" : after.sim.mode === "hardware" ? "hardware" : "simulated" }));
+    }),
+    "ON CONFLICT (school_id, id) DO NOTHING",
+  );
+  t.afterCommit(() => (cacheOf(schoolId).world = { rev: next, world: after }));
   return next;
 }
 
-/** Removes everything a school holds except the school, its people and accounts (demo reset). */
-export function clearSchoolRecords(db: Db, schoolId: string) {
-  tx(db, () => {
-    for (const table of ["passes", "alerts", "announcements", "audit_events", "activity_events", "student_exceptions", "chat_messages", "coverage", "occupancy_events", "user_state", "school_runtime", "school_settings"]) {
-      db.prepare(`DELETE FROM ${table} WHERE school_id = ?`).run(schoolId);
-    }
-  });
-  cache.delete(schoolId);
+/** Removes everything a demo school holds except the school, its people and accounts (demo reset). */
+export async function clearDemoRecords(t: Tx, schoolId: string) {
+  for (const table of ["passes", "alerts", "announcements", "activity_events", "student_exceptions", "chat_messages", "coverage", "occupancy_events", "user_state"]) {
+    await t.run(`DELETE FROM ${table} WHERE school_id = $1`, [schoolId]);
+  }
+  await t.one("SELECT clear_demo_history()");
 }
 
-/** Applies the school's own retention settings. */
-export function purgeExpired(db: Db, schoolId: string, settings: Settings, schoolNow: number) {
+/** Applies the school's own retention settings. Lock the school first. Returns how many records went. */
+export async function purgeExpired(t: Tx, schoolId: string, settings: Settings, schoolNow: number): Promise<number> {
   const p = settings.privacy;
-  db.prepare("DELETE FROM occupancy_events WHERE school_id = ? AND at < ?").run(schoolId, schoolNow - p.anonymousEventRetentionHours * 60 * 60_000);
-  db.prepare("DELETE FROM passes WHERE school_id = ? AND requested_at < ?").run(schoolId, schoolNow - p.passRecordRetentionDays * DAY);
-  db.prepare("DELETE FROM audit_events WHERE school_id = ? AND at < ?").run(schoolId, schoolNow - p.auditRetentionYears * 365 * DAY);
-  db.prepare("DELETE FROM access_events WHERE school_id = ? AND at < ?").run(schoolId, Date.now() - p.auditRetentionYears * 365 * DAY);
-  db.prepare("DELETE FROM activity_events WHERE school_id = ? AND at < ?").run(schoolId, schoolNow - p.passRecordRetentionDays * DAY);
+  const passesFrom = schoolNow - p.passRecordRetentionDays * DAY;
+  let gone = 0;
+  const del = async (sql: string, before: number) => void (gone += await t.run(sql, [schoolId, before]));
+  await del("DELETE FROM occupancy_events WHERE school_id = $1 AND at < $2", schoolNow - p.anonymousEventRetentionHours * 60 * 60_000);
+  await del("DELETE FROM passes WHERE school_id = $1 AND requested_at < $2 AND status NOT IN ('active', 'pending')", passesFrom);
+  await del("DELETE FROM activity_events WHERE school_id = $1 AND at < $2", passesFrom);
+  // Things that mention people live as long as the passes they are about.
+  await del("DELETE FROM alerts WHERE school_id = $1 AND updated_at < $2", passesFrom);
+  await del("DELETE FROM chat_messages WHERE school_id = $1 AND at < $2", passesFrom);
+  await del("DELETE FROM announcements WHERE school_id = $1 AND expires_at < $2", passesFrom);
+  await del("DELETE FROM student_exceptions WHERE school_id = $1 AND coalesce(data_json->>'revokedAt', data_json->>'expiresAt')::numeric < $2", passesFrom);
+  const years = p.auditRetentionYears * 365 * DAY;
+  await t.one("SELECT purge_history($1, $2)", [schoolNow - years, Date.now() - years]);
+  // Servers may still remember what was just removed: a new number makes them load again.
+  if (gone) await t.run("UPDATE school_runtime SET rev = rev + 1 WHERE school_id = $1", [schoolId]);
+  return gone;
 }
 
 /* ------------------------------------------------------------------ */
 /* Per-person state                                                    */
 /* ------------------------------------------------------------------ */
 
-export function loadUserState(db: Db, schoolId: string, userId: string): UserState {
-  const r = db.prepare("SELECT data_json FROM user_state WHERE school_id = ? AND user_id = ?").get(schoolId, userId) as { data_json: string } | undefined;
-  return r ? (JSON.parse(r.data_json) as UserState) : { visited: [], notifRead: [] };
+export async function loadUserState(t: Tx, schoolId: string, userId: string): Promise<UserState> {
+  const r = await t.one<{ data_json: UserState }>("SELECT data_json FROM user_state WHERE school_id = $1 AND user_id = $2", [schoolId, userId]);
+  return r?.data_json ?? { visited: [], notifRead: [] };
 }
 
-export function saveUserState(db: Db, schoolId: string, userId: string, u: UserState) {
-  db.prepare("INSERT INTO user_state (school_id, user_id, data_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (school_id, user_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at").run(
+export async function saveUserState(t: Tx, schoolId: string, userId: string, u: UserState) {
+  await t.run("INSERT INTO user_state (school_id, user_id, data_json, updated_at) VALUES ($1, $2, $3, $4) ON CONFLICT (school_id, user_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at", [
     schoolId,
     userId,
-    JSON.stringify({ visited: u.visited.slice(-200), notifRead: u.notifRead.slice(-600), chatReadAt: u.chatReadAt }),
+    toJson({ visited: u.visited.slice(-200), notifRead: u.notifRead.slice(-600), chatReadAt: u.chatReadAt }),
     Date.now(),
-  );
+  ]);
 }
 
 /** Puts one person's read/visited state into the working set for their role. */

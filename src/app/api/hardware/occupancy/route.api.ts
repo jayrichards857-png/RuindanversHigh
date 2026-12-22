@@ -13,5 +13,5 @@ export const runtime = "nodejs";
 export const POST = handle(async (req) => {
   const auth = req.headers.get("authorization");
   const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null;
-  return json(ingestHardware(getDb(), bearer, await readJson(req)));
+  return json(await ingestHardware(getDb(), bearer, await readJson(req)));
 });

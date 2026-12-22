@@ -3,7 +3,7 @@
 // persistence across browsers, Hallway Intelligence, a real school's
 // invitation and sign-in, every admin page, and the phone layout.
 // Usage: node tests/e2e/schools.cjs http://localhost:3000
-// Needs the server's DATABASE_PATH in the environment to create the real test school.
+// Needs the server's DATABASE_URL in the environment to create the real test school.
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
 const { suite } = require('./lib.cjs');
@@ -250,7 +250,7 @@ const SCHOOLS = [
     await r.getByRole('button', { name: 'Create invitation link' }).click();
     await r.getByText('Invitation link (shown once)').waitFor();
     check('Admin creates a teacher invitation link', (await body(r)).includes('/app/invite#token='));
-    check('Pending invitation listed', (await body(r)).includes(`jamie${STAMP}@lakeside.example`));
+    check('Pending invitation listed', await r.getByText(`jamie${STAMP}@lakeside.example`).first().waitFor().then(() => true, () => false));
     await r.getByRole('button', { name: 'Sign out' }).click();
     await r.getByRole('alertdialog').getByRole('button', { name: 'Sign out' }).click();
     await r.getByRole('heading', { name: 'Choose your school' }).waitFor();

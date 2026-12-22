@@ -1,25 +1,25 @@
 // One extra server process for concurrency.test.mjs. Runs a job against the
-// shared database file, starting at the same moment as the other workers.
+// shared database, starting at the same moment as the other workers.
 import { openApp, call } from "./helpers.mjs";
 
 const job = JSON.parse(process.argv[2]);
 const wait = () => new Promise((ok) => setTimeout(ok, Math.max(0, job.startAt - Date.now())));
 const out = (x) => process.stdout.write(`RESULT ${JSON.stringify(x)}\n`);
+const app = await openApp(job.database);
 
 if (job.kind === "first-start") {
-  // Opening the database is the part under test, so wait before touching it.
-  const app = await openApp(job.path);
+  const { migrate } = await import("@/server/migrate");
   const { seedDemoSchools } = await import("@/server/schools");
   await wait();
   try {
-    seedDemoSchools(app.getDb());
+    await migrate(job.database.admin, job.database.app);
+    await seedDemoSchools(app.getDb());
     out(["ok"]);
   } catch (e) {
     out([e.message]);
   }
 } else {
-  const app = await openApp(job.path);
-  app.getDb();
+  await app.getDb().one("SELECT 1"); // connected and ready
   await wait();
   const statuses = [];
   for (let i = 0; i < job.count; i++) {
@@ -28,3 +28,4 @@ if (job.kind === "first-start") {
   }
   out(statuses);
 }
+await app.cleanup();

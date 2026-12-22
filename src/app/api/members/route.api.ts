@@ -4,4 +4,4 @@ import { handle, json, requireSession } from "@/server/http";
 
 export const runtime = "nodejs";
 
-export const GET = handle((req) => json({ members: listMembers(getDb(), requireSession(req)) }));
+export const GET = handle(async (req) => json({ members: await listMembers(getDb(), await requireSession(req)) }));

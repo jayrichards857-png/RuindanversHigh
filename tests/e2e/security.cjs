@@ -2,7 +2,7 @@
 // real browser. Uses two servers on the SAME database when a second URL is
 // given, which also tests the protections that must be shared between servers.
 // Usage: node tests/e2e/security.cjs http://localhost:3000 [http://localhost:3001]
-// Needs the servers' DATABASE_PATH in the environment, REALPASS_DEMO_SCHOOLS=on,
+// Needs the servers' DATABASE_URL in the environment, REALPASS_DEMO_SCHOOLS=on,
 // and a production build (next build && next start).
 const { execFileSync } = require('node:child_process');
 const http = require('node:http');

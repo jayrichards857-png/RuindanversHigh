@@ -125,6 +125,12 @@ describe("change history", () => {
     assert.equal(e.next, "2 at once");
     assert.equal(e.actorRole, "Teacher");
     assert.equal(e.actorId, one("SELECT id FROM users WHERE email = ?", A.email("teacher")).id, "the entry names the account, since names can be the same");
+    const seen = async (cookie) => (await call(r.state, { method: "GET", cookie })).data.snapshot.state.audit.filter((x) => x.action === "policy.changed");
+    assert.ok((await seen(A.admin)).some((x) => x.actorId === e.actorId));
+    for (const cookie of [A.teacher, A.student]) {
+      const rows = await seen(cookie);
+      assert.ok(rows.length && rows.every((x) => !x.actorId), "account IDs are for administrators only");
+    }
   });
 
   test("a settings change is always recorded, even when the request leaves that out", async () => {

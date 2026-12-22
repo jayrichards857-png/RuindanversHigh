@@ -57,6 +57,9 @@ function trimFacility(f: FacilityState, keep: boolean): FacilityState {
   return { ...f, history: f.history.slice(-31), events: f.events.slice(0, 5) };
 }
 
+/** Account IDs in the history are for administrators only. */
+const withoutAccount = (e: AuditEntry): AuditEntry => ({ ...e, actorId: undefined });
+
 export function buildSnapshot(world: World, session: Session, dir: SchoolDirectory, school: SchoolRow, realNow: number): Snapshot {
   const s = world.state;
   const role = session.role;
@@ -72,7 +75,7 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
       passes: s.passes.map((p) => (p.teacherId === mine ? p : { ...p, reason: "", note: undefined, info: undefined, autoNote: undefined })),
       alerts: s.alerts.filter((a) => a.scope === "class" && a.teacherId === mine),
       exceptions: s.exceptions.filter((e) => myStudents.has(e.studentId)),
-      audit: s.audit.filter((e) => POLICY_ACTIONS.includes(e.action) || (e.studentId && myStudents.has(e.studentId))),
+      audit: s.audit.filter((e) => POLICY_ACTIONS.includes(e.action) || (e.studentId && myStudents.has(e.studentId))).map(withoutAccount),
       announcements: s.announcements.filter((a) => a.audience !== "students"),
     };
     if (!s.settings.permissions.teacherSeeOccupancy) facilities = mapFacilities(facilities, false);
@@ -85,7 +88,7 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
       passes: s.passes.filter((p) => mine(p) || p.status === "active" || p.status === "pending").map((p) => (mine(p) ? p : anonymousPass(p))),
       activity: [],
       alerts: [],
-      audit: s.audit.filter((e) => POLICY_ACTIONS.includes(e.action) && !e.studentId),
+      audit: s.audit.filter((e) => POLICY_ACTIONS.includes(e.action) && !e.studentId).map(withoutAccount),
       announcements: s.announcements.filter((a) => a.audience !== "staff"),
       exceptions: s.exceptions.filter((e) => e.studentId === me),
       coverage: s.coverage.filter((c) => c.teacherId === self?.teacherId),

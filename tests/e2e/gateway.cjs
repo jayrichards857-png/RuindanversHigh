@@ -5,6 +5,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
+const { createInterface } = require('node:readline');
 const { chromium } = require('playwright');
 const { suite } = require('./lib.cjs');
 
@@ -24,10 +25,8 @@ const edge = (args, input) => execFileSync(PYTHON, ['-m', 'realpass_edge', '--da
   let said = '';
   let gateway;
   const camera = spawn(PYTHON, ['edge/tests/stand_in.py'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
-  const lines = [];
-  let wake;
-  camera.stdout.on('data', (d) => { lines.push(...d.toString().trim().split('\n')); wake?.(); });
-  const line = async () => { while (!lines.length) await new Promise((ok) => (wake = ok)); return JSON.parse(lines.shift()); };
+  const lines = createInterface({ input: camera.stdout })[Symbol.asyncIterator]();
+  const line = async () => JSON.parse((await lines.next()).value);
   const viewers = async () => { camera.stdin.write('status\n'); return (await line()).viewers; };
   const until = async (f, ms = 25000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((ok) => setTimeout(ok, 250))) if (await f()) return true; return false; };
 

@@ -155,10 +155,14 @@ class Gateway:
         if w:
             w.stop()
             w.join(12)
+            # Also the one that reads the stream. Ending the program while it is inside the video library would crash.
+            w.reader.join(12)
             log.info("Stopped %s", key)
 
     def stop_looking(self) -> None:
         with self._lock:
+            for w in self.workers.values():
+                w.stop()  # all at once, then wait for each
             for key in list(self.workers):
                 self._stop_worker(key)
             self.version = 0

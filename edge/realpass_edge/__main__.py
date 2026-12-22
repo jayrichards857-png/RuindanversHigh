@@ -9,6 +9,7 @@ import os
 import platform
 import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -26,6 +27,9 @@ def run(store: Store, a: argparse.Namespace) -> int:
     from .gateway import Gateway
     from .setup_page import serve
 
+    # Before any thread starts: only the last lines here wait for these. A signal that interrupts the work at a bad moment could leave it stuck.
+    ends = {signal.SIGTERM, signal.SIGINT}
+    signal.pthread_sigmask(signal.SIG_BLOCK, ends)
     g = Gateway(store, max(5, min(60, a.every)))
     if not a.no_page:
         if not store.settings.get("page_password"):
@@ -33,11 +37,16 @@ def run(store: Store, a: argparse.Namespace) -> int:
         else:
             _, where = serve(g, a.page_host, a.page_port)
             print(f"Setup page: {where}")
-    signal.signal(signal.SIGTERM, lambda *_: g.stop())
-    signal.signal(signal.SIGINT, lambda *_: g.stop())
+    work = threading.Thread(target=g.run, name="gateway")
+    work.start()
     print(f"RealPass gateway {__version__} is running. Pictures are looked at in memory and never kept.")
-    g.run()
-    return 0
+    while work.is_alive() and not signal.sigtimedwait(ends, 1):
+        pass
+    asked = work.is_alive()
+    g.stop()
+    work.join(40)
+    # Stopping by itself is trouble: say so, and whoever started this can start it again.
+    return 0 if asked and not work.is_alive() else 1
 
 
 def enroll(store: Store, a: argparse.Namespace) -> int:

@@ -1,6 +1,9 @@
 """The whole gateway against a stand-in server that fails on purpose, with real streams."""
 
 import json
+import signal
+import subprocess
+import sys
 import threading
 import time
 
@@ -248,3 +251,30 @@ def test_safety_signals_are_always_marked_as_a_test(store, server):
     with Running(store, server):
         until(lambda: seen(server, "safety.signal"), 30)
     assert all(e["test"] is True for e in seen(server, "safety.signal"))
+
+
+@pytest.mark.parametrize("again", range(3))
+def test_the_program_ends_cleanly_while_it_reads_a_stream(tmp_path, server, again):
+    """The real program, stopped the way a service is stopped."""
+    rtsp = FakeRtsp(user="")
+    p = None
+    try:
+        store = Store(tmp_path / "d")
+        g = Gateway(store)
+        g.sign_up(server.url, "rpe_code")
+        m = g.registry.add(*tiny_model.make(tmp_path))
+        g.registry.use(m)
+        key = add(g, "Hall", "rtsp", host="127.0.0.1", port=rtsp.port, path="/stream2", zones=[zone("z-hall")])
+        g.outbox.close()
+        server.config = plan(key, [z("z-hall", ["area-occupancy"])])
+        p = subprocess.Popen([sys.executable, "-m", "realpass_edge", "--data", str(store.folder), "run", "--no-page", "--every", "5"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        until(lambda: seen(server, "area.occupancy"), 30)
+        began = time.monotonic()
+        p.send_signal(signal.SIGTERM)
+        said, _ = p.communicate(timeout=30)
+        assert p.returncode == 0, said[-800:]
+        assert time.monotonic() - began < 12 and "Traceback" not in said and "Fatal" not in said, said[-800:]
+    finally:
+        if p and p.poll() is None:
+            p.kill()
+        rtsp.close()

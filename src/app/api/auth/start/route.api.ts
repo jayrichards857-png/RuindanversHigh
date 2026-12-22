@@ -7,12 +7,12 @@ import { startSignIn } from "@/server/provider-sign-in";
 
 export const runtime = "nodejs";
 
-/** Signing in with Google: answers with the address to go to. */
+/** Signing in with Google or Clever: answers with the address to go to. */
 export const POST = handle(async (req) => {
   checkSameSite(req);
   const body = await readJson(req);
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
-  const provider = oneOf(body, "provider", ["google"] as const)!;
+  const provider = oneOf(body, "provider", ["google", "clever"] as const)!;
   const code = str(body, "code", { max: 40 })!.toUpperCase();
   await takeByAddress(getDb(), "provider", clientAddress(req), "Too many sign-in attempts from this network.");
   const { url, cookie } = await startSignIn(getDb(), provider, code);

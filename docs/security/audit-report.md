@@ -69,11 +69,11 @@ Details of the first group: [step-1.md](step-1.md).
 
 | Asked for | Where | |
 |---|---|---|
-| Sign-in failures | `signin`, `account`, `backend`, `google`; browser: `accounts` | ✓ |
-| Unauthorized API access | `access`: all 44 addresses without a session, and with a made-up one | ✓ |
+| Sign-in failures | `signin`, `account`, `backend`, `google`, `clever`; browser: `accounts` | ✓ |
+| Unauthorized API access | `access`: all 45 addresses without a session, and with a made-up one | ✓ |
 | Privilege escalation | `access`: every administrator address and all 30 commands as every role; `roles` | ✓ |
 | Cross-school access | `isolation`, `access`, `security`; browser: `schools` | ✓ |
-| Sessions | `account`, `security`, `google` | ✓ |
+| Sessions | `account`, `security`, `google`, `clever` | ✓ |
 | Password reset | `account`; browser: `accounts` | ✓ |
 | Input validation | `access`: nonsense to every address; `backend`, `security` | ✓ |
 | Rate limits | `signin`, `concurrency`, `account`; browser: `security` | ✓ |
@@ -83,4 +83,4 @@ Details of the first group: [step-1.md](step-1.md).
 | Vulnerable packages | `npm audit` on every push and weekly: 0 known today | ✓ |
 | Restoring backups | `operations`: back up, encrypt, restore, compare; damaged and wrong-key files are refused | ✓ |
 
-**Not covered by any test:** a public domain with its own certificate, a managed database, a large flood of requests, real Google, a stolen server, tricking people, and whatever nobody thought of.
+**Not covered by any test:** a public domain with its own certificate, a managed database, a large flood of requests, the real Google and Clever, a stolen server, tricking people, and whatever nobody thought of.

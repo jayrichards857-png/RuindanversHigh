@@ -80,7 +80,7 @@ export async function accountInfo(db: Db, session: Session): Promise<AccountInfo
       name: session.userName,
       email: session.email ?? "",
       hasPassword: session.hasPassword,
-      signsInWith: (await t.all<{ provider: Provider }>("SELECT provider FROM identities WHERE school_id = $1 AND user_id = $2 ORDER BY provider", [t.schoolId, session.userId])).map((x) => x.provider),
+      signsInWith: (await t.all<{ provider: Provider }>("SELECT provider FROM identities WHERE school_id = $1 AND user_id = $2 AND confirmed ORDER BY provider", [t.schoolId, session.userId])).map((x) => x.provider),
       passwordChangedAt: u.password_changed_at,
       twoStep: { on: session.twoStep, required: twoStepRequired(rules, session.role), available: secretsReady(), recoveryCodesLeft: u.codes },
       sessions: rows.map((r) => ({ id: r.id, current: r.id === session.id, device: r.device ?? "Unknown device", network: r.network, since: r.created_at, lastSeenAt: r.last_seen_at })),

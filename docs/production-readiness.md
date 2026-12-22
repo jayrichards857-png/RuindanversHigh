@@ -14,7 +14,7 @@
 | Watching it | 🟡 Partly | Built. The alerts need your addresses |
 | Google | 🟡 Partly | Built, tested against a stand-in. Needs credentials and a real test |
 | Email | 🟡 Partly | Built, tested with a test mail server. Needs a provider |
-| Clever | 🔴 Not built | Needs access to Clever's documentation, then an account with them |
+| Clever | 🟡 Partly | Built, tested against a stand-in. Needs an agreement with Clever, a test in its sandbox and its certification |
 | Independent security test | 🔴 Missing | |
 | Law, privacy, contracts | 🔴 Missing | |
 | Real cameras or counters | ⚪ Not part of this | Only simulated in demo schools, and labeled so |
@@ -41,7 +41,7 @@
 - [ ] The demo schools are off
 - [ ] Two-step sign-in is on for the hosting account, GitHub, the domain, the email provider and every RealPass administrator
 - [ ] An email from RealPass arrived in a normal inbox, not in spam
-- [ ] If Google is used: the checklist in [google.md](google.md) is done
+- [ ] If Google or Clever is used: the checklist in [google.md](google.md) or [clever.md](clever.md) is done
 
 **With the school**
 

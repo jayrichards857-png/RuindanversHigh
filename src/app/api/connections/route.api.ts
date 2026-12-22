@@ -6,7 +6,7 @@ import { FLOW_COOKIE, FLOW_MINUTES } from "@/server/oidc";
 
 export const runtime = "nodejs";
 
-/** Whether Google is connected to this school, and how the last updates went. Administrators only. */
+/** Whether Google and Clever are connected to this school, and how the last updates went. Administrators only. */
 export const GET = handle(async (req) => json(await listConnections(getDb(), await requireSession(req))));
 
 export const POST = handle(async (req) => {

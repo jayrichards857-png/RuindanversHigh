@@ -4,8 +4,8 @@ The last complete run, 22 December 2026, on synthetic data only. Repeat it with 
 
 | | Checks | Result |
 |---|---|---|
-| Unit and database tests (`npm run test:unit`) | 237 | 237 passed |
-| Browser tests on the real server (`npm run test:e2e`) | 382 | 382 passed |
+| Unit and database tests (`npm run test:unit`) | 273 | 273 passed |
+| Browser tests on the real server (`npm run test:e2e`) | 409 | 409 passed |
 | Browser tests on the offline preview (`npm run test:e2e -- --static`) | 157 | 157 passed |
 | Types (`npx tsc --noEmit`) and style (`npm run lint`) | | No errors |
 | Known holes in packages (`npm audit`) | | 0 |
@@ -15,7 +15,7 @@ The last complete run, 22 December 2026, on synthetic data only. Repeat it with 
 
 ## Unit and database tests
 
-They run the real server code on a real PostgreSQL database. Nothing is faked except Google and the mail server.
+They run the real server code on a real PostgreSQL database. Nothing is faked except Google, Clever and the mail server.
 
 | File | Tests | What it tries |
 |---|---|---|
@@ -23,6 +23,7 @@ They run the real server code on a real PostgreSQL database. Nothing is faked ex
 | `account` | 26 | Passwords, reset links, email, two-step sign-in, sessions |
 | `auto-approval` | 14 | When a bathroom pass is approved by itself |
 | `backend` | 29 | From sign-in to a finished pass, for each role |
+| `clever` | 30 | Connecting only your own school, signing in, emails that prove nothing, forged links, half lists. Against a stand-in |
 | `concurrency` | 12 | Several servers and people at the same moment |
 | `google` | 29 | Connecting, signing in, forged answers, bringing people in, disconnecting. Against a stand-in |
 | `import` | 1 | Moving from the old SQLite file |
@@ -31,7 +32,7 @@ They run the real server code on a real PostgreSQL database. Nothing is faked ex
 | `places` | 2 | Bathrooms separated by gender |
 | `reports` | 7 | Real numbers only, safe spreadsheets, the setup list |
 | `roles` | 9 | What hall monitors and teachers may see |
-| `roster` | 22 | Adding many people: files, preview, what a list can never do |
+| `roster` | 28 | Adding many people: files, preview, what a list can never do |
 | `security` | 24 | History that can't be changed, races, headers, cookies |
 | `signin` | 11 | Guessing passwords, a class joining at once |
 | `watch-areas` | 10 | The simulated hallway cameras: anonymous, never in bathrooms |
@@ -47,6 +48,7 @@ A real Chromium browser clicks through the app like a person.
 | `accounts` | 39 | | Joining, passwords, emails, two-step sign-in, erasing records |
 | `setup` | 28 | | A new school from the first link to the first pass |
 | `google` | 30 | | Connecting Google and signing in with it. Against a stand-in |
+| `clever` | 27 | | Connecting Clever, choosing the school, signing in with it, also from Clever's own page. Against a stand-in |
 | `demo` | 61 | 61 | Every role in a demo school |
 | `monitor` | 16 | | The hall monitor's screen |
 | `site` | 75 | 75 | Every page of the website |
@@ -58,7 +60,7 @@ A real Chromium browser clicks through the app like a person.
 
 ## Not tested
 
-- The real Google, a real email provider, a real doorway counter
+- The real Google and Clever, a real email provider, a real doorway counter
 - A public domain with its own certificate; a managed database; any particular hosting company
 - Safari and Firefox. Only Chromium was used
 - Screen readers by a person who uses one. The tests find most buttons and fields by their labels, which is only part of it. **Color contrast wasn't measured**

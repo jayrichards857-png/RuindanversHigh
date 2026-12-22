@@ -9,7 +9,7 @@ How to put RealPass on a server, change it and keep an eye on it. No version of 
 | **App** | The website, the app and its API. Keeps nothing on disk, so you can run several |
 | **PostgreSQL 16** | Everything RealPass knows |
 | **Caddy** | Receives visitors, gets the HTTPS certificate and passes requests to the app |
-| **Jobs** | Commands that change the database: `db:migrate` before each start, a checked backup and then the update of people from Google every 24 hours, and what you run by hand |
+| **Jobs** | Commands that change the database: `db:migrate` before each start, a checked backup and then the update of people from Google and Clever every 24 hours, and what you run by hand |
 
 The app uses a limited database user. The database owner's password goes only to the jobs.
 
@@ -67,7 +67,7 @@ A service that runs containers plus a managed PostgreSQL 16 is less work than yo
 4. Turn on **encryption at rest** and **point-in-time recovery** for the database. RealPass doesn't encrypt the database's own disk; the hosting service or the machine's disk encryption does.
 5. Set `REALPASS_TRUSTED_PROXIES` to the number of proxies in front of the app. If it is wrong, limits on password guessing per address don't work properly.
 6. Run `npm run -s db:backup -- --check` every night with the `jobs` image, and set `BACKUP_EXPECTED_HOURS=26` on the app.
-7. If schools use people from Google, run `npm run -s roster:sync` after the backup. Setting up Google: [google.md](google.md).
+7. If schools use people from Google or Clever, run `npm run -s roster:sync` after the backup. Setting them up: [google.md](google.md), [clever.md](clever.md).
 
 Student data has legal rules (FERPA, COPPA and state laws in the US). Choose a host that signs a data-processing agreement and says where data is stored.
 

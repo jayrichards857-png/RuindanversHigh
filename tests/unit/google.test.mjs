@@ -13,10 +13,10 @@ const app = await openApp();
 after(app.cleanup);
 after(g.close);
 const { routes: r, sql, getDb } = app;
-const { forgetKeys } = await import("@/server/oidc");
+const { forgetKeys, standIn } = await import("@/server/oidc");
 const { syncAll } = await import("@/server/connections");
 const { suggestChoice } = await import("@/lib/providers");
-const { google, googleIsStandIn, standIn } = await import("@/server/google");
+const { google, googleIsStandIn } = await import("@/server/google");
 const A = await newSchool(app, "AAA-1");
 const B = await newSchool(app, "BBB-1");
 

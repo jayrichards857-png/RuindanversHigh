@@ -218,29 +218,30 @@ describe("a student without a homeroom", () => {
 });
 
 // Google and Clever send complete lists with a lasting id for each person.
-describe("a complete list from a provider", () => {
+for (const [provider, CODE] of [["google", "CCC-1"], ["clever", "DDD-1"]])
+describe(`a complete list from ${provider}`, () => {
   const C = { t: null };
-  const run = (people, everyone = true) => inSchool(getDb(), C.id, async (t) => (await lockSchool(t), applyRoster(t, "clever", people, "Automatic", everyone)));
-  const plan = (people) => inSchool(getDb(), C.id, (t) => planRoster(t, "clever", people, true));
+  const run = (people, everyone = true) => inSchool(getDb(), C.id, async (t) => (await lockSchool(t), applyRoster(t, provider, people, "Automatic", everyone)));
+  const plan = (people) => inSchool(getDb(), C.id, (t) => planRoster(t, provider, people, true));
   const P = (n, more = {}) => ({ role: "student", firstName: "Cle", lastName: `Ver${n}`, email: `c${n}@ccc-1.test`, subject: `id-${n}`, grade: 9, ...more });
   test("links people, follows a new email, and removes only those it brought in", async () => {
-    const school = await newSchool(app, "CCC-1");
+    const school = await newSchool(app, CODE);
     C.id = school.schoolId;
-    const first = await run([P(1), P(2), { ...P(3), email: "student@ccc-1.test", firstName: "Student", lastName: "CCC-1", grade: 10 }]);
+    const first = await run([P(1), P(2), { ...P(3), email: `student@${CODE.toLowerCase()}.test`, firstName: "Student", lastName: CODE, grade: 10 }]);
     assert.deepEqual([first.plan.add.length, first.plan.change.length], [2, 1]);
-    assert.match(first.plan.change[0].text, /Can now sign in with Clever/);
+    assert.match(first.plan.change[0].text, provider === "google" ? /Can now sign in with Google/ : /Can sign in with Clever after typing their RealPass password once/);
     // Same person, new email address.
-    const moved = await run([P(1, { email: "new1@ccc-1.test" }), P(2), { ...P(3), email: "student@ccc-1.test", firstName: "Student", lastName: "CCC-1", grade: 10 }]);
+    const moved = await run([P(1, { email: "new1@ccc-1.test" }), P(2), { ...P(3), email: `student@${CODE.toLowerCase()}.test`, firstName: "Student", lastName: CODE, grade: 10 }]);
     assert.match(moved.plan.change[0].text, /Email was c1@ccc-1.test/);
     // 2 has gone. The teacher and administrator were never from Clever, so they stay.
-    const less = await run([P(1, { email: "new1@ccc-1.test" }), { ...P(3), email: "student@ccc-1.test", firstName: "Student", lastName: "CCC-1", grade: 10 }]);
+    const less = await run([P(1, { email: "new1@ccc-1.test" }), { ...P(3), email: `student@${CODE.toLowerCase()}.test`, firstName: "Student", lastName: CODE, grade: 10 }]);
     assert.deepEqual(less.plan.leave.map((l) => l.name), ["Cle Ver2"]);
     assert.equal((await sql.one("SELECT count(*) AS n FROM memberships WHERE school_id = ? AND status = 'active'", C.id)).n, 4);
   });
 
   test("an email address given to somebody new does not hand over the old account", async () => {
     const old = (await sql.one("SELECT id FROM users WHERE school_id = ? AND email = 'c2@ccc-1.test'", C.id)).id;
-    const r1 = await run([P(1, { email: "new1@ccc-1.test" }), P(9, { email: "c2@ccc-1.test", firstName: "New" }), { ...P(3), email: "student@ccc-1.test", firstName: "Student", lastName: "CCC-1", grade: 10 }]);
+    const r1 = await run([P(1, { email: "new1@ccc-1.test" }), P(9, { email: "c2@ccc-1.test", firstName: "New" }), { ...P(3), email: `student@${CODE.toLowerCase()}.test`, firstName: "Student", lastName: CODE, grade: 10 }]);
     assert.equal(r1.plan.add.length, 1, JSON.stringify(r1.plan));
     const now = await sql.one("SELECT id, name FROM users WHERE school_id = ? AND email = 'c2@ccc-1.test'", C.id);
     assert.notEqual(now.id, old);
@@ -254,16 +255,30 @@ describe("a complete list from a provider", () => {
   test("a mistake in someone's record doesn't make them leave", async () => {
     const p = await plan([P(1, { email: "" }), P(9, { email: "c2@ccc-1.test", firstName: "New", grade: 3 })]);
     assert.equal(p.problems.length, 2);
-    assert.deepEqual(p.leave.map((l) => l.name), ["Student CCC-1"]);
+    assert.deepEqual(p.leave.map((l) => l.name), [`Student ${CODE}`]);
   });
 
   test("someone who comes back starts without their old password", async () => {
     const back = await run([P(1, { email: "new1@ccc-1.test" })]);
-    assert.ok(back.plan.leave.some((l) => l.name === "Student CCC-1"));
-    const r2 = await run([P(1, { email: "new1@ccc-1.test" }), { ...P(3), email: "student@ccc-1.test", firstName: "Student", lastName: "CCC-1", grade: 10 }]);
+    assert.ok(back.plan.leave.some((l) => l.name === `Student ${CODE}`));
+    const r2 = await run([P(1, { email: "new1@ccc-1.test" }), { ...P(3), email: `student@${CODE.toLowerCase()}.test`, firstName: "Student", lastName: CODE, grade: 10 }]);
     assert.match(r2.plan.add[0].text, /back again/);
-    assert.equal((await call(r.login, { body: { code: "CCC-1", email: "student@ccc-1.test", password: PASSWORD } })).status, 401);
+    assert.equal((await call(r.login, { body: { code: CODE, email: `student@${CODE.toLowerCase()}.test`, password: PASSWORD } })).status, 401);
   });
+
+  if (provider === "clever")
+    test("an unproven link can't move somebody's email, and never opens an administrator's account", async () => {
+      const E = await newSchool(app, "EEE-1");
+      const go = (people) => inSchool(getDb(), E.schoolId, async (t) => (await lockSchool(t), applyRoster(t, "clever", people, "Automatic", true)));
+      const T = (email) => ({ role: "teacher", firstName: "Teacher", lastName: "EEE-1", email, subject: "t-1" });
+      const boss = { role: "teacher", firstName: "Not", lastName: "Boss", email: "admin@eee-1.test", subject: "t-2" };
+      const one = await go([T("teacher@eee-1.test"), boss]);
+      assert.match(one.plan.change.map((l) => l.text).join(), /password once.*Stays an administrator/s);
+      const two = await go([T("thief@evil.test"), boss]);
+      assert.match(two.plan.notes[0].text, /keeps the old one/);
+      const rows = await sql.all("SELECT u.email, i.confirmed FROM identities i JOIN users u ON u.id = i.user_id WHERE i.school_id = ? ORDER BY u.email", E.schoolId);
+      assert.deepEqual(rows, [{ email: "admin@eee-1.test", confirmed: false }, { email: "teacher@eee-1.test", confirmed: false }]);
+    });
 
   test("a list that suddenly lost many people is recognised", () => {
     const leave = (n) => ({ leave: Array(n).fill({}) });

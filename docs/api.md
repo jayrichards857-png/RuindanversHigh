@@ -36,8 +36,9 @@ Every address the RealPass server answers. The screens use the same ones; there 
 | `POST /api/auth/forgot` | `{code, email}`: emails a reset link. The same answer whether or not the account exists |
 | `POST /api/auth/reset-preview` | `{token}`: whose link this is |
 | `POST /api/auth/reset` | `{token, password}`: sets a new password and signs out every device |
-| `POST /api/auth/start` | `{provider: "google", code}`: the address at Google to go to ([google.md](google.md)) |
+| `POST /api/auth/start` | `{provider: "google" \| "clever", code}`: the address there to go to ([google.md](google.md), [clever.md](clever.md)) |
 | `GET /api/auth/google/callback` | Google sends the browser back here. Answers with a redirect |
+| `GET /api/auth/clever/callback` | The same for Clever. Also where people arrive who click RealPass on Clever's own page |
 | `POST /api/auth/link` | `{password}`: links the Google account the browser just came back with |
 | `POST /api/invitations/preview` | `{token}`: which school and role an invitation is for |
 | `POST /api/invitations/accept` | `{token, name, password}`: joins the school and signs in |
@@ -72,7 +73,7 @@ Every address the RealPass server answers. The screens use the same ones; there 
 | `POST /api/invitations/revoke` | `{id}` |
 | `POST /api/roster` | `{action: "preview" \| "apply", people, expect}`: many people from a file |
 | `GET /api/connections` | Whether Google is connected, and how updates went |
-| `POST /api/connections` | `{provider: "google", action: "connect" \| "sign-in" \| "preview" \| "apply" \| "disconnect", …}` |
+| `POST /api/connections` | `{provider: "google" \| "clever", action: "connect" \| "sign-in" \| "preview" \| "apply" \| "disconnect", …}` |
 | `GET /api/reports` | `?days=`: pass numbers per day |
 | `GET /api/access-log` | `?before=`: who signed in, tried to, or was given access |
 | `POST /api/students/export` | `{id, password}`: everything held about one student |

@@ -11,7 +11,8 @@
  *
  * The three values: `state` proves the answer belongs to a sign-in this
  * browser started, `nonce` ties the signed statement to it, and `verifier`
- * (PKCE) makes a stolen code useless.
+ * (PKCE) makes a stolen code useless. Clever doesn't offer PKCE, so there a
+ * stolen code is only stopped by lasting one minute and working once.
  */
 import { createHash, createPublicKey, timingSafeEqual, verify, type JsonWebKey } from "node:crypto";
 import type { Provider } from "@/lib/providers";
@@ -26,7 +27,8 @@ export const FLOW_MINUTES = 10;
 /** Why the browser was sent away. Kept in the cookie, never in the address. */
 export interface Flow {
   provider: Provider;
-  why: "sign-in" | "connect";
+  /** portal: started from Clever's own page, so the school isn't known yet ("" below). */
+  why: "sign-in" | "connect" | "portal";
   schoolId: string;
   schoolCode: string;
   /** connect: the administrator who started it, and whether to read the list of people too. */
@@ -43,11 +45,17 @@ interface Sealed extends Flow {
 /** Something at the provider didn't work. The code becomes a sentence in lib/providers.ts. */
 export class ProviderError extends Error {
   code: "cancelled" | "expired" | "unavailable";
-  constructor(code: ProviderError["code"], detail: string) {
+  /** The provider's answer, if there was one. */
+  status?: number;
+  constructor(code: ProviderError["code"], detail: string, status?: number) {
     super(detail);
     this.code = code;
+    this.status = status;
   }
 }
+
+/** The school's permission stopped working. An administrator has to do something; the text says what. */
+export class ConnectionLost extends Error {}
 
 export interface Endpoints {
   authorize: string;
@@ -56,7 +64,20 @@ export interface Endpoints {
   issuers: string[];
   clientId: string;
   clientSecret: string;
+  /** How the provider wants to be spoken to: Google with PKCE, Clever with the id and secret in a header (HTTP Basic). */
+  style: "pkce" | "basic";
 }
+
+/**
+ * A stand-in for a provider on this computer, for the tests (tests/fake-*.mjs).
+ * Any address that isn't this computer is ignored, so real sign-ins can't be
+ * sent anywhere else by a wrong setting.
+ */
+export function standIn(value: string | undefined): string | null {
+  return value && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(value) ? value : null;
+}
+/** Also ignored on any server that people reach by a real address. */
+export const standInFor = (value: string | undefined) => (/^http:\/\/localhost(:\d+)?$/.test(publicUrl()) ? standIn(value) : null);
 
 export const callbackUrl = (p: Provider) => `${publicUrl()}/api/auth/${p}/callback`;
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -75,7 +96,7 @@ export function unseal<T extends { until: number }>(what: string, value: string 
 export function startFlow(at: Endpoints, flow: Flow, params: Record<string, string>): { url: string; cookie: string } {
   const sealed: Sealed = { ...flow, state: newToken(), nonce: newToken(), verifier: newToken(), until: Date.now() + FLOW_MINUTES * 60_000 };
   const url = new URL(at.authorize);
-  const all = { client_id: at.clientId, redirect_uri: callbackUrl(flow.provider), response_type: "code", state: sealed.state, nonce: sealed.nonce, code_challenge: createHash("sha256").update(sealed.verifier).digest("base64url"), code_challenge_method: "S256", ...params };
+  const all = { client_id: at.clientId, redirect_uri: callbackUrl(flow.provider), response_type: "code", state: sealed.state, nonce: sealed.nonce, ...(at.style === "pkce" ? { code_challenge: createHash("sha256").update(sealed.verifier).digest("base64url"), code_challenge_method: "S256" } : {}), ...params };
   for (const [k, v] of Object.entries(all)) url.searchParams.set(k, v);
   return { url: url.href, cookie: seal("flow", sealed) };
 }
@@ -95,7 +116,7 @@ export async function callProvider<T>(what: string, url: string, init: RequestIn
     throw new ProviderError("unavailable", `${what}: ${e instanceof Error ? e.name : "failed"}`);
   }
   const data = (await res.json().catch(() => null)) as T | null;
-  if (!data || res.status >= 500) throw new ProviderError("unavailable", `${what}: status ${res.status}`);
+  if (!data || res.status >= 500) throw new ProviderError("unavailable", `${what}: status ${res.status}`, res.status);
   return { status: res.status, data };
 }
 
@@ -105,18 +126,20 @@ export interface Tokens {
   refresh_token?: string;
   scope?: string;
   error?: string;
+  error_description?: string;
 }
 
 export async function exchangeCode(at: Endpoints, flow: Sealed, code: string): Promise<Tokens> {
   const { status, data } = await callProvider<Tokens>("token", at.token, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: callbackUrl(flow.provider), client_id: at.clientId, client_secret: at.clientSecret, code_verifier: flow.verifier }),
+    headers: { "content-type": "application/x-www-form-urlencoded", ...(at.style === "basic" ? { authorization: `Basic ${Buffer.from(`${at.clientId}:${at.clientSecret}`).toString("base64")}` } : {}) },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: callbackUrl(flow.provider), ...(at.style === "pkce" ? { client_id: at.clientId, client_secret: at.clientSecret, code_verifier: flow.verifier } : {}) }),
   });
   if (status !== 200) {
     // An old or used code is the person's to retry. Anything else is our setup, and worth a line in the log.
-    if (data.error !== "invalid_grant") log.error("a sign-in provider refused this server", new Error(String(data.error).slice(0, 60)), { provider: flow.provider });
-    throw new ProviderError(data.error === "invalid_grant" ? "expired" : "unavailable", `token: ${String(data.error).slice(0, 60)}`);
+    const old = /invalid.?grant/i.test(`${data.error} ${data.error_description}`);
+    if (!old) log.error("a sign-in provider refused this server", new Error(String(data.error).slice(0, 60)), { provider: flow.provider });
+    throw new ProviderError(old ? "expired" : "unavailable", `token: ${String(data.error).slice(0, 60)}`);
   }
   return data;
 }

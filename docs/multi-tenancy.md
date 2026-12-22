@@ -26,11 +26,12 @@ The setting ends with the transaction, so the next request on the same connectio
 |---|---|
 | Names of one school in shared memory while another's request runs | The rules use shared lookup tables. `compute()` fills and uses them without a pause, and refuses code that waits |
 | Two servers, or two people, saving at once | One change at a time per school (`lockSchool`) |
-| Questions before the school is known | A handful of database functions, each needing a public code or an unguessable secret |
+| Questions before the school is known | A handful of database functions, each needing a public code, an unguessable secret, or an account that Clever just confirmed |
 | Errors that reveal something | Another school's record gives "not found", the same as one that doesn't exist |
 | The same person at two schools | Two separate accounts. A reset or lock at one doesn't touch the other |
 | Backups | One file for the whole database, encrypted. One school's data can be exported alone: `npm run school:export` |
 | Google | Each school has its own connection, its own permission (encrypted for that school) and its own domains |
+| Clever | Its one key opens a whole district. Whoever connects must be staff at that school in Clever or run the district, checked again for every choice; every record must name the right district; the key is never saved |
 | The cookies | One browser is signed in to one school at a time |
 
 What the four layers do **not** protect against: someone with the database owner's password, or full control of the server. That person can read every school. Keep those keys few and safe.

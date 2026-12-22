@@ -71,6 +71,8 @@ interface Known {
   email: string | null;
   joined_at: number | null;
   subject: string | null;
+  /** False: they still have to show, with their password, that the Clever account is theirs. */
+  confirmed: boolean | null;
   /** The provider's list had them before. Only then can they leave with it. */
   on_roster: boolean | null;
   /** The administrator who removed them by hand. */
@@ -96,7 +98,7 @@ interface Work {
   students: Student[];
   teachers: Teacher[];
   names: { id: string; name: string; email: string }[];
-  links: { user_id: string; subject: string }[];
+  links: { user_id: string; subject: string; confirmed: boolean }[];
   leave: Known[];
   /** People who left and whose email address now belongs to somebody new. */
   free: string[];
@@ -111,7 +113,7 @@ const titleOf = (s: string | undefined) => TITLES.find((t) => plain(t) === plain
 
 async function known(t: Tx, provider: Provider | null): Promise<Known[]> {
   return t.all<Known>(
-    `SELECT u.id AS user_id, m.id AS membership_id, m.role, m.status, m.removed_by, u.name, u.email, u.joined_at, i.subject, i.on_roster, m.student_id, m.teacher_id,
+    `SELECT u.id AS user_id, m.id AS membership_id, m.role, m.status, m.removed_by, u.name, u.email, u.joined_at, i.subject, i.confirmed, i.on_roster, m.student_id, m.teacher_id,
             s.first_name, s.last_name, s.grade, s.teacher_id AS homeroom, te.name AS t_name, te.display_name, te.subject AS t_subject, te.room, te.floor
        FROM memberships m JOIN users u ON u.id = m.user_id
        LEFT JOIN identities i ON i.school_id = m.school_id AND i.user_id = u.id AND i.provider = $2
@@ -130,6 +132,14 @@ async function known(t: Tx, provider: Provider | null): Promise<Known[]> {
 async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boolean): Promise<Work> {
   const provider = source === "file" ? null : source;
   const all = await known(t, provider);
+  const at = source === "google" ? "Google" : "Clever";
+  /**
+   * May the provider's word alone open this account? Google checks that an
+   * address is really theirs. Clever doesn't, so there only for accounts that
+   * nobody has used yet, and never for an administrator's.
+   */
+  const trusted = (k: Known) => source === "google" || (k.joined_at === null && k.role !== "admin");
+  const canNow = (k: Known) => (trusted(k) ? `Can now sign in with ${at}` : `Can sign in with ${at} after typing their RealPass password once`);
   const bySubject = new Map(all.filter((k) => k.subject).map((k) => [k.subject!, k]));
   const byEmail = new Map(all.filter((k) => k.email).map((k) => [k.email!, k]));
   const w: Work = { plan: { add: [], change: [], leave: [], problems: [], notes: [], same: 0 }, users: [], memberships: [], students: [], teachers: [], names: [], links: [], leave: [], free: [] };
@@ -182,9 +192,9 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     const active = k?.status === "active";
     if (k && active && (k.role === "admin" || k.role === "monitor") && k.role !== raw.role) {
       // Their role stays what an administrator made it. Only the sign-in is linked.
-      if (raw.subject && !k.on_roster) w.links.push({ user_id: k.user_id, subject: raw.subject });
+      if (raw.subject && !k.on_roster) w.links.push({ user_id: k.user_id, subject: raw.subject, confirmed: trusted(k) });
       if (raw.subject && !k.subject) {
-        say(w.plan.change, `Can now sign in with ${source === "google" ? "Google" : "Clever"}. Stays ${k.role === "admin" ? "an administrator" : "a hall monitor"}.`);
+        say(w.plan.change, `${canNow(k)}. Stays ${k.role === "admin" ? "an administrator" : "a hall monitor"}.`);
       } else w.plan.same++;
       continue;
     }
@@ -230,13 +240,15 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     }
 
     if (k && active) {
+      // Until they have shown that the Clever account is theirs, it can't move their email:
+      // a password reset would then go to somebody else.
+      const address = k.confirmed === false ? k.email! : email;
+      if (address !== email) say(w.plan.notes, `Has a new email in ${at} (${email}). RealPass keeps the old one until they have signed in with ${at} once.`);
       if (k.name !== name) changes.unshift(`Name was ${k.name}`);
-      if (k.email !== email) changes.push(`Email was ${k.email}`);
-      if (k.name !== name || k.email !== email) w.names.push({ id: k.user_id, name, email });
-      if (raw.subject && !k.on_roster) w.links.push({ user_id: k.user_id, subject: raw.subject });
-      if (raw.subject && !k.subject) {
-        changes.push(`Can now sign in with ${source === "google" ? "Google" : "Clever"}`);
-      }
+      if (k.email !== address) changes.push(`Email was ${k.email}`);
+      if (k.name !== name || k.email !== address) w.names.push({ id: k.user_id, name, email: address });
+      if (raw.subject && !k.on_roster) w.links.push({ user_id: k.user_id, subject: raw.subject, confirmed: trusted(k) });
+      if (raw.subject && !k.subject) changes.push(canNow(k));
       if (changes.length) say(w.plan.change, changes.join(". "));
       else w.plan.same++;
       continue;
@@ -244,7 +256,7 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     const userId = k?.user_id ?? newId("usr");
     w.users.push({ id: userId, email, name, again: Boolean(k) });
     w.memberships.push({ id: k?.membership_id ?? newId("m"), user_id: userId, role: raw.role, student_id: studentId, teacher_id: teacherId });
-    if (raw.subject) w.links.push({ user_id: userId, subject: raw.subject });
+    if (raw.subject) w.links.push({ user_id: userId, subject: raw.subject, confirmed: true }); // new, or starting clean
     say(w.plan.add, k ? `${ROLE_WORD[raw.role]}, back again` : raw.role === "student" ? `Student, grade ${raw.grade}` : ROLE_WORD[raw.role]);
   }
 
@@ -313,9 +325,10 @@ export async function applyRoster(t: Tx, source: Source, people: RosterPerson[],
     await insertRows(
       t,
       "identities",
-      { school_id: "text", provider: "text", subject: "text", user_id: "text", created_at: "bigint", on_roster: "boolean" },
-      w.links.map((l) => ({ ...school, provider: source, subject: l.subject, user_id: l.user_id, created_at: now, on_roster: true })),
-      "ON CONFLICT (school_id, provider, user_id) DO UPDATE SET subject = excluded.subject, on_roster = true",
+      { school_id: "text", provider: "text", subject: "text", user_id: "text", created_at: "bigint", on_roster: "boolean", confirmed: "boolean" },
+      w.links.map((l) => ({ ...school, provider: source, subject: l.subject, user_id: l.user_id, created_at: now, on_roster: true, confirmed: l.confirmed })),
+      // Somebody who confirmed it once doesn't have to again.
+      "ON CONFLICT (school_id, provider, user_id) DO UPDATE SET subject = excluded.subject, on_roster = true, confirmed = identities.confirmed OR excluded.confirmed",
     );
 
   const from = { file: "from a file", google: "from Google Workspace", clever: "from Clever" }[source];

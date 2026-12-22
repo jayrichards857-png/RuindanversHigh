@@ -17,6 +17,8 @@ x-app: &app-env
   MAIL_FROM: ${MAIL_FROM:-}
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  CLEVER_CLIENT_ID: ${CLEVER_CLIENT_ID:-}
+  CLEVER_CLIENT_SECRET: ${CLEVER_CLIENT_SECRET:-}
 
 # The owner's password goes to the commands only, never to the running app.
 x-owner: &owner-env

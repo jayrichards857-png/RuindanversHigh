@@ -36,8 +36,8 @@ Every table has `school_id` except the three in the last group.
 | `known_browsers` | A browser that signed in before, so strangers' guesses don't lock its owner out |
 | `account_tokens` | A reset link, or the minutes between password and two-step code. Hash only |
 | `invitations` | A link to join. Hash only |
-| `identities` | "This Google account is this person": the provider's lasting id |
-| `connections` | The school's link to Google. The permission is stored encrypted |
+| `identities` | "This Google or Clever account is this person": the provider's lasting id, and whether it still has to be proved with a password |
+| `connections` | The school's link to Google or Clever. Google's permission is stored encrypted; Clever's key isn't stored at all |
 | `sync_runs` | What each update of people did |
 | `devices` | A doorway counter's key. Hash only |
 
@@ -92,11 +92,11 @@ Every arrow is a foreign key that **includes `school_id`**, so a record can't ev
 
 `inSchool()` starts a transaction and tells PostgreSQL which school it is for. From then on row-level security shows and accepts only that school's rows. No school set: no rows. [multi-tenancy.md](multi-tenancy.md) has the details.
 
-A few questions come before the school is known: "which school has this code?", "whose session is this?". They are functions in the database (`school_by_code`, `session_by_token`, `school_by_token`). Each answers one narrow question and needs a public code or a secret nobody can guess.
+A few questions come before the school is known: "which school has this code?", "whose session is this?". They are functions in the database (`school_by_code`, `session_by_token`, `school_by_token`, and for people who arrive from Clever `schools_by_identity` and `schools_by_connection`). Each answers one narrow question and needs a public code or a secret nobody can guess.
 
 ## Changing it
 
-1. Add `db/migrations/0006_short_name.sql`. Never edit a file that has run: the server compares fingerprints and refuses.
+1. Add `db/migrations/0007_short_name.sql`. Never edit a file that has run: the server compares fingerprints and refuses.
 2. A new table needs `school_id`, foreign keys that include it, `ENABLE ROW LEVEL SECURITY`, the `own_school` policy and `GRANT`s. Copy the end of `0004_roster.sql`. `tests/unit/isolation.test.mjs` fails if you forget.
 3. Change `LATEST_MIGRATION` in `src/server/db.ts`.
 4. Make a backup, then `npm run db:migrate`. Each file is applied completely or not at all.

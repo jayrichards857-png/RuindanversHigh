@@ -236,8 +236,8 @@ export function listMembers(db: Db, session: Session) {
     (
       await t.all<{ id: string; role: Role; joined_at: number | null; name: string; email: string | null; is_demo: boolean; two_step: boolean; student_id: string | null; teacher_id: string | null; google: boolean; clever: boolean }>(
         `SELECT m.id, m.role, u.joined_at, u.name, u.email, u.is_demo, u.totp_since IS NOT NULL AS two_step, m.student_id, m.teacher_id,
-                EXISTS (SELECT 1 FROM identities i WHERE i.school_id = m.school_id AND i.user_id = u.id AND i.provider = 'google') AS google,
-                EXISTS (SELECT 1 FROM identities i WHERE i.school_id = m.school_id AND i.user_id = u.id AND i.provider = 'clever') AS clever
+                EXISTS (SELECT 1 FROM identities i WHERE i.school_id = m.school_id AND i.user_id = u.id AND i.provider = 'google' AND i.confirmed) AS google,
+                EXISTS (SELECT 1 FROM identities i WHERE i.school_id = m.school_id AND i.user_id = u.id AND i.provider = 'clever' AND i.confirmed) AS clever
            FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.status = 'active' ORDER BY u.name`,
         [t.schoolId],
       )

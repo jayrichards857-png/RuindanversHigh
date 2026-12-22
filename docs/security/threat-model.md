@@ -14,6 +14,7 @@ This is our own analysis. It doesn't replace an independent penetration test.
 | **Change history** | Has to be believable in a dispute |
 | **Sign-ins**, above all administrators' | One administrator account opens a whole school |
 | **The permission to read a school's Google list** | Names and emails of everyone there |
+| **The Clever client secret** | Opens the lists of every district that shares with RealPass |
 | **Staying available** | If it is down, students still need to go. **Every school needs a paper fallback** |
 
 There is deliberately little to steal: no grades, addresses, photos, phone numbers, health records or camera pictures, and no location beyond "has a pass to the library".
@@ -26,7 +27,7 @@ flowchart LR
   U["Signed-in person"] -->|2| W
   D["Doorway counter"] -->|3| W
   W -->|4| DB[("Database")]
-  W -->|5| G["Google, email"]
+  W -->|5| G["Google, Clever, email"]
   O["Whoever runs the server"] -->|6| DB
 ```
 
@@ -55,7 +56,7 @@ Trusted, but can be careless, curious or angry.
 |---|---|---|
 | Looking up students who aren't theirs | Teachers get full details of their own class only. Others: only who is out now, without the reason. Hall monitors: the same | **Looking isn't written down**, only changing is |
 | Changing rules or history | Not allowed; the database refuses to edit history | — |
-| Leaving the job and still signing in | **Removing someone ends their access at once** | Somebody has to remove them. With nightly updates from Google this happens by itself |
+| Leaving the job and still signing in | **Removing someone ends their access at once** | Somebody has to remove them. With nightly updates from Google or Clever this happens by itself |
 | Reused or stolen password | Two-step sign-in, which a school can require of staff | Off unless the school turns it on |
 
 ## 3. Administrators
@@ -74,12 +75,14 @@ Can do everything at their school. The question is damage control.
 | They try to | What stops it | What is left |
 |---|---|---|
 | Guess or try stolen passwords (from other websites' leaks) | Limits per account and address; two-step sign-in | RealPass doesn't check against lists of leaked passwords |
-| Trick someone into typing their password on a fake page | Google sign-in and two-step help | **Codes from an app can be tricked out of people too.** Only passkeys would really stop it; RealPass has none |
+| Trick someone into typing their password on a fake page | Two-step sign-in, and Google or Clever, help | **Codes from an app can be tricked out of people too.** Only passkeys would really stop it; RealPass has none |
 | Database commands in text fields | Values never become commands | — |
 | Scripts in the page | Escaped text plus a strict page policy | A hole in React or Next.js itself |
 | Act through someone's open session from another website | Own header, same address, `SameSite` cookie | — |
 | Read the traffic | HTTPS with HSTS | The first visit ever, unless the domain is put on browsers' preload list |
 | Forge an answer from Google | Signature, receiver, age and one-time numbers are checked; bound to the browser that started | — |
+| Forge an answer from Clever | Bound to the browser that started; the code is swapped directly with Clever, with our secret; a login that starts on Clever's page is started again by us | — |
+| Put somebody else's email on a Clever account | Clever's emails open nothing by themselves: the school's list or the RealPass password has to agree | A wrong *list*: whoever can edit the district's data in Clever can add people. They never become administrators |
 | Get in through a package we use | Few packages, versions fixed by the lock file, a weekly check, Dependabot | **A brand-new malicious version.** Read what you update |
 | Overload it | Limits on expensive things, small requests | **No protection against a large flood.** The hosting service or a service in front has to do that |
 | Read the public code for ideas | Nothing secret is in it | The repository is public. Consider making it private |
@@ -92,6 +95,8 @@ Can do everything at their school. The question is damage control.
 | A teacher's | One class, and who is out | The same | The same, and two-step |
 | An administrator's | **One whole school** | The same; new administrators, exports | The same; look through the history; a school's data was exposed: get advice about your duty to report it |
 | A doorway counter's key | Wrong counts at its own doors | Odd numbers | Revoke the key |
+| `CLEVER_CLIENT_SECRET` | **Names and more of every district that shares with RealPass**, directly from Clever | Clever's own logs | Make a new one in Clever's dashboard, tell Clever and the districts |
+| A district administrator's Clever account | May log in to apps as other people, if Clever allows it | RealPass can't tell ([clever.md](../clever.md#good-to-know)) | Suspend in Clever, sign out everywhere |
 | The school's Google account | What Google allows; for RealPass, sign-in as that person | Google's own alerts | Suspend at Google, then sign out everywhere in RealPass |
 | `REALPASS_SECRET_KEY` alone | Nothing without the database | — | Change it ([deployment.md](../deployment.md)) |
 | A backup file alone | Nothing without its key | — | Change the backup key |

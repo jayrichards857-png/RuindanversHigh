@@ -9,22 +9,12 @@
  * GOOGLE_CLIENT_SECRET: docs/google.md.
  */
 import type { FolderChoice } from "@/lib/providers";
-import { publicUrl } from "./mail";
-import { ProviderError, callProvider, type Endpoints, type Tokens } from "./oidc";
+import { ConnectionLost, ProviderError, callProvider, standInFor, type Endpoints, type Tokens } from "./oidc";
 import type { RosterPerson } from "./roster";
 
 export const PEOPLE_SCOPE = "https://www.googleapis.com/auth/admin.directory.user.readonly";
 
-/**
- * A stand-in for Google on this computer, for the tests (tests/fake-google.mjs).
- * Any address that isn't this computer is ignored, so real sign-ins can't be
- * sent anywhere else by a wrong setting.
- */
-export function standIn(value: string | undefined): string | null {
-  return value && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(value) ? value : null;
-}
-/** Also ignored on any server that people reach by a real address. */
-const fake = () => (/^http:\/\/localhost(:\d+)?$/.test(publicUrl()) ? standIn(process.env.REALPASS_TEST_GOOGLE) : null);
+const fake = () => standInFor(process.env.REALPASS_TEST_GOOGLE);
 export const googleIsStandIn = () => fake() !== null;
 
 /** From https://accounts.google.com/.well-known/openid-configuration */
@@ -39,6 +29,7 @@ export function google(): Endpoints | null {
     issuers: f ? [f] : ["https://accounts.google.com", "accounts.google.com"],
     clientId,
     clientSecret,
+    style: "pkce",
   };
 }
 
@@ -48,9 +39,6 @@ export async function revokeGoogle(token: string): Promise<boolean> {
   // Not callProvider(): a good answer here may be empty.
   return fetch(f ? `${f}/revoke` : "https://oauth2.googleapis.com/revoke", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }), redirect: "error", signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
 }
-
-/** The school's permission stopped working. An administrator has to connect again. */
-export class ConnectionLost extends Error {}
 
 async function accessToken(at: Endpoints, refresh: string): Promise<string> {
   const { status, data } = await callProvider<Tokens>("refresh", at.token, {

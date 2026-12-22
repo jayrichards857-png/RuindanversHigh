@@ -9,7 +9,7 @@
 | [multi-tenancy.md](multi-tenancy.md) | It is about keeping schools apart |
 | [deployment.md](deployment.md) | You put it on a server, update it or change a key |
 | [backup-and-recovery.md](backup-and-recovery.md) | Something was lost. Practise before that |
-| [google.md](google.md) | You set up Google |
+| [google.md](google.md), [clever.md](clever.md) | You set up Google or Clever |
 | [security/audit-report.md](security/audit-report.md) | You want to know what was wrong and what was done |
 | [security/threat-model.md](security/threat-model.md) | You add something new and wonder how it could be misused |
 | [security/remaining-risks.md](security/remaining-risks.md) | You plan what to do next |

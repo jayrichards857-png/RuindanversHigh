@@ -3,7 +3,7 @@
 import { ArrowLeft, Footprints, GraduationCap, KeyRound, Presentation, School, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DEMO_SCHOOLS, isDemoCode, type DemoCode } from "@/lib/demo-schools";
-import { PROVIDER_NAME, SIGN_IN_PROBLEM, problemText, type Provider } from "@/lib/providers";
+import { PROVIDER_NAME, SIGN_IN_BUTTON, SIGN_IN_PROBLEM, problemText, type Provider } from "@/lib/providers";
 import type { Role } from "@/lib/types";
 import { siteHref } from "@/site/links";
 import { api } from "@/state/demo";
@@ -330,7 +330,7 @@ function SignInForm({ school, back, onSignedIn }: { school: Found; back: ReturnT
         <>
           {school.signInWith.map((p) => (
             <Button key={p} variant="secondary" className="h-11 gap-3" disabled={busy} onClick={() => void go(p)}>
-              {p === "google" && <GoogleMark />} Sign in with {PROVIDER_NAME[p]}
+              {p === "google" && <GoogleMark />} {SIGN_IN_BUTTON[p]}
             </Button>
           ))}
           <p className="flex items-center gap-3 text-xs text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or with your password</p>

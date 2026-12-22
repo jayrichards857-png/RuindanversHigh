@@ -10,7 +10,7 @@
  *   npm run account:reset -- --code LHS-2027 --email principal@example.org [--two-step-off]
  *        a reset link for someone nobody else at the school can help
  *   npm run maintenance                     remove what is past its retention time (the server also does this hourly)
- *   npm run roster:sync                     nightly update of people from Google, for schools that turned it on
+ *   npm run roster:sync                     nightly update of people from Google and Clever, for schools that turned it on
  *   npm run db:backup -- [FOLDER] [--check] encrypted backup, old ones removed; --check also test-restores it (owner)
  *   npm run db:backup-check -- [FILE|FOLDER]  restore into a temporary database and compare (owner)
  *   npm run db:restore -- FILE              restore into a new, empty database (owner)

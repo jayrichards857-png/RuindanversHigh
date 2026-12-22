@@ -9,6 +9,7 @@ Two questions, kept apart in the code: **who are you?** and **may you do this?**
 | **Invitation or sign-in link** | An administrator makes a one-time link. The person chooses a password. No one can make an account for themselves | `accounts.ts` |
 | **Email and password** | The school code picks the school; it gives no access | `sign-in.ts` |
 | **Google** | Only for people who are already at the school ([google.md](google.md)) | `provider-sign-in.ts` |
+| **Clever** | Only for people who are already at the school. Clever doesn't check email addresses, so an account in use needs its password once ([clever.md](clever.md)) | `provider-sign-in.ts` |
 | **Two-step code** | After any of the above, if it is on: a code from an authenticator app, or a recovery code | `two-step.ts`, `totp.ts` |
 | **Doorway counter** | A device key that can only report counts for its own doors | `accounts.ts` |
 
@@ -30,7 +31,7 @@ The demo schools have no passwords. They are fictional, off in production unless
 
 ### Asking again
 
-Before something serious, such as exporting a student's records, making a reset link, turning off two-step sign-in or connecting Google, RealPass asks for the person's password again. A forgotten open laptop isn't enough.
+Before something serious, such as exporting a student's records, making a reset link, turning off two-step sign-in or connecting Google or Clever, RealPass asks for the person's password again. A forgotten open laptop isn't enough.
 
 ### Limits on guessing
 
@@ -71,7 +72,7 @@ Hiding a button is only for convenience. The check on the server is what counts.
 | Alerts | | Own class | Only their own reports | All |
 | Report something to the office | | Chat | Yes | |
 | School rules, places, schedule | | Own class limit | | Yes |
-| People, sign-ins, devices, Google | | | | Yes |
+| People, sign-ins, devices, Google and Clever | | | | Yes |
 | Change history, reports, export, erase | | | | Yes |
 
 A role gets only the data for its screens (`src/server/snapshot.ts`): what someone may not see is never sent, not merely hidden.
@@ -86,4 +87,4 @@ Settings → Change history → **People and sign-ins** shows sign-ins, failed a
 
 - A new permission: change `COMMAND_ROLES`, then the table in `tests/unit/access.test.mjs`. The test fails until both agree.
 - A new way to sign in must end in `openSession()` or `afterFirstProof()` in `src/server/sign-in.ts`. That keeps two-step sign-in, the history and the cookie rules the same for all.
-- Test it: `npm run test:unit` and `npm run test:e2e -- accounts security google`.
+- Test it: `npm run test:unit` and `npm run test:e2e -- accounts security google clever`.

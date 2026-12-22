@@ -11,7 +11,7 @@ flowchart LR
   S --> L["Pass rules<br/>src/lib"]
   S -- "one school per transaction" --> D[("PostgreSQL 16")]
   J["Commands<br/>scripts/realpass.ts"] --> D
-  S -. "only if set up" .-> G["Google"]
+  S -. "only if set up" .-> G["Google, Clever"]
   S -. "only if set up" .-> M["Email server"]
   H["Doorway counters"] -- "device key" --> R
 ```
@@ -26,7 +26,7 @@ It is **one** Next.js application: website, screens and API together. There is n
 | `src/state/demo.tsx` | How screens get their data and send changes |
 | `src/lib` | **The rules**: what a pass may do, when a bathroom is full, schedules, alerts. No database, no network. The same code runs on the server and in the offline preview |
 | `src/app/api` | One small file per address. Checks who is asking, then calls `src/server` |
-| `src/server` | Accounts, permissions, database, Google, email, backups |
+| `src/server` | Accounts, permissions, database, Google and Clever, email, backups |
 | `db/migrations` | The database's tables, in order |
 | `scripts/realpass.ts` | Commands: new school, backup, restore, … |
 | `tests` | `unit` (server and rules), `e2e` (real browser), `load.mjs` |
@@ -56,7 +56,7 @@ Other people's screens ask for news every few seconds. The server answers "nothi
 | **Passes and alerts keep details in a JSON column** | New details need no migration | Harder to query. Reports read the columns next to it |
 | **Screens ask every few seconds** instead of a permanent connection | Works on every school network, survives restarts, nothing to keep open | Changes show after a few seconds, not instantly |
 | **Accounts belong to one school** | One school can never reset, lock or see an account at another | Someone who works at two schools has two accounts |
-| **Our own sign-in**, with the `scrypt` that comes with Node | No outside company holds students' passwords, no monthly price per student. Google is an addition, not a requirement | We must keep it right. It is the most tested part |
+| **Our own sign-in**, with the `scrypt` that comes with Node | No outside company holds students' passwords, no monthly price per student. Google and Clever are an addition, not a requirement | We must keep it right. It is the most tested part |
 | **SQL written by hand**, no ORM | What you read is what runs. Row-level security stays visible | Some repetition |
 
 ## Rules that must stay true

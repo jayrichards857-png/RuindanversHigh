@@ -44,6 +44,7 @@ const ACCESS = {
   "POST auth/reset-preview": ["anyone", () => ({ token: "x".repeat(43) })],
   "POST auth/start": ["anyone", (s) => ({ provider: "google", code: s.code })],
   "GET auth/google/callback": ["anyone", () => ({ code: "x", state: "x" })],
+  "GET auth/clever/callback": ["anyone", () => ({ code: "x", state: "x" })],
   "POST auth/link": ["anyone", () => pass],
   "POST invitations/preview": ["anyone", () => ({ token: "x".repeat(43) })],
   "POST invitations/accept": ["anyone", () => ({ token: "x".repeat(43), name: "Some Body", password: PASSWORD })],

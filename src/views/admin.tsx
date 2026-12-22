@@ -13,7 +13,8 @@ import { displayStatus, elapsedMs, isUnverified } from "@/lib/passes";
 import { operationalStatus, passLimitMin } from "@/lib/policy";
 import { BATHROOM_IDS, PERSONA, getDestination, getStudent, getTeacher } from "@/lib/school";
 import type { DestinationKind, Pass, View } from "@/lib/types";
-import { useDemo, useFacilities, useNow } from "@/state/demo";
+import { SetupList } from "@/components/setup-list";
+import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 
 const isLate = (p: Pass, now: number, s: Parameters<typeof operationalStatus>[2]) => {
   const st = operationalStatus(p, now, s);
@@ -41,6 +42,7 @@ function Metric({ label, value, sub, icon: Icon, tone, onClick }: { label: strin
 }
 
 export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }) {
+  const session = useSession();
   const { state } = useDemo();
   const now = useNow();
   const facilities = useFacilities();
@@ -54,6 +56,8 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
   return (
     <div className="mx-auto max-w-5xl">
       <Greeting name={PERSONA.admin.short} line={state.settings.general.schoolName} punctuation="." />
+
+      <SetupList onNavigate={onNavigate} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric label="Students out of class" value={active.length} sub={`From ${new Set(active.map((p) => p.teacherId)).size} classrooms`} icon={Users} tone="brand" onClick={() => onNavigate("active-passes")} />
@@ -78,7 +82,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
         <div className="mb-3 flex items-end justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-bold tracking-tight text-ink">Needs attention</h2>
-            <p className="text-[13px] text-ink-3">RealPass AI watches pass records and anonymous counts in the background (simulated).</p>
+            <p className="text-[13px] text-ink-3">{session.demo ? "RealPass AI watches pass records and anonymous counts in the background (simulated)." : "RealPass checks pass records, and anonymous counts where a doorway counter is connected, against fixed rules."}</p>
           </div>
           {attention.length > shown.length && (
             <button type="button" onClick={() => onNavigate("alerts")} className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline">

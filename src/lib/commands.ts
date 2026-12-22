@@ -10,7 +10,7 @@ import type { Announcement, DestinationPolicy, ExceptionKind, FacilityId, Role, 
 export type AlertOp = "acknowledge" | "assign" | "resolve" | "reopen" | "note";
 
 export type Command =
-  | { type: "request-pass"; destinationId: string; reason: string; note?: string; urgent?: boolean }
+  | { type: "request-pass"; destinationId: string; teacherId?: string; reason: string; note?: string; urgent?: boolean }
   | { type: "approve"; passId: string; override?: boolean; reason?: string }
   | { type: "deny"; passId: string; reason: string }
   | { type: "request-info"; passId: string; question: string }
@@ -157,7 +157,7 @@ export function parseCommand(input: unknown): Command {
   const type = str(o, "type", { max: 40 }) as CommandType;
   switch (type) {
     case "request-pass":
-      return { type, destinationId: id(o, "destinationId"), reason: text(o, "reason", 200), note: optText(o, "note", 500), urgent: bool(o, "urgent") };
+      return { type, destinationId: id(o, "destinationId"), teacherId: str(o, "teacherId", { max: 80, pattern: ID, optional: true }), reason: text(o, "reason", 200), note: optText(o, "note", 500), urgent: bool(o, "urgent") };
     case "approve":
       return { type, passId: id(o, "passId"), override: bool(o, "override"), reason: optText(o, "reason") };
     case "deny":

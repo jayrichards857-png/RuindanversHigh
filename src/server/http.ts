@@ -147,11 +147,11 @@ export function checkSameSite(req: Request) {
   }
 }
 
-export async function readJson(req: Request): Promise<unknown> {
+export async function readJson(req: Request, max = MAX_BODY): Promise<unknown> {
   const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > MAX_BODY) throw new HttpError(413, "Request is too large.");
+  if (len > max) throw new HttpError(413, "Request is too large.");
   const text = await req.text();
-  if (text.length > MAX_BODY) throw new HttpError(413, "Request is too large.");
+  if (text.length > max) throw new HttpError(413, "Request is too large.");
   // PostgreSQL can't store the NUL character or half of an emoji, so they never get past here.
   return text ? JSON.parse(text, (_, v: unknown) => (typeof v === "string" ? v.toWellFormed().replaceAll("\0", "") : v)) : {};
 }

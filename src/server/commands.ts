@@ -69,7 +69,10 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
       const dest = getDestination(cmd.destinationId) ?? notFound("Destination");
       const existing = state.passes.find((p) => p.studentId === myStudent && (p.status === "pending" || p.status === "active"));
       if (existing) throw new HttpError(409, "You already have a pass in progress.");
-      const policy = resolvePolicy(state, myStudent!, dest.id, now);
+      const teacherId = cmd.teacherId || getStudent(myStudent!).teacherId;
+      const teacher = findTeacher(teacherId);
+      if (!teacher || teacher.left) throw new HttpError(400, "Choose whose class you are in right now.");
+      const policy = resolvePolicy(state, myStudent!, dest.id, now, { teacherId });
       if (policy.requestBlocks.length && !(cmd.urgent && policy.requestBlocks.every((b) => !["closed", "disabled"].includes(b.code)))) {
         throw new HttpError(409, policy.requestBlocks[0].message);
       }
@@ -77,6 +80,7 @@ export function executeCommand(ctx: UnitContext, cmd: Command, isDemoSchool: boo
         type: "REQUEST",
         now,
         studentId: myStudent!,
+        teacherId,
         destinationId: dest.id,
         reason: cmd.reason,
         note: cmd.note,

@@ -7,6 +7,7 @@ import {
   CircleX,
   ClipboardList,
   Clock3,
+  DoorOpen,
   HeartHandshake,
   Hourglass,
   Info,
@@ -20,12 +21,13 @@ import {
 import { Fragment, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { DestinationAvailability, GroupHeading, GroupRow } from "@/components/destination";
 import { DigitalPass, DestinationIcon, PassHistoryTable, PendingRequestCard } from "@/components/passes";
+import { Select } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, PageHeader, PassStatusBadge, Segmented, StatTile, cx } from "@/components/ui";
 import { formatClock, formatMinutes, formatRelative, isSameDay } from "@/lib/format";
 import { currentPassFor, displayStatus, elapsedMs, latestPassFor, type PassDisplayStatus } from "@/lib/passes";
 import { EXCEPTION_META, activeExceptions, exceptionSummary, isClosureBlock, resolvePolicy } from "@/lib/policy";
 import { PERIOD_CATEGORY_LABEL, activeSchedule, blockAt, formatMinuteOfDay } from "@/lib/schedule";
-import { DESTINATIONS, FACILITIES, PERSONA, REASONS, getDestination, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
+import { DESTINATIONS, FACILITIES, PERSONA, REASONS, classLine, currentTeachers, findTeacher, getDestination, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
 import type { Destination, PeriodCategory, View } from "@/lib/types";
 import { bathroomDecision, type AutoDecision } from "@/lib/auto-approval";
 import { useCapabilities } from "@/state/capabilities";
@@ -41,9 +43,37 @@ function useStudentContext() {
   const { state } = useDemo();
   const now = useNow();
   const student = getStudent(PERSONA.studentId);
-  const teacher = getTeacher(student.teacherId);
-  const block = blockAt(now);
-  return { state, now, student, teacher, block };
+  return { state, now, student };
+}
+
+/**
+ * Whose class the student is in. They say so when it isn't their homeroom, and
+ * this browser remembers it until the period ends. Their teacher sees the
+ * request, so a wrong answer is noticed.
+ */
+function useCurrentClass() {
+  const { state, now, student } = useStudentContext();
+  const key = `realpass-class-${student.id}`;
+  const period = `${new Date(now).toISOString().slice(0, 10)} ${blockAt(now).id}`;
+  const [said, setSaid] = useState<{ period: string; teacherId: string } | null>(() => {
+    try {
+      return JSON.parse(window.localStorage.getItem(key) ?? "null");
+    } catch {
+      return null;
+    }
+  });
+  const teacher = (said?.period === period ? findTeacher(said.teacherId) : undefined) ?? findTeacher(student.teacherId);
+  const choose = (teacherId: string) => {
+    const next = { period, teacherId };
+    setSaid(next);
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* private window: remembered until the page closes */
+    }
+  };
+  const substitute = state.coverage.find((c) => c.teacherId === teacher?.id)?.substitute;
+  return { teacher: teacher?.left ? undefined : teacher, substitute, choose };
 }
 
 /* ------------------------------------------------------------------ */
@@ -52,11 +82,11 @@ function useStudentContext() {
 
 export function StudentDashboard({ onNavigate }: Nav) {
   const { actions } = useDemo();
-  const { state, now, student, teacher } = useStudentContext();
+  const { state, now, student } = useStudentContext();
+  const { teacher, substitute } = useCurrentClass();
   const session = useSession();
   const current = currentPassFor(state, student.id);
   const latest = latestPassFor(state, student.id);
-  const coverage = state.coverage.find((c) => c.teacherId === teacher.id);
   const today = state.passes.filter((p) => p.studentId === student.id && isSameDay(p.requestedAt, now)).sort((a, b) => b.requestedAt - a.requestedAt);
   const places = placeGroups(DESTINATIONS.filter((d) => state.settings.policies[d.id]?.enabled));
   const bathrooms = places.filter((g) => g.key !== "other");
@@ -68,7 +98,7 @@ export function StudentDashboard({ onNavigate }: Nav) {
 
   return (
     <>
-      <Greeting name={student.firstName} line={`${teacher.subject} with ${coverage ? `${coverage.substitute} (substitute)` : teacher.displayName} · ${teacher.room}`} />
+      <Greeting name={student.firstName} line={teacher ? classLine(teacher, substitute) : state.settings.general.schoolName} />
 
       {current?.status === "active" && (
         <div className="max-w-3xl">
@@ -296,7 +326,9 @@ function OutcomeNotice({ passId, onNavigate }: { passId: string; onNavigate: (v:
 
 export function RequestPassView({ onNavigate }: Nav) {
   const { actions } = useDemo();
-  const { state, now, student, teacher } = useStudentContext();
+  const { state, now, student } = useStudentContext();
+  const { teacher, substitute, choose } = useCurrentClass();
+  const session = useSession();
   const facilities = useFacilities();
   const caps = useCapabilities();
   const current = currentPassFor(state, student.id);
@@ -304,13 +336,12 @@ export function RequestPassView({ onNavigate }: Nav) {
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [urgent, setUrgent] = useState(false);
-  const coverage = state.coverage.find((c) => c.teacherId === teacher.id);
-  const approver = coverage ? `${coverage.substitute} (substitute)` : teacher.displayName;
+  const approver = substitute ? `${substitute} (substitute)` : (teacher?.displayName ?? "your teacher");
 
   useEffect(() => clearPrefillDestination(), []);
 
   const offered = DESTINATIONS.filter((d) => state.settings.policies[d.id]?.enabled);
-  const policies = useMemo(() => Object.fromEntries(offered.map((d) => [d.id, resolvePolicy(state, student.id, d.id, now)])), [offered, state, student.id, now]);
+  const policies = useMemo(() => Object.fromEntries(offered.map((d) => [d.id, resolvePolicy(state, student.id, d.id, now, { teacherId: teacher?.id })])), [offered, state, student.id, teacher?.id, now]);
 
   if (current) {
     const d = getDestination(current.destinationId);
@@ -354,19 +385,19 @@ export function RequestPassView({ onNavigate }: Nav) {
       ? bathroomDecision(state.settings, policy, dest.id, facility ? { inside: facility.occupancy, capacity: facility.capacity, accuracy: facility.confidence.level } : undefined)
       : null;
   const mustWait = autoDecision?.kind === "wait";
-  const canSend = !!dest && !!reason && !closure && !blockedForRoutine && !mustWait;
+  const canSend = !!teacher && !!dest && !!reason && !closure && !blockedForRoutine && !mustWait;
   const secs = state.settings.autoDecideSeconds;
   const instant = urgent || policy?.accommodation || (autoDecision ? autoDecision.kind === "approve" : policy?.approval === "auto" && policy.approvalBlocks.length === 0);
 
   const submit = () => {
     if (!dest || !reason || !canSend) return;
-    actions.requestPass(dest.id, reason, note, urgent);
+    actions.requestPass(dest.id, reason, note, urgent, teacher.id);
     onNavigate("dashboard");
   };
 
   return (
     <>
-      <PageHeader title="Request a Pass" description={`Your request goes to ${approver} (${teacher.subject}, ${teacher.room}) for approval.`} />
+      <PageHeader title="Request a Pass" description={teacher ? "Your request goes to the teacher you are with now." : "First say whose class you are in. Your request goes to them."} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-6">
           <div className={cx("flex flex-wrap items-center gap-3 rounded-2xl border p-4", urgent ? "border-crit/40 bg-crit-bg/50" : "border-line bg-white")}>
@@ -387,6 +418,23 @@ export function RequestPassView({ onNavigate }: Nav) {
               />
               Urgent
             </label>
+          </div>
+
+          <div className={cx("flex flex-wrap items-center gap-3 rounded-2xl border p-4", teacher ? "border-line bg-white" : "border-warn/50 bg-warn-bg/60")}>
+            <DoorOpen className="size-5 shrink-0 text-ink-3" aria-hidden />
+            <label htmlFor="my-class" className="text-sm font-semibold text-ink">
+              Whose class are you in right now?
+            </label>
+            <Select id="my-class" value={teacher?.id ?? ""} onChange={(e) => choose(e.target.value)} className="h-10 min-w-0 flex-1 basis-56">
+              {!teacher && <option value="">Choose your teacher</option>}
+              {currentTeachers()
+                .sort((a, b) => a.displayName.replace(/^\S+ /, "").localeCompare(b.displayName.replace(/^\S+ /, "")))
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {classLine(t)}
+                  </option>
+                ))}
+            </Select>
           </div>
 
           <Card title="1. Choose a destination">
@@ -535,9 +583,11 @@ export function RequestPassView({ onNavigate }: Nav) {
               </Button>
               {!canSend && (
                 <p className="mt-2 text-center text-xs text-ink-3">
-                  {closure
-                    ? "This destination is closed."
-                    : blockedForRoutine
+                  {!teacher
+                    ? "Choose whose class you are in first."
+                    : closure
+                      ? "This destination is closed."
+                      : blockedForRoutine
                       ? `${routineBlocks[0].message} Turn on urgent access if you need to go now.`
                       : mustWait
                         ? "This bathroom is full right now. Pick another one or try again in a few minutes."
@@ -551,7 +601,7 @@ export function RequestPassView({ onNavigate }: Nav) {
                 Your approved accommodation applies. Your pass starts as soon as you send it.
               </div>
             )}
-            <div className="rounded-xl border border-line bg-white p-4 text-[13px] text-ink-2">
+            {session.demo && (<div className="rounded-xl border border-line bg-white p-4 text-[13px] text-ink-2">
               <Badge tone="brand" className="mb-2">
                 Demo behavior
               </Badge>
@@ -561,7 +611,7 @@ export function RequestPassView({ onNavigate }: Nav) {
                   : "Simulated teacher responses are off. Switch to the Teacher role to approve or deny."}{" "}
                 You can change this in Settings.
               </p>
-            </div>
+            </div>)}
           </div>
         </div>
       </div>

@@ -39,6 +39,7 @@ export interface Account {
 export async function openSession(t: Tx, user: Account, via: SignInWay, v: Visitor, detail?: string): Promise<Omit<Opened, "school">> {
   // Someone who just joined already has a "Joined" line.
   if (via !== "invitation") await recordAccess(t, "sign-in.succeeded", { actor: user.name, target: user.name, detail: detail ? `${user.email}, ${detail}` : user.email, address: v.address });
+  await t.run("UPDATE users SET joined_at = $2 WHERE id = $1 AND joined_at IS NULL", [user.id, Date.now()]);
   const { token, expiresAt } = await createSession(t, user.membership_id, via, v);
   return { kind: "session", token, expiresAt, browser: await rememberBrowser(t, v.browser, user.id) };
 }

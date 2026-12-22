@@ -1,15 +1,16 @@
 "use client";
 
 import { ArrowDownRight, ArrowUpRight, Cctv, ClipboardList, DoorOpen, Flame, Timer } from "lucide-react";
-import { useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { ChartCard, ColumnChart, CsvExportContext, Heatmap, LegendItem, LineChart, type Series } from "@/components/charts";
 import { useToast } from "@/components/overlay";
-import { Badge, Card, PageHeader, Segmented, cx } from "@/components/ui";
-import { BLOCKS, historyBefore, quantile, type DayRecord } from "@/lib/analytics";
+import { Badge, Card, EmptyState, PageHeader, Segmented, cx } from "@/components/ui";
+import { usePassReport } from "@/components/pass-report";
+import { BLOCKS, historyBefore, quantile, type DayRecord, type ReportDay } from "@/lib/analytics";
 import { formatNumber } from "@/lib/format";
 import { BATHROOM_IDS, DEFAULT_CAPACITY, getDestination, getFacility } from "@/lib/school";
-import type { DestinationKind } from "@/lib/types";
-import { useNow } from "@/state/demo";
+import type { BellPeriod, DestinationKind } from "@/lib/types";
+import { useDemo, useNow, useSession } from "@/state/demo";
 
 type Range = "week" | "month" | "quarter";
 const RANGE_DAYS: Record<Range, number> = { week: 5, month: 20, quarter: 60 };
@@ -70,22 +71,19 @@ export function AnalyticsView() {
   );
 }
 
-function AnalyticsBody() {
-  const now = useNow();
-  const [range, setRange] = useState<Range>("month");
-  const midnight = useMemo(() => {
-    const d = new Date(now);
-    d.setUTCHours(0, 0, 0, 0);
-    return d.getTime();
-  }, [now]);
-  const all = useMemo(() => historyBefore(new Date(midnight), 120), [midnight]);
-  const n = RANGE_DAYS[range];
-  const { cur, prev } = useMemo(() => ({ cur: all.slice(-n), prev: all.slice(-2 * n, -n) }), [all, n]);
-  const weekly = range === "quarter";
-  const lastDay = cur[cur.length - 1];
+/** The class periods that charts have a column for. */
+const Periods = createContext<BellPeriod[]>(BLOCKS);
+const usePeriods = () => useContext(Periods);
 
-  const stats = useMemo(() => computeStats(cur), [cur]);
-  const prevStats = useMemo(() => computeStats(prev), [prev]);
+function AnalyticsBody() {
+  const [range, setRange] = useState<Range>("month");
+  const n = RANGE_DAYS[range];
+  const demo = useSession().demo;
+  const now = useNow();
+  const midnight = Math.floor(now / 86_400_000) * 86_400_000;
+  const made = useMemo(() => (demo ? historyBefore(new Date(midnight), 120) : null), [demo, midnight]);
+  const real = usePassReport(demo ? 0 : 2 * n);
+  const all: ReportDay[] | undefined = made ?? real.report?.days;
 
   return (
     <>
@@ -93,7 +91,6 @@ function AnalyticsBody() {
         title="Analytics"
         description="Pass activity and bathroom usage over time. Pass duration comes from digital pass records; occupancy comes from anonymous facility counts. They are measured separately and never matched to each other. Every chart has a table view and CSV export."
       />
-
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Segmented<Range>
           label="Date range"
@@ -105,12 +102,48 @@ function AnalyticsBody() {
             { value: "quarter", label: "Last 12 weeks" },
           ]}
         />
-        <span className="text-[13px] text-ink-3">
-          {RANGE_LABEL[range]} through {new Date(lastDay.date).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" })} ·
-          compared with the {n} school days before · fictional demo data
-        </span>
+        {all && all.length > 0 && <RangeNote range={range} days={all} demo={demo} />}
       </div>
+      {all && all.length > 0 ? (
+        <Periods.Provider value={real.report?.blocks ?? BLOCKS}>
+          <Charts cur={all.slice(-n)} prev={all.slice(-2 * n, -n)} weekly={range === "quarter"} busy={made?.slice(-n)} />
+        </Periods.Provider>
+      ) : (
+        <Card>
+          {all ? (
+            <EmptyState icon={ClipboardList} title="No finished school day yet" body="Reports count your school's own passes. The first numbers appear here the day after the first passes." />
+          ) : real.error ? (
+            <EmptyState icon={ClipboardList} title="Reports could not be loaded" body={real.error} />
+          ) : (
+            <p role="status" className="py-10 text-center text-sm text-ink-3">Counting passes…</p>
+          )}
+        </Card>
+      )}
+    </>
+  );
+}
 
+function RangeNote({ range, days, demo }: { range: Range; days: ReportDay[]; demo: boolean }) {
+  const n = RANGE_DAYS[range];
+  const last = new Date(days[days.length - 1].date).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" });
+  const before = Math.max(0, days.length - n);
+  return (
+    <span className="text-[13px] text-ink-3">
+      {days.length >= n ? RANGE_LABEL[range] : `${days.length} school ${days.length === 1 ? "day" : "days"} so far`} through {last}
+      {before > 0 && ` · compared with the ${Math.min(n, before)} school days before`}
+      {demo && " · fictional demo data"}
+    </span>
+  );
+}
+
+/** `busy` is the anonymous busyness history, which only demo schools have. */
+function Charts({ cur, prev, weekly, busy }: { cur: ReportDay[]; prev: ReportDay[]; weekly: boolean; busy?: DayRecord[] }) {
+  const stats = useMemo(() => computeStats(cur), [cur]);
+  const prevStats = useMemo(() => computeStats(prev), [prev]);
+  const hours = useDemo().state.settings.privacy.anonymousEventRetentionHours;
+
+  return (
+    <>
       <div className="grid gap-4 sm:grid-cols-3">
         <Kpi
           kind="pass"
@@ -119,7 +152,12 @@ function AnalyticsBody() {
           value={formatNumber(stats.passes)}
           sub={
             <>
-              <Delta cur={stats.passes} prev={prevStats.passes} /> vs previous · {Math.round(stats.passes / cur.length)} per day
+              {prevStats.passes > 0 && (
+                <>
+                  <Delta cur={stats.passes / cur.length} prev={prevStats.passes / prev.length} /> vs previous ·{" "}
+                </>
+              )}
+              {Math.round(stats.passes / cur.length)} per day
             </>
           }
         />
@@ -130,11 +168,16 @@ function AnalyticsBody() {
           value={`${stats.medianDuration.toFixed(1)} min`}
           sub={
             <>
-              <Delta cur={stats.medianDuration} prev={prevStats.medianDuration} /> · approval to return
+              {prevStats.medianDuration > 0 && (
+                <>
+                  <Delta cur={stats.medianDuration} prev={prevStats.medianDuration} /> ·{" "}
+                </>
+              )}
+              approval to return
             </>
           }
         />
-        <Kpi kind="pass" icon={Flame} label="Busiest bathroom" value={stats.busiest.name} sub={`${stats.busiest.perDay.toFixed(1)} bathroom passes per day`} />
+        <Kpi kind="pass" icon={Flame} label="Busiest bathroom" value={stats.busiest.perDay ? stats.busiest.name : "None yet"} sub={`${stats.busiest.perDay.toFixed(1)} bathroom passes per day`} />
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
@@ -152,7 +195,13 @@ function AnalyticsBody() {
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        <PeakHeatmap days={cur} />
+        {busy ? (
+          <PeakHeatmap days={busy} />
+        ) : (
+          <Card title="Bathroom busyness over time">
+            <p className="text-sm text-ink-2">Not shown. Anonymous doorway counts are deleted after {hours} {hours === 1 ? "hour" : "hours"} (Settings, Privacy), so RealPass has no history of how full bathrooms were. Pass numbers above are kept as long as your school keeps pass records.</p>
+          </Card>
+        )}
         <Card title="How to read these numbers">
           <ul className="space-y-2 text-[13px] text-ink-2">
             <li>• Pass counts and durations come from digital pass records.</li>
@@ -166,7 +215,7 @@ function AnalyticsBody() {
   );
 }
 
-function computeStats(days: DayRecord[]) {
+function computeStats(days: ReportDay[]) {
   const durations = days.flatMap((d) => d.durations.map((x) => x.minutes)).sort((a, b) => a - b);
   const perBath = BATHROOM_IDS.map((id) => ({ id, total: sum(days.flatMap((d) => d.passesByDest[id] ?? [])) })).sort((a, b) => b.total - a.total);
   return {
@@ -177,22 +226,23 @@ function computeStats(days: DayRecord[]) {
 }
 
 /** Bathroom passes by bathroom and class period, from pass records. */
-function BathroomPassHeatmap({ days }: { days: DayRecord[] }) {
-  const values = BATHROOM_IDS.map((id) => BLOCKS.map((_, i) => mean(days.map((d) => d.passesByDest[id]?.[i] ?? 0))));
+function BathroomPassHeatmap({ days }: { days: ReportDay[] }) {
+  const periods = usePeriods();
+  const values = BATHROOM_IDS.map((id) => periods.map((_, i) => mean(days.map((d) => d.passesByDest[id]?.[i] ?? 0))));
   return (
     <ChartCard
       title="Bathroom passes by bathroom and period"
       subtitle="Average passes per day"
       action={<SourceBadge kind="pass" />}
       table={{
-        columns: [{ key: "f", label: "Bathroom" }, ...BLOCKS.map((b) => ({ key: b.id, label: b.short, align: "right" as const }))],
-        rows: BATHROOM_IDS.map((id, i) => ({ f: getDestination(id).name, ...Object.fromEntries(BLOCKS.map((b, j) => [b.id, values[i][j].toFixed(1)])) })),
+        columns: [{ key: "f", label: "Bathroom" }, ...periods.map((b) => ({ key: b.id, label: b.short, align: "right" as const }))],
+        rows: BATHROOM_IDS.map((id, i) => ({ f: getDestination(id).name, ...Object.fromEntries(periods.map((b, j) => [b.id, values[i][j].toFixed(1)])) })),
       }}
       footnote="Darker cells mean more passes. RealPass raises a notification when a period runs well above its usual rate."
     >
       <Heatmap
         rows={BATHROOM_IDS.map((id) => ({ id, label: getDestination(id).shortName, short: getDestination(id).shortName.replace(" bathroom", "") }))}
-        cols={BLOCKS.map((b) => b.short)}
+        cols={periods.map((b) => b.short)}
         values={values}
         format={(v) => v.toFixed(1)}
         compactFormat={(v) => v.toFixed(v < 10 ? 1 : 0)}
@@ -203,9 +253,9 @@ function BathroomPassHeatmap({ days }: { days: DayRecord[] }) {
   );
 }
 
-function bucketize(days: DayRecord[], weekly: boolean) {
+function bucketize(days: ReportDay[], weekly: boolean) {
   if (!weekly) return days.map((d) => ({ key: d.date, days: [d] }));
-  const map = new Map<number, DayRecord[]>();
+  const map = new Map<number, ReportDay[]>();
   for (const d of days) {
     const dt = new Date(d.date);
     const monday = new Date(dt);
@@ -216,7 +266,7 @@ function bucketize(days: DayRecord[], weekly: boolean) {
   return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([key, ds]) => ({ key, days: ds }));
 }
 
-function TrendPasses({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
+function TrendPasses({ days, weekly }: { days: ReportDay[]; weekly: boolean }) {
   const buckets = bucketize(days, weekly);
   const x = buckets.map((b) => b.key);
   const values = buckets.map((b) => sum(b.days.map((d) => d.passes)));
@@ -248,22 +298,23 @@ function TrendPasses({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
 }
 
 function PeakHeatmap({ days }: { days: DayRecord[] }) {
+  const periods = usePeriods();
   const rooms = BATHROOM_IDS.map(getFacility); // boys', girls', all-gender
-  const values = rooms.map((f) => BLOCKS.map((_, i) => (mean(days.map((d) => d.occByBlock[f.id][i])) / DEFAULT_CAPACITY[f.id]) * 100));
+  const values = rooms.map((f) => periods.map((_, i) => (mean(days.map((d) => d.occByBlock[f.id][i])) / DEFAULT_CAPACITY[f.id]) * 100));
   return (
     <ChartCard
       title="Peak congestion periods"
       subtitle="Average estimated occupancy as a share of capacity, from anonymous counts"
       action={<SourceBadge kind="facility" />}
       table={{
-        columns: [{ key: "f", label: "Facility" }, ...BLOCKS.map((b) => ({ key: b.id, label: b.short, align: "right" as const }))],
-        rows: rooms.map((f, i) => ({ f: f.name, ...Object.fromEntries(BLOCKS.map((b, j) => [b.id, `${values[i][j].toFixed(0)}%`])) })),
+        columns: [{ key: "f", label: "Facility" }, ...periods.map((b) => ({ key: b.id, label: b.short, align: "right" as const }))],
+        rows: rooms.map((f, i) => ({ f: f.name, ...Object.fromEntries(periods.map((b, j) => [b.id, `${values[i][j].toFixed(0)}%`])) })),
       }}
       footnote="Darker cells are busier. Lunch and the end of each period drive the peaks."
     >
       <Heatmap
         rows={rooms.map((f) => ({ id: f.id, label: getDestination(f.id).shortName, short: getDestination(f.id).shortName }))}
-        cols={BLOCKS.map((b) => b.short)}
+        cols={periods.map((b) => b.short)}
         values={values}
         format={(v) => `${Math.round(v)}%`}
         compactFormat={(v) => `${Math.round(v)}`}
@@ -274,8 +325,9 @@ function PeakHeatmap({ days }: { days: DayRecord[] }) {
   );
 }
 
-function PassesByPeriod({ days }: { days: DayRecord[] }) {
-  const values = BLOCKS.map((_, i) => mean(days.map((d) => d.passesByBlock[i])));
+function PassesByPeriod({ days }: { days: ReportDay[] }) {
+  const periods = usePeriods();
+  const values = periods.map((_, i) => mean(days.map((d) => d.passesByBlock[i])));
   return (
     <ChartCard
       title="Activity by class period"
@@ -286,12 +338,12 @@ function PassesByPeriod({ days }: { days: DayRecord[] }) {
           { key: "p", label: "Period" },
           { key: "v", label: "Avg passes per day", align: "right" },
         ],
-        rows: BLOCKS.map((b, i) => ({ p: b.label, v: values[i].toFixed(1) })),
+        rows: periods.map((b, i) => ({ p: b.label, v: values[i].toFixed(1) })),
       }}
       footnote="Lunch is low because students are not in class and need no pass."
     >
       <ColumnChart
-        categories={BLOCKS.map((b) => b.short)}
+        categories={periods.map((b) => b.short)}
         series={[{ id: "passes", label: "Passes per day", color: PASS_COLOR, values: values.map((v) => Math.round(v * 10) / 10) }]}
         height={230}
         yFormat={(v) => String(Math.round(v * 10) / 10)}
@@ -301,7 +353,7 @@ function PassesByPeriod({ days }: { days: DayRecord[] }) {
   );
 }
 
-function DestinationMix({ days }: { days: DayRecord[] }) {
+function DestinationMix({ days }: { days: ReportDay[] }) {
   const totals = KINDS.map((k) => sum(days.map((d) => d.passesByKind[k])));
   const all = sum(totals);
   return (
@@ -324,10 +376,10 @@ function DestinationMix({ days }: { days: DayRecord[] }) {
   );
 }
 
-function OverLimitTrend({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
+function OverLimitTrend({ days, weekly }: { days: ReportDay[]; weekly: boolean }) {
   const buckets = bucketize(days, weekly);
   const fmt = weekly ? weekLabel : dayLabel;
-  const pctOf = (b: { days: DayRecord[] }, key: "overdue" | "unresolved") => {
+  const pctOf = (b: { days: ReportDay[] }, key: "overdue" | "unresolved") => {
     const n = sum(b.days.map((d) => d.passes));
     return n ? Math.round((sum(b.days.map((d) => d[key])) / n) * 1000) / 10 : 0;
   };

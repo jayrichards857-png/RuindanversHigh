@@ -1,13 +1,14 @@
 "use client";
 
-import { Cable, KeyRound, LifeBuoy, LogOut, Mail, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
+import { Cable, FileSpreadsheet, KeyRound, LifeBuoy, LogOut, Mail, Pencil, Search, ShieldOff, Trash2, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { attempt, OneTimeSecret, PasswordPrompt } from "@/components/account";
 import { GroupHeading } from "@/components/destination";
 import { Field, Modal, Select, TextInput, useToast } from "@/components/overlay";
-import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
+import { AddPeople, SendLinks, people } from "@/components/roster";
+import { Badge, Button, Card, EmptyState, PageHeader, Segmented } from "@/components/ui";
 import { formatClock } from "@/lib/format";
-import { FACILITIES, STUDENTS, TEACHERS, bathroomGroups, getFacility } from "@/lib/school";
+import { FACILITIES, STUDENTS, TEACHERS, bathroomGroups, classLine, currentTeachers, findTeacher, getFacility } from "@/lib/school";
 import type { FacilityId, Role } from "@/lib/types";
 import { api, useDemo, useSession } from "@/state/demo";
 
@@ -17,9 +18,12 @@ interface Member {
   name: string;
   email: string;
   demo: boolean;
-  joinedAt: number;
+  /** null = was added, but has never signed in. */
+  joinedAt: number | null;
   twoStep: boolean;
   isYou: boolean;
+  personId: string | null;
+  signsInWith: string[];
 }
 interface Invitation {
   id: string;
@@ -70,6 +74,9 @@ function ServerPeople({ demo }: { demo: boolean }) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [helping, setHelping] = useState<Member | null>(null);
+  const [editing, setEditing] = useState<Member | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [linking, setLinking] = useState<string[] | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => Promise<void> } | null>(null);
 
   const load = useCallback(async () => {
@@ -91,7 +98,7 @@ function ServerPeople({ demo }: { demo: boolean }) {
 
   // Again when someone joins, or a student is erased.
   useDemo();
-  const roster = `${STUDENTS.length}/${TEACHERS.length}`;
+  const roster = `${STUDENTS.length}/${TEACHERS.length}/${STUDENTS.filter((s) => s.left).length}`;
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load, roster]);
@@ -103,12 +110,24 @@ function ServerPeople({ demo }: { demo: boolean }) {
     await load();
   };
 
+  const waiting = (members ?? []).filter((m) => m.joinedAt === null && !m.demo);
+
   return (
     <>
-      <PageHeader title="People and devices" description="Who can sign in to this school, pending invitations, and approved doorway counters." />
+      <PageHeader
+        title="People and devices"
+        description="Who can sign in to this school, pending invitations, and approved doorway counters."
+        actions={
+          demo ? undefined : (
+            <Button icon={FileSpreadsheet} onClick={() => setAdding(true)}>
+              Add many people
+            </Button>
+          )
+        }
+      />
       {demo && (
         <p role="note" className="mb-5 rounded-xl border border-warn/40 bg-warn-bg px-4 py-3 text-sm text-ink">
-          <strong>Demo school.</strong> It uses three fixed fictional accounts (student, teacher, administrator) with no passwords. Invitations and device keys work only in real schools.
+          <strong>Demo school.</strong> It uses four fixed fictional accounts (student, teacher, hall monitor, administrator) with no passwords. Invitations and device keys work only in real schools.
         </p>
       )}
       {error && (
@@ -118,48 +137,21 @@ function ServerPeople({ demo }: { demo: boolean }) {
       )}
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
-        <Card title="Members" icon={Users} subtitle={members ? `${members.length} active` : "Loading…"}>
-          {members?.length ? (
-            <ul className="divide-y divide-line">
-              {members.map((m) => (
-                <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-ink">
-                      {m.name} {m.isYou && <span className="font-normal text-ink-3">(you)</span>}
-                    </div>
-                    <div className="truncate text-xs text-ink-3">{m.demo ? "Fictional demo account" : m.email}</div>
-                  </div>
-                  <Badge tone={m.role === "admin" ? "navy" : m.role === "teacher" ? "brand" : "neutral"}>{ROLE_LABEL[m.role]}</Badge>
-                  {!demo && !m.isYou && (
-                    <Button variant="ghost" size="sm" icon={LifeBuoy} aria-label={`Help ${m.name} sign in`} onClick={() => setHelping(m)}>
-                      Sign-in help
-                    </Button>
-                  )}
-                  {!demo && !m.isYou && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={Trash2}
-                      aria-label={`Remove ${m.name}`}
-                      onClick={() =>
-                        setConfirm({
-                          title: `Remove ${m.name}?`,
-                          body: "They'll be signed out right away and can't sign in to this school again unless you invite them. Their past passes stay in the records.",
-                          action: "Remove",
-                          run: () => post("/api/members/remove", { id: m.id }, `${m.name} removed.`),
-                        })
-                      }
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            members && <p className="text-sm text-ink-3">No members yet.</p>
-          )}
-        </Card>
+        <MembersCard
+          members={members}
+          demo={demo}
+          onLinks={setLinking}
+          onHelp={setHelping}
+          onEdit={setEditing}
+          onRemove={(m) =>
+            setConfirm({
+              title: `Remove ${m.name}?`,
+              body: "They'll be signed out right away and can't sign in to this school again unless you invite them. Their past passes stay in the records.",
+              action: "Remove",
+              run: () => post("/api/members/remove", { id: m.id }, `${m.name} removed.`),
+            })
+          }
+        />
 
         {!demo && <InviteCard onDone={load} />}
       </div>
@@ -213,6 +205,18 @@ function ServerPeople({ demo }: { demo: boolean }) {
         </div>
       )}
 
+      {adding && (
+        <AddPeople
+          onClose={() => setAdding(false)}
+          onDone={load}
+          onLinks={() => {
+            setAdding(false);
+            setLinking(waiting.map((m) => m.id));
+          }}
+        />
+      )}
+      {linking && <SendLinks ids={linking} onClose={() => setLinking(null)} onDone={load} />}
+      {editing && <EditPerson member={editing} onClose={() => setEditing(null)} onDone={load} />}
       {helping && <SignInHelp member={helping} onClose={() => setHelping(null)} onDone={load} />}
 
       {confirm && (
@@ -242,6 +246,241 @@ function ServerPeople({ demo }: { demo: boolean }) {
     </>
   );
 }
+
+const PAGE = 25;
+type Filter = Role | "all" | "waiting";
+const plain = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Grade and homeroom, or subject and room. */
+function detailsOf(m: Member): string {
+  if (m.role === "student") {
+    const s = STUDENTS.find((x) => x.id === m.personId);
+    return s ? `Grade ${s.grade} · ${findTeacher(s.teacherId)?.displayName ?? "No homeroom"}` : "";
+  }
+  const t = m.role === "teacher" && m.personId ? findTeacher(m.personId) : undefined;
+  return t ? [t.subject, t.room].filter(Boolean).join(" · ") : "";
+}
+
+function MembersCard({ members, demo, onLinks, onHelp, onEdit, onRemove }: { members: Member[] | null; demo: boolean; onLinks: (ids: string[]) => void; onHelp: (m: Member) => void; onEdit: (m: Member) => void; onRemove: (m: Member) => void }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [page, setPage] = useState(0);
+  const all = members ?? [];
+  const waiting = all.filter((m) => m.joinedAt === null && !m.demo);
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const found = all.filter((m) => {
+    if (filter === "waiting" ? m.joinedAt !== null : filter !== "all" && m.role !== filter) return false;
+    const text = plain(`${m.name} ${m.email ?? ""} ${detailsOf(m)}`);
+    return words.every((w) => text.includes(w));
+  });
+  const pages = Math.max(1, Math.ceil(found.length / PAGE));
+  const at = Math.min(page, pages - 1);
+  const shown = found.slice(at * PAGE, (at + 1) * PAGE);
+  const count = (r: Role) => all.filter((m) => m.role === r).length;
+  const options: { value: Filter; label: string }[] = [
+    { value: "all", label: `All ${all.length}` },
+    ...(["student", "teacher", "monitor", "admin"] as Role[]).filter(count).map((r) => ({ value: r, label: `${ROLE_LABEL[r]}s ${count(r)}` })),
+    ...(waiting.length ? [{ value: "waiting" as const, label: `Not signed in yet ${waiting.length}` }] : []),
+  ];
+  const go = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    setPage(0);
+  };
+
+  return (
+    <Card title="Members" icon={Users} subtitle={members ? `${members.length} active` : "Loading…"}>
+      {waiting.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm">
+          <p className="min-w-0 flex-1 basis-56 text-ink">
+            <strong>{people(waiting.length)}</strong> {waiting.length === 1 ? "has" : "have"} been added but never signed in.
+          </p>
+          <Button size="sm" icon={Mail} onClick={() => onLinks(waiting.map((m) => m.id))}>
+            {waiting.length === 1 ? "Send a sign-in link" : "Send sign-in links"}
+          </Button>
+        </div>
+      )}
+      {all.length > 6 && (
+        <div className="mb-3 space-y-3">
+          <label className="relative block">
+            <span className="sr-only">Search people</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
+            <TextInput type="search" value={query} onChange={(e) => go(setQuery)(e.target.value)} placeholder="Search by name, email, room or homeroom" className="h-11 w-full pl-9" />
+          </label>
+          <Segmented label="Show" size="sm" value={options.some((o) => o.value === filter) ? filter : "all"} onChange={go(setFilter)} options={options} />
+        </div>
+      )}
+      {members && !shown.length && <p className="py-4 text-sm text-ink-3">{all.length ? "Nobody matches." : "No members yet."}</p>}
+      <ul className="divide-y divide-line">
+        {shown.map((m) => {
+          const manage = !demo && !m.isYou;
+          return (
+            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+              <div className="min-w-0 flex-1 basis-44">
+                <div className="truncate text-sm font-semibold text-ink">
+                  {m.name} {m.isYou && <span className="font-normal text-ink-3">(you)</span>}
+                </div>
+                <div className="truncate text-xs text-ink-3">{m.demo ? "Fictional demo account" : m.email}</div>
+                {detailsOf(m) && <div className="truncate text-xs text-ink-3">{detailsOf(m)}</div>}
+              </div>
+              {m.joinedAt === null && !m.demo && <Badge tone="warn">Not signed in yet</Badge>}
+              <Badge tone={m.role === "admin" ? "navy" : m.role === "teacher" ? "brand" : "neutral"}>{ROLE_LABEL[m.role]}</Badge>
+              {manage && (
+                <div className="flex flex-wrap items-center">
+                  {(m.role === "student" || m.role === "teacher") && (
+                    <Button variant="ghost" size="sm" icon={Pencil} aria-label={`Edit ${m.name}`} onClick={() => onEdit(m)}>
+                      Edit
+                    </Button>
+                  )}
+                  {m.joinedAt === null ? (
+                    <Button variant="ghost" size="sm" icon={Mail} aria-label={`Send ${m.name} a sign-in link`} onClick={() => onLinks([m.id])}>
+                      Sign-in link
+                    </Button>
+                  ) : (
+                    <Button variant="ghost" size="sm" icon={LifeBuoy} aria-label={`Help ${m.name} sign in`} onClick={() => onHelp(m)}>
+                      Sign-in help
+                    </Button>
+                  )}
+                  <Button variant="ghost" size="sm" icon={Trash2} aria-label={`Remove ${m.name}`} onClick={() => onRemove(m)}>
+                    Remove
+                  </Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {pages > 1 && (
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-sm text-ink-2">
+          <Button variant="secondary" size="sm" disabled={at === 0} onClick={() => setPage(at - 1)}>
+            Previous
+          </Button>
+          <span className="tabular" aria-live="polite">
+            {at * PAGE + 1}–{at * PAGE + shown.length} of {found.length.toLocaleString("en-US")}
+          </span>
+          <Button variant="secondary" size="sm" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>
+            Next
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+const TITLES = ["Mr.", "Ms.", "Mrs.", "Mx.", "Dr."];
+
+/** Grade and homeroom of a student; title, subject and room of a teacher. */
+function EditPerson({ member: m, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const student = STUDENTS.find((x) => x.id === m.personId);
+  const teacher = m.role === "teacher" && m.personId ? findTeacher(m.personId) : undefined;
+  const words = m.name.split(" ");
+  const [first, setFirst] = useState(student?.firstName ?? words[0]);
+  const [last, setLast] = useState(student?.lastName ?? words.slice(1).join(" "));
+  const [grade, setGrade] = useState(String(student?.grade ?? 9));
+  const [homeroom, setHomeroom] = useState(student?.teacherId ?? "");
+  const [title, setTitle] = useState(TITLES.find((t) => teacher?.displayName.startsWith(`${t} `)) ?? "");
+  const [subject, setSubject] = useState(teacher?.subject ?? "");
+  const [room, setRoom] = useState(teacher?.room ?? "");
+  const [floor, setFloor] = useState(String(teacher?.floor ?? 1));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await attempt("/api/members/edit", { id: m.id, firstName: first, lastName: last, ...(student ? { grade: Number(grade), teacherId: homeroom } : { title, subject, room, floor: Number(floor) }) });
+    setBusy(false);
+    if (r.error !== undefined) return setError(r.error);
+    toast(`Saved ${first} ${last}.`, "good");
+    onDone();
+    onClose();
+  };
+  return (
+    <Modal title={`Edit ${m.name}`} description={m.email} onClose={onClose}>
+      <form onSubmit={save} className="grid gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="First name">
+            <TextInput value={first} onChange={(e) => setFirst(e.target.value)} required maxLength={60} className="h-11 w-full" />
+          </Field>
+          <Field label="Last name">
+            <TextInput value={last} onChange={(e) => setLast(e.target.value)} required maxLength={60} className="h-11 w-full" />
+          </Field>
+        </div>
+        {student ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Grade">
+              <GradeSelect value={grade} onChange={setGrade} />
+            </Field>
+            <Field label="Homeroom teacher">
+              <HomeroomSelect value={homeroom} onChange={setHomeroom} />
+            </Field>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Title">
+              <Select value={title} onChange={(e) => setTitle(e.target.value)} className="h-11 w-full">
+                <option value="">None</option>
+                {TITLES.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Subject">
+              <TextInput value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={60} className="h-11 w-full" />
+            </Field>
+            <Field label="Room">
+              <TextInput value={room} onChange={(e) => setRoom(e.target.value)} maxLength={40} className="h-11 w-full" />
+            </Field>
+            <Field label="Floor">
+              <FloorSelect value={floor} onChange={setFloor} />
+            </Field>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-sm font-medium text-crit-ink">
+            {error}
+          </p>
+        )}
+        <div className="mt-3 flex justify-end gap-2">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+type Pick = { value: string; onChange: (v: string) => void };
+const GradeSelect = ({ value, onChange }: Pick) => (
+  <Select value={value} onChange={(e) => onChange(e.target.value)} className="h-11 w-full">
+    {[9, 10, 11, 12].map((g) => (
+      <option key={g} value={g}>
+        Grade {g}
+      </option>
+    ))}
+  </Select>
+);
+const FloorSelect = ({ value, onChange }: Pick) => (
+  <Select value={value} onChange={(e) => onChange(e.target.value)} className="h-11 w-full">
+    {[1, 2, 3].map((f) => (
+      <option key={f}>{f}</option>
+    ))}
+  </Select>
+);
+const HomeroomSelect = ({ value, onChange }: Pick) => (
+  <Select value={value} onChange={(e) => onChange(e.target.value)} className="h-11 w-full">
+    <option value="">None (they choose their class each time)</option>
+    {currentTeachers().map((t) => (
+      <option key={t.id} value={t.id}>
+        {classLine(t)}
+      </option>
+    ))}
+  </Select>
+);
 
 /** For someone who can't get in: a reset link, two-step sign-in off, or signed out everywhere. */
 function SignInHelp({ member: m, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
@@ -354,23 +593,10 @@ function InviteCard({ onDone }: { onDone: () => void }) {
         {role === "student" && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Grade">
-              <Select value={grade} onChange={(e) => setGrade(e.target.value)} className="h-11 w-full">
-                {[9, 10, 11, 12].map((g) => (
-                  <option key={g} value={g}>
-                    Grade {g}
-                  </option>
-                ))}
-              </Select>
+              <GradeSelect value={grade} onChange={setGrade} />
             </Field>
             <Field label="Homeroom teacher">
-              <Select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} required className="h-11 w-full">
-                <option value="">{TEACHERS.length ? "Choose a teacher" : "Invite a teacher first"}</option>
-                {TEACHERS.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.displayName} · Room {t.room}
-                  </option>
-                ))}
-              </Select>
+              <HomeroomSelect value={teacherId} onChange={setTeacherId} />
             </Field>
           </div>
         )}
@@ -378,7 +604,7 @@ function InviteCard({ onDone }: { onDone: () => void }) {
           <div className="grid gap-3 sm:grid-cols-4">
             <Field label="Title">
               <Select value={title} onChange={(e) => setTitle(e.target.value)} className="h-11 w-full">
-                {["Mr.", "Ms.", "Mrs.", "Mx.", "Dr."].map((t) => (
+                {TITLES.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </Select>
@@ -390,11 +616,7 @@ function InviteCard({ onDone }: { onDone: () => void }) {
               <TextInput value={room} onChange={(e) => setRoom(e.target.value)} required className="h-11 w-full" />
             </Field>
             <Field label="Floor">
-              <Select value={floor} onChange={(e) => setFloor(e.target.value)} className="h-11 w-full">
-                {[1, 2, 3].map((f) => (
-                  <option key={f}>{f}</option>
-                ))}
-              </Select>
+              <FloorSelect value={floor} onChange={setFloor} />
             </Field>
           </div>
         )}

@@ -85,6 +85,7 @@ const hallwayPass = (p: Pass): Pass => ({
 const publicSettings = (s: Settings, teacherId?: string): Settings => ({
   ...s,
   signIn: undefined,
+  setupDone: undefined,
   classLimits: teacherId && s.classLimits[teacherId] !== undefined ? { [teacherId]: s.classLimits[teacherId] } : {},
 });
 
@@ -112,7 +113,7 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
       ...s,
       passes: s.passes.filter((p) => p.teacherId === mine || inHallway(p, schoolNow)).map((p) => (p.teacherId === mine ? p : hallwayPass(p))),
       activity: s.activity.filter((e) => e.passId && myPasses.has(e.passId)),
-      settings: { ...s.settings, signIn: undefined },
+      settings: { ...s.settings, signIn: undefined, setupDone: undefined },
       alerts: s.alerts.filter((a) => a.scope === "class" && a.teacherId === mine),
       exceptions: s.exceptions.filter((e) => myStudents.has(e.studentId)),
       audit: s.audit.filter((e) => POLICY_ACTIONS.includes(e.action) || (e.studentId && myStudents.has(e.studentId))).map(withoutAccount),
@@ -150,7 +151,7 @@ export function buildSnapshot(world: World, session: Session, dir: SchoolDirecto
       audit: s.audit.filter((e) => POLICY_ACTIONS.includes(e.action) && !e.studentId).map(withoutAccount),
       announcements: s.announcements.filter((a) => a.audience !== "staff"),
       exceptions: s.exceptions.filter((e) => e.studentId === me),
-      coverage: s.coverage.filter((c) => c.teacherId === self?.teacherId),
+      coverage: s.coverage.map((c) => ({ ...c, reason: "" })), // who stands in for whom, not why
       chat: [],
       chatReadAt: { teacher: 0, admin: 0 },
       settings: publicSettings(s.settings, self?.teacherId),

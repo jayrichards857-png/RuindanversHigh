@@ -9,8 +9,9 @@ import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, FloorDot, LevelBadge, PageHeader, cx, type Tone } from "@/components/ui";
 import { formatClock } from "@/lib/format";
 import { classLimitFor, operationalStatus } from "@/lib/policy";
-import { DESTINATIONS, FLOOR_LABEL, GENDER_LABEL, KIND_LABEL, TEACHERS, getDestination, placeGroups } from "@/lib/school";
+import { DESTINATIONS, FLOOR_LABEL, GENDER_LABEL, KIND_LABEL, currentTeachers, getDestination, placeGroups } from "@/lib/school";
 import type { DestinationPolicy, FloorId } from "@/lib/types";
+import { takeSection } from "@/state/prefill";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 
 type Tab = "floors" | "destinations" | "classrooms";
@@ -33,7 +34,7 @@ function StatusBadge({ id }: { id: string }) {
 }
 
 export function BuildingView() {
-  const [tab, setTab] = useState<Tab>("floors");
+  const [tab, setTab] = useState<Tab>(() => takeSection<Tab>("building", "floors"));
   const [editing, setEditing] = useState<string | null>(null);
   const [statusFor, setStatusFor] = useState<string | null>(null);
   return (
@@ -46,7 +47,7 @@ export function BuildingView() {
         tabs={[
           { value: "floors", label: "Floors", icon: Building2 },
           { value: "destinations", label: "Destinations", icon: DoorOpen, count: DESTINATIONS.length },
-          { value: "classrooms", label: "Classrooms", icon: School, count: TEACHERS.length },
+          { value: "classrooms", label: "Classrooms", icon: School, count: currentTeachers().length },
         ]}
       />
       {tab === "floors" && <FloorsTab onStatus={setStatusFor} />}
@@ -67,7 +68,7 @@ function FloorsTab({ onStatus }: { onStatus: (id: string) => void }) {
     <div className="grid gap-6 xl:grid-cols-3">
       {([1, 2, 3] as FloorId[]).map((floor) => {
         const dests = DESTINATIONS.filter((d) => d.floor === floor);
-        const rooms = TEACHERS.filter((t) => t.floor === floor);
+        const rooms = currentTeachers().filter((t) => t.floor === floor);
         const toFloor = state.passes.filter((p) => p.status === "active" && getDestination(p.destinationId).floor === floor);
         const fromFloor = state.passes.filter((p) => p.status === "active" && rooms.some((t) => t.id === p.teacherId));
         const late = toFloor.filter((p) => {
@@ -222,7 +223,7 @@ function ClassroomsTab() {
             </tr>
           </thead>
           <tbody>
-            {TEACHERS.map((t) => {
+            {currentTeachers().map((t) => {
               const c = state.coverage.find((x) => x.teacherId === t.id);
               const out = state.passes.filter((p) => p.status === "active" && p.teacherId === t.id).length;
               return (
@@ -257,6 +258,7 @@ export function EditDestination({ id, onClose }: { id: string; onClose: () => vo
   const d = getDestination(id);
   const p = state.settings.policies[id];
   const [name, setName] = useState(p.name ?? d.name);
+  const [location, setLocation] = useState(p.location ?? d.location);
   const [limit, setLimit] = useState(p.timeLimitMin);
   const [max, setMax] = useState(p.maxConcurrent);
   const [approval, setApproval] = useState(p.approval);
@@ -266,7 +268,7 @@ export function EditDestination({ id, onClose }: { id: string; onClose: () => vo
 
   const save = () => {
     if (!valid) return;
-    actions.updatePolicy(id, { name: name.trim() === d.name && !p.name ? undefined : name.trim(), timeLimitMin: limit, maxConcurrent: max, approval, enabled }, reason.trim() || undefined);
+    actions.updatePolicy(id, { name: name.trim() === d.name && !p.name ? undefined : name.trim(), ...(location.trim() && location.trim() !== d.location && { location: location.trim() }), timeLimitMin: limit, maxConcurrent: max, approval, enabled }, reason.trim() || undefined);
     toast(`${name.trim()} updated`);
     onClose();
   };
@@ -276,6 +278,9 @@ export function EditDestination({ id, onClose }: { id: string; onClose: () => vo
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Display name" className="sm:col-span-2">
           <TextInput value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} />
+        </Field>
+        <Field label="Where it is" className="sm:col-span-2" hint="Shown on the pass and when students choose a place.">
+          <TextInput value={location} onChange={(e) => setLocation(e.target.value.slice(0, 80))} />
         </Field>
         <Field label="Time limit (minutes)" hint="School default; grade and individual rules can add time.">
           <TextInput type="number" min={1} max={60} value={limit} onChange={(e) => setLimit(Number(e.target.value) || 0)} />

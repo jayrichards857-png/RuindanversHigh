@@ -4,23 +4,21 @@
  */
 import { bool, isObj, num, oneOf, str, ValidationError } from "@/lib/commands";
 import { ingestCount } from "@/lib/engine";
+import { displayNameOf, EMAIL, roomName } from "@/lib/roster-file";
 import { TEMPLATE_DIRECTORY } from "@/lib/school";
 import type { FacilityId, Role, Student, Teacher } from "@/lib/types";
-import { recordAccess } from "./access-log";
+import { recordAccess, ROLE_NAME } from "./access-log";
 import { hashPassword, newId, newToken, passwordProblem, refreshSession, sha256, type Session } from "./auth";
 import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
 import { takeByAddress } from "./limits";
-import { publicUrl, sendMail } from "./mail";
-import { getSchool, upsertStudents, upsertTeachers } from "./repo";
+import { mailReady, publicUrl, sendMail } from "./mail";
+import { getSchool, insertRows, rosterChanged, upsertStudents, upsertTeachers } from "./repo";
 import { createInvitation, updateSchoolAsSystem, type InvitationInput } from "./schools";
 
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const FACILITIES: FacilityId[] = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "b3-girls", "b3-neutral"];
 
 const facilityName = (id: FacilityId) => TEMPLATE_DIRECTORY.facilities.find((f) => f.id === id)!.name;
-
-export const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", monitor: "Hall monitor", admin: "Administrator" };
 
 function requireAdmin(session: Session) {
   if (session.role !== "admin") throw new HttpError(403, "Only administrators can manage people and devices.");
@@ -60,8 +58,9 @@ export async function parseInvitation(t: Tx, body: unknown): Promise<InvitationI
   const details: InvitationInput["details"] = { name };
   if (role === "student") {
     details.grade = num(body, "grade", { min: 9, max: 12, int: true })!;
-    details.teacherId = str(body, "teacherId", { max: 80 })!;
-    if (!(await t.one("SELECT 1 FROM teachers WHERE school_id = $1 AND id = $2", [t.schoolId, details.teacherId]))) throw new ValidationError("Choose a teacher who has joined this school");
+    // No homeroom is fine: the student then says whose class they are in when they ask for a pass.
+    details.teacherId = str(body, "teacherId", { max: 80, optional: true });
+    if (details.teacherId && !(await t.one("SELECT 1 FROM memberships WHERE school_id = $1 AND teacher_id = $2 AND status = 'active'", [t.schoolId, details.teacherId]))) throw new ValidationError("Choose a teacher at this school");
   }
   if (role === "teacher") {
     details.title = oneOf(body, "title", ["Mr.", "Ms.", "Mrs.", "Mx.", "Dr."] as const)!;
@@ -76,8 +75,8 @@ export async function inviteMember(db: Db, session: Session, body: unknown) {
   const made = await asAdmin(db, session, async (t) => {
     await requireRealSchool(t);
     const input = await parseInvitation(t, body);
-    const existing = await t.one("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND u.email = $2 AND m.status = 'active'", [t.schoolId, input.email]);
-    if (existing) throw new HttpError(409, "That person is already a member of this school.");
+    const existing = await t.one<{ joined_at: number | null }>("SELECT u.joined_at FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND u.email = $2 AND m.status = 'active'", [t.schoolId, input.email]);
+    if (existing) throw new HttpError(409, existing.joined_at ? "That person is already a member of this school." : "That person has been added already but hasn't signed in yet. Find them in the list and send them a sign-in link.");
     const token = await createInvitation(t, input, { userId: session.userId, name: session.userName });
     return { token, email: input.email, role: input.role };
   });
@@ -97,7 +96,7 @@ export function listInvitations(db: Db, session: Session) {
   return readAsAdmin(db, session, async (t) =>
     (
       await t.all<{ id: string; email: string; role: Role; details_json: { name?: string }; created_at: number; expires_at: number }>(
-        "SELECT id, email, role, details_json, created_at, expires_at FROM invitations WHERE school_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2 ORDER BY created_at DESC",
+        "SELECT id, email, role, details_json, created_at, expires_at FROM invitations WHERE school_id = $1 AND user_id IS NULL AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2 ORDER BY created_at DESC",
         [t.schoolId, Date.now()],
       )
     ).map((r) => ({ id: r.id, email: r.email, role: r.role, name: r.details_json.name ?? "", createdAt: r.created_at, expiresAt: r.expires_at })),
@@ -122,6 +121,8 @@ interface InvitationRow {
   expires_at: number;
   accepted_at: number | null;
   revoked_at: number | null;
+  /** Set when the school added this person to its roster before they ever signed in. */
+  user_id: string | null;
 }
 
 async function findInvitation(t: Tx, token: string): Promise<InvitationRow> {
@@ -152,7 +153,7 @@ async function openInvitation(db: Db, token: string, address: string): Promise<{
 export async function previewInvitation(db: Db, token: string, address: string) {
   const { schoolId, inv } = await openInvitation(db, token, address);
   const school = (await inSchool(db, schoolId, (t) => getSchool(t, schoolId)))!;
-  return { schoolName: school.name, schoolCode: school.code, email: inv.email, role: inv.role, name: inv.details_json.name ?? "" };
+  return { schoolName: school.name, schoolCode: school.code, email: inv.email, role: inv.role, name: inv.details_json.name ?? "", onRoster: Boolean(inv.user_id) };
 }
 
 /**
@@ -160,7 +161,8 @@ export async function previewInvitation(db: Db, token: string, address: string) 
  *
  * The account is for this school only, so the person always chooses a password
  * here. Someone who was removed and is invited again gets their old account
- * back with the new password.
+ * back with the new password. Someone the school already added (see
+ * roster.ts) only sets a password: their name, grade and room stay as they are.
  */
 export async function acceptInvitation(db: Db, body: unknown, address: string): Promise<{ schoolId: string; membershipId: string; userId: string; name: string; email: string }> {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
@@ -178,6 +180,18 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
     const inv = await findInvitation(t, token);
     await requireRealSchool(t);
     const details = inv.details_json;
+    if (inv.user_id) {
+      const me = await t.one<{ membership_id: string; name: string; email: string; role: Role; joined_at: number | null }>(
+        "SELECT m.id AS membership_id, u.name, u.email, m.role, u.joined_at FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND u.id = $2 AND m.status = 'active' FOR UPDATE OF u",
+        [schoolId, inv.user_id],
+      );
+      if (!me) throw new HttpError(404, "This link is not valid any more. Ask your school's office.");
+      if (me.joined_at) throw new HttpError(409, "This account is already set up. Sign in instead.");
+      await t.run("UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1", [inv.user_id, passwordHash, Date.now()]);
+      await t.run("UPDATE invitations SET accepted_at = $1 WHERE id = $2", [Date.now(), inv.id]);
+      await recordAccess(t, "member.joined", { actor: me.name, target: me.name, detail: `${ROLE_NAME[me.role]}, ${me.email}`, address });
+      return { schoolId, membershipId: me.membership_id, userId: inv.user_id, name: me.name, email: me.email };
+    }
     const name = (typedName ?? details.name ?? "").trim();
     if (name.length < 2) throw new ValidationError("Please enter your name");
     const now = Date.now();
@@ -199,7 +213,7 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
       await upsertStudents(t, [s]);
     } else if (inv.role === "teacher") {
       teacherId = newId("t");
-      const teacher: Teacher = { id: teacherId, name, displayName: `${details.title ?? "Mx."} ${last}`, subject: details.subject ?? "", room: details.room ?? "", floor: (details.floor ?? 1) as Teacher["floor"] };
+      const teacher: Teacher = { id: teacherId, name, displayName: displayNameOf(first, last, details.title), subject: details.subject ?? "", room: roomName(details.room), floor: (details.floor ?? 1) as Teacher["floor"] };
       await upsertTeachers(t, [teacher]);
     }
     const membershipId = existing?.id ?? newId("m");
@@ -218,11 +232,25 @@ export async function acceptInvitation(db: Db, body: unknown, address: string): 
 export function listMembers(db: Db, session: Session) {
   return readAsAdmin(db, session, async (t) =>
     (
-      await t.all<{ id: string; role: Role; created_at: number; name: string; email: string | null; is_demo: boolean; two_step: boolean }>(
-        "SELECT m.id, m.role, m.created_at, u.name, u.email, u.is_demo, u.totp_since IS NOT NULL AS two_step FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.status = 'active' ORDER BY m.role, u.name",
+      await t.all<{ id: string; role: Role; joined_at: number | null; name: string; email: string | null; is_demo: boolean; two_step: boolean; student_id: string | null; teacher_id: string | null; google: boolean; clever: boolean }>(
+        `SELECT m.id, m.role, u.joined_at, u.name, u.email, u.is_demo, u.totp_since IS NOT NULL AS two_step, m.student_id, m.teacher_id,
+                EXISTS (SELECT 1 FROM identities i WHERE i.school_id = m.school_id AND i.user_id = u.id AND i.provider = 'google') AS google,
+                EXISTS (SELECT 1 FROM identities i WHERE i.school_id = m.school_id AND i.user_id = u.id AND i.provider = 'clever') AS clever
+           FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.status = 'active' ORDER BY u.name`,
         [t.schoolId],
       )
-    ).map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, demo: r.is_demo, joinedAt: r.created_at, twoStep: r.two_step, isYou: r.id === session.membershipId })),
+    ).map((r) => ({
+      id: r.id,
+      role: r.role,
+      name: r.name,
+      email: r.email,
+      demo: r.is_demo,
+      joinedAt: r.joined_at, // null = was added but has never signed in
+      twoStep: r.two_step,
+      isYou: r.id === session.membershipId,
+      personId: r.student_id ?? r.teacher_id, // their entry in the directory, with grade, homeroom or room
+      signsInWith: [...(r.google ? ["Google"] : []), ...(r.clever ? ["Clever"] : [])],
+    })),
   );
 }
 
@@ -233,6 +261,42 @@ export async function findMember(t: Tx, membershipId: string) {
   return m;
 }
 
+const TITLES = ["", "Mr.", "Ms.", "Mrs.", "Mx.", "Dr."] as const;
+
+/** Changes a student's or teacher's details. The email stays: it is how they sign in, so a new one means removing and inviting. */
+export async function editMember(db: Db, session: Session, body: unknown) {
+  if (!isObj(body)) throw new ValidationError("Request body must be an object");
+  const id = str(body, "id", { max: 80 })!;
+  const first = str(body, "firstName", { max: 60 })!;
+  const last = str(body, "lastName", { max: 60 })!;
+  const name = `${first} ${last}`.slice(0, 80);
+  await asAdmin(db, session, async (t) => {
+    await requireRealSchool(t);
+    const m = await t.one<{ user_id: string; role: Role; name: string; student_id: string | null; teacher_id: string | null }>("SELECT m.user_id, m.role, u.name, m.student_id, m.teacher_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.id = $1 AND m.school_id = $2 AND m.status = 'active'", [id, t.schoolId]);
+    if (!m) throw new HttpError(404, "Member not found.");
+    let now = "";
+    if (m.student_id) {
+      const grade = num(body, "grade", { min: 9, max: 12, int: true })!;
+      const homeroom = str(body, "teacherId", { max: 80, optional: true });
+      const teacher = homeroom ? await t.one<{ display_name: string }>("SELECT te.display_name FROM teachers te JOIN memberships x ON x.school_id = te.school_id AND x.teacher_id = te.id AND x.status = 'active' WHERE te.school_id = $1 AND te.id = $2", [t.schoolId, homeroom]) : null;
+      if (homeroom && !teacher) throw new ValidationError("Choose a teacher at this school");
+      await t.run("UPDATE students SET first_name = $3, last_name = $4, grade = $5, teacher_id = $6 WHERE school_id = $1 AND id = $2", [t.schoolId, m.student_id, first, last, grade, homeroom ?? null]);
+      now = `Grade ${grade}, ${teacher ? `homeroom ${teacher.display_name}` : "no homeroom"}`;
+    } else if (m.teacher_id) {
+      const title = oneOf(body, "title", TITLES, true) ?? "";
+      const subject = str(body, "subject", { max: 60, optional: true }) ?? "";
+      const room = roomName(str(body, "room", { max: 40, optional: true }));
+      const floor = num(body, "floor", { min: 1, max: 3, int: true })!;
+      const shown = displayNameOf(first, last, title);
+      await t.run("UPDATE teachers SET name = $3, display_name = $4, subject = $5, room = $6, floor = $7 WHERE school_id = $1 AND id = $2", [t.schoolId, m.teacher_id, name, shown, subject, room, floor]);
+      now = [shown, subject, room, `floor ${floor}`].filter(Boolean).join(", ");
+    } else throw new HttpError(400, "Only students' and teachers' details can be changed here.");
+    await t.run("UPDATE users SET name = $2 WHERE id = $1", [m.user_id, name]);
+    await rosterChanged(t);
+    await recordAccess(t, "member.changed", { actor: session.userName, target: name, detail: `${m.name !== name ? `Name was ${m.name}. ` : ""}Now: ${now}` });
+  });
+}
+
 export async function removeMember(db: Db, session: Session, membershipId: string) {
   await asAdmin(db, session, async (t) => {
     await requireRealSchool(t);
@@ -240,8 +304,60 @@ export async function removeMember(db: Db, session: Session, membershipId: strin
     const m = await findMember(t, membershipId);
     await t.run("UPDATE memberships SET status = 'removed' WHERE id = $1", [membershipId]);
     await t.run("DELETE FROM sessions WHERE membership_id = $1", [membershipId]);
+    await t.run("UPDATE invitations SET revoked_at = $1 WHERE school_id = $2 AND user_id = $3 AND accepted_at IS NULL AND revoked_at IS NULL", [Date.now(), t.schoolId, m.user_id]);
+    await rosterChanged(t);
     await recordAccess(t, "member.removed", { actor: session.userName, target: m.name, detail: `${ROLE_NAME[m.role]}, ${m.email}` });
   });
+}
+
+/* ------------- Links for people the school added to its roster ------------- */
+
+const LINK_DAYS = 14;
+export const LINKS_AT_ONCE = 50;
+
+/**
+ * Makes sign-in links for people who were added but have never been in. An
+ * older link of the same person stops working. Emails them when the server
+ * can; whatever could not be emailed comes back so the school can hand it out.
+ */
+export async function setupLinks(db: Db, session: Session, body: unknown): Promise<{ emailed: number; links: { name: string; email: string; role: Role; url: string }[]; days: number }> {
+  if (!isObj(body) || !Array.isArray(body.ids) || !body.ids.length || body.ids.length > LINKS_AT_ONCE || !body.ids.every((x) => typeof x === "string" && x.length <= 80)) throw new ValidationError(`Choose 1 to ${LINKS_AT_ONCE} people`);
+  const ids = body.ids as string[];
+  const now = Date.now();
+  const made = await asAdmin(db, session, async (t) => {
+    await requireRealSchool(t);
+    const people = await t.all<{ user_id: string; name: string; email: string; role: Role }>(
+      "SELECT u.id AS user_id, u.name, u.email, m.role FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.id = ANY($2) AND m.status = 'active' AND u.joined_at IS NULL AND u.email IS NOT NULL ORDER BY u.name",
+      [t.schoolId, ids],
+    );
+    if (!people.length) return [];
+    await t.run("UPDATE invitations SET revoked_at = $1 WHERE school_id = $2 AND user_id = ANY($3) AND accepted_at IS NULL AND revoked_at IS NULL", [now, t.schoolId, people.map((p) => p.user_id)]);
+    const links = people.map((p) => ({ ...p, token: newToken() }));
+    await insertRows(
+      t,
+      "invitations",
+      { id: "text", school_id: "text", email: "text", role: "text", details_json: "jsonb", token_hash: "text", created_by: "text", created_at: "bigint", expires_at: "bigint", user_id: "text" },
+      links.map((l) => ({ id: newId("inv"), school_id: t.schoolId, email: l.email, role: l.role, details_json: { name: l.name }, token_hash: sha256(l.token), created_by: session.userId, created_at: now, expires_at: now + LINK_DAYS * 86_400_000, user_id: l.user_id })),
+    );
+    await recordAccess(t, "invitation.created", { actor: session.userName, target: links.length === 1 ? links[0].name : `${links.length} people`, detail: `Sign-in ${links.length === 1 ? "link" : `links for ${links.map((l) => l.name).join(", ")}`}` });
+    return links;
+  });
+  const failed: typeof made = [];
+  if (!mailReady()) failed.push(...made);
+  else
+    for (let i = 0; i < made.length; i += 5)
+      await Promise.all(
+        made.slice(i, i + 5).map(async (l) => {
+          const sent = await sendMail({
+            to: l.email,
+            subject: `Set up your RealPass account (${session.schoolName})`,
+            lines: [`${session.schoolName} uses RealPass for hall passes and has added you (${ROLE_NAME[l.role].toLowerCase()}).`, `Choose a password to get started. The link works once, for ${LINK_DAYS} days.`],
+            link: { label: "Set up your account", url: `${publicUrl()}/app/invite#token=${l.token}` },
+          });
+          if (!sent) failed.push(l);
+        }),
+      );
+  return { emailed: made.length - failed.length, days: LINK_DAYS, links: failed.map((l) => ({ name: l.name, email: l.email, role: l.role, url: `/app/invite#token=${l.token}` })) };
 }
 
 /* --------------------------- Hardware devices --------------------------- */

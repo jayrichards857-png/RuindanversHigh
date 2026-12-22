@@ -61,7 +61,7 @@ function readLastChoice(): Gate {
     const raw = window.localStorage.getItem(LAST_CHOICE);
     if (raw) {
       const v = JSON.parse(raw) as { code: string; role: Role };
-      if (isDemoCode(v.code) && ["student", "teacher", "admin"].includes(v.role)) return { kind: "local", code: v.code, role: v.role, resume: true };
+      if (isDemoCode(v.code) && ["student", "teacher", "monitor", "admin"].includes(v.role)) return { kind: "local", code: v.code, role: v.role, resume: true };
     }
   } catch {
     /* no saved choice */

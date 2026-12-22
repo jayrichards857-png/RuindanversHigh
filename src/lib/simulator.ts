@@ -6,10 +6,10 @@
  * mean pass duration, and c is the maximum simultaneous passes. This is a
  * planning approximation, not a prediction: real arrivals are burstier.
  */
-import { BLOCKS, KIND_LIMIT, type DayRecord } from "./analytics";
+import { BLOCKS, KIND_LIMIT, type ReportDay } from "./analytics";
 import { resolvePolicy } from "./policy";
 import { BATHROOM_IDS, FACILITIES } from "./school";
-import type { DemoState, DestinationPolicy, FacilityId, Settings } from "./types";
+import type { BellPeriod, DemoState, DestinationPolicy, FacilityId, Settings } from "./types";
 
 export interface Proposal {
   bathMax: number;
@@ -53,20 +53,22 @@ export function currentProposal(settings: Settings): Proposal {
   return { bathMax: b.maxConcurrent, bathLimit: b.timeLimitMin, bathApproval: b.approval, classLimit: settings.classPassLimit };
 }
 
-export function simulate(state: DemoState, history: DayRecord[], p: Proposal, now: number): SimResult {
+/** `periods` are the class periods the history is counted by. */
+export function simulate(state: DemoState, history: ReportDay[], p: Proposal, now: number, periods: BellPeriod[] = BLOCKS): SimResult {
   const days = history.length || 1;
   const bathPerDay = mean(history.map((d) => d.passesByKind.bathroom));
   const allPerDay = mean(history.map((d) => d.passes));
   const durations = history.flatMap((d) => d.durations.filter((x) => x.kind === "bathroom").map((x) => x.minutes));
   const S = Math.max(1, mean(durations));
-  const schoolMinutes = BLOCKS.reduce((a, b) => a + (b.end - b.start), 0);
+  const schoolMinutes = periods.reduce((a, b) => a + (b.end - b.start), 0);
   // peak factor: busiest block rate relative to the day average
-  const byBlock = BLOCKS.map((b, i) => mean(history.map((d) => d.passesByBlock[i])) / (b.end - b.start));
+  const byBlock = periods.map((b, i) => mean(history.map((d) => d.passesByBlock[i])) / (b.end - b.start));
   const avgRate = allPerDay / schoolMinutes;
   const peakFactor = avgRate > 0 ? Math.max(...byBlock) / avgRate : 1.5;
 
-  const weights = FACILITIES.map((f) => f.baseRate * f.currentLift);
-  const wsum = weights.reduce((a, b) => a + b, 0);
+  // How bathroom passes were really spread over the bathrooms.
+  const weights = FACILITIES.map((f) => history.reduce((a, d) => a + (d.passesByDest[f.id] ?? []).reduce((x, y) => x + y, 0), 0));
+  const wsum = Math.max(1, weights.reduce((a, b) => a + b, 0));
   let waiting = 0;
   let peakWait = 0;
   let peakSlots = 0;
@@ -86,12 +88,13 @@ export function simulate(state: DemoState, history: DayRecord[], p: Proposal, no
   });
 
   const overShare = durations.length ? durations.filter((m) => m > p.bathLimit).length / durations.length : 0;
-  const otherOver = history.reduce((a, d) => a + d.durations.filter((x) => x.kind !== "bathroom" && x.minutes > KIND_LIMIT[x.kind]).length, 0) / days;
+  const otherOver = history.reduce((a, d) => a + d.durations.filter((x) => x.kind !== "bathroom" && x.minutes > (state.settings.policies[x.dest]?.timeLimitMin ?? KIND_LIMIT[x.kind])).length, 0) / days;
   const overduePerDay = overShare * bathPerDay + otherOver;
 
   // Teacher workload: decisions on routine requests, overrides at capacity, and overdue check-ins.
-  const lunchShare = mean(history.map((d) => d.passesByBlock[BLOCKS.findIndex((b) => b.kind === "lunch")] / Math.max(1, d.passes)));
-  const autoShare = p.bathApproval === "auto" ? (bathPerDay / allPerDay) * (1 - lunchShare) : 0;
+  const lunch = periods.findIndex((b) => b.kind === "lunch");
+  const lunchShare = mean(history.map((d) => (d.passesByBlock[lunch] ?? 0) / Math.max(1, d.passes)));
+  const autoShare = p.bathApproval === "auto" ? (bathPerDay / Math.max(1, allPerDay)) * (1 - lunchShare) : 0;
   const decisions = allPerDay * (1 - lunchShare) * (1 - autoShare / Math.max(0.0001, 1 - lunchShare));
   const classPressure = Math.max(0, 3 - p.classLimit) * 0.04 * allPerDay;
   const overrides = waiting * 0.25 + classPressure * 0.3;

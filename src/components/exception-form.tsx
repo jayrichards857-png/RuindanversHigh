@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { EXCEPTION_META } from "@/lib/policy";
-import { STUDENTS, PERSONA, getStudent } from "@/lib/school";
+import { currentStudents, PERSONA, getStudent } from "@/lib/school";
 import type { ExceptionKind } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useNow } from "@/state/demo";
@@ -32,7 +32,7 @@ export function ExceptionForm({ studentId, onClose }: { studentId?: string; onCl
   const caps = useCapabilities();
   const toast = useToast();
   const teacherMode = caps.role === "teacher";
-  const options = teacherMode ? STUDENTS.filter((s) => s.teacherId === PERSONA.teacherId) : STUDENTS;
+  const options = currentStudents().filter((s) => !teacherMode || s.teacherId === PERSONA.teacherId);
   const [sid, setSid] = useState(studentId ?? options[0].id);
   const [kind, setKind] = useState<ExceptionKind>(teacherMode ? "extended-time" : "accommodation");
   const [extra, setExtra] = useState(5);

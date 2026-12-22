@@ -53,7 +53,7 @@ function dateInput(ms: number) {
 
 export function AuditLogView() {
   const session = useSession();
-  // Demo schools have three fixed accounts and no sign-ins to record.
+  // Demo schools have four fixed accounts and no sign-ins to record.
   const real = session.mode === "server" && !session.demo;
   const [tab, setTab] = useState<"changes" | "access">("changes");
   const { state } = useDemo();

@@ -87,12 +87,15 @@ A real school starts empty: no students, no passes, no simulated anything.
 
    It prints a one-time invitation link (valid 7 days). There is no default password.
 2. The administrator opens the link and chooses a password (at least 10 characters, a letter and a number).
-3. The administrator invites teachers, hall monitors, students and other administrators from **School Settings → People and devices**. Each invitation is a link shown once. If the server has an email account (`SMTP_URL`), RealPass also emails it. Otherwise copy the link and send it yourself.
-4. People sign in from the picker: school code → email → password. The school code only identifies the school; access always needs the person's own account.
+3. **Set up your school** on their home page lists what to do, in order: name and time zone, bell schedule, bathrooms and places, pass rules, teachers, students, sign-in links, two-step sign-in. What can be worked out from the data ticks itself.
+4. People are added in **School Settings → People and devices**:
+   - **Add many people** reads a CSV file, for example one from the student information system. It shows who would be added, updated or left out before anything changes. A file never removes anyone and never makes an administrator. Afterwards each person needs a sign-in link (emailed, or downloaded as a list). Links work once, for 14 days, and **whoever opens a link first gets into that account**.
+   - **Invite someone** makes one invitation (teacher, hall monitor, student or administrator), shown once, and emailed if the server has an email account (`SMTP_URL`).
+5. People sign in from the picker: school code → email → password. The school code only identifies the school; access always needs the person's own account.
 
-Students are linked to a homeroom teacher when invited, so invite teachers first.
+Add teachers before students, so each student can be linked to a homeroom teacher. Homeroom is optional: a student without one says whose class they are in when they ask for a pass.
 
-**Building layout:** bathrooms are listed as boys', girls' and all-gender everywhere (`placeGroups()` in `src/lib/school.ts` decides the order and headings). RealPass does not store a student's gender; students see every group and choose. Real schools currently start from the standard layout (7 bathrooms on 3 floors, nurse, office, library, counseling). Names, limits and open/closed status are editable; adding or removing bathrooms is not built yet.
+**Building layout:** bathrooms are listed as boys', girls' and all-gender everywhere (`placeGroups()` in `src/lib/school.ts` decides the order and headings). RealPass does not store a student's gender; students see every group and choose. Real schools currently start from the standard layout (7 bathrooms on 3 floors, nurse, office, library, counseling). Names, locations, limits and open/closed status are editable, and places the building doesn't have can be switched off; adding or removing bathrooms is not built yet.
 
 ---
 
@@ -104,6 +107,8 @@ Students are linked to a homeroom teacher when invited, so invite teachers first
 | Tables, permissions and the rules that keep schools apart | `db/migrations/*.sql`, applied by `src/server/migrate.ts` |
 | School data (load/save, isolation) | `src/server/repo.ts` |
 | Accounts, sessions, passwords | `src/server/auth.ts`, `src/server/accounts.ts` |
+| Adding and updating many people (one engine for files and, later, Google and Clever) | `src/server/roster.ts`, file reading in `src/lib/roster-file.ts` |
+| Reports of a real school (its own passes only) | `src/server/reports.ts` |
 | Authorization of every change | `src/server/commands.ts` (with the command list and validation in `src/lib/commands.ts`, settings validation in `src/server/validate-settings.ts`) |
 | What each role is allowed to see | `src/server/snapshot.ts` |
 | Sign-in limits | `src/server/limits.ts` |
@@ -301,6 +306,13 @@ Five navigation groups, each with its own sub-pages:
 
 Plain-language names replace earlier jargon: *Which rule applies?* (policy inheritance), *Sensor accuracy* (occupancy confidence), *Correct occupancy* (sensor reconciliation), *Student exceptions* (individual overrides), *Follow-up alerts* (escalation), *Preview changes* (simulator), *Change history* (audit log), *Reports* (analytics). Nothing was removed: the six policy tabs and every settings section are still there, reorganized.
 
+**Reports and Preview changes** use a real school's own finished passes. A new school sees empty reports until its first full day, and the preview starts after 5 school days. Only the demo schools have a made-up history.
+
+### When something goes wrong
+
+- **No connection:** after two failed refreshes (or as soon as the browser is offline) a notice says the screen is a copy, and from when. It goes away by itself.
+- **A page crashes:** the person sees what to do instead of a white page (`src/app/error.tsx`, `src/app/global-error.tsx`), and the server's log gets the kind of error and the page. Emails and long numbers are blanked first (`/api/page-error`).
+
 ---
 
 ## Hallway Intelligence
@@ -362,9 +374,10 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 
 | Command | What it checks | Last result |
 | --- | --- | --- |
-| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 15 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 9 on what each role can see and do, 12 with several server processes on one database and screens refreshing, 1 for moving from SQLite, 26 on accounts (passwords, reset links, email, two-step sign-in, sessions), 11 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), and 2 for bathrooms separated by gender | 164/164 |
+| `npm run test:unit` | 14 approval-rule tests, 10 hallway-camera tests (older saved demos get the starting picture; four cameras per floor and none in bathrooms; new groups appear now and then over a class period, not constantly; figures carry no identifying data; lingering alerts only during class, anonymous and worded as a reason to look; limit validation; pause freezes time; real schools have none) and 29 backend tests on a temporary PostgreSQL database with the real route handlers: migrations; all 3 demo codes; pass, settings and directory isolation between schools; demo sessions can't open a real school; CSRF; sign-in required; input validation (400/413); student, teacher and admin permissions; closed and full bathrooms; request → approve → return → verify; alerts stay anonymous; role switching stays in one school; pause/resume/reset; persistence across a new database connection; real-school invitations, weak passwords, reused links, wrong school, case-insensitive email, removed members, logout, rate limiting; hardware key scope, fake keys, stale times; hallway camera data and the lingering limit are admin-only. Also 15 tests that attack the separation of schools in the database directly, 11 on guessing passwords and joining together, 24 other security tests, 9 on what each role can see and do, 12 with several server processes on one database and screens refreshing, 1 for moving from SQLite, 26 on accounts (passwords, reset links, email, two-step sign-in, sessions), 11 on upkeep (retention, encrypted backups and real restores, a student's records, a school leaving, what the log says), 2 for bathrooms separated by gender, 22 on adding many people (reading files, the preview, sign-in links, what a list can never do), and 7 on reports, the setup list and crash reports | 213/213 |
 | `node tests/e2e/security.cjs <url> [<second url>]` | Attacks running servers: headers and page policy, injected scripts, framing, a class joining at once, 60 changes at once, password guessing from made-up addresses, the change history and sign-in records. Give two servers on one database to test both | 34/34 |
 | `node tests/e2e/accounts.cjs <url>` | Joining, changing and resetting passwords, emails, two-step sign-in and recovery codes, requiring it, devices, sign-in rules, helping someone who is locked out, and downloading and erasing a student's records. The top of the file says what the server needs | 39/39 |
+| `node tests/e2e/setup.cjs <url>` | A new school from its first link to its first pass: the setup list, teachers and students from a file, sign-in links, a student without a homeroom, editing people and places, empty reports, no demo words on any page, a lost connection and a crashed page. Needs the server's `DATABASE_URL` | 28/28 |
 | `node tests/e2e/monitor.cjs <url>` | The hall monitor's screen: who is out, checking a code, reporting to the office and seeing that it was read, pages they can't open, and fitting a phone and every width in between | 16/16 |
 | `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_URL` in the environment | 73/73 |
 | `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathrooms separated by gender, bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 61/61 server, 61/61 static |
@@ -380,8 +393,8 @@ E2E results above were run against `next start` (production build) and the stati
 
 | Works (tested) | Simulated | Not built / needs outside setup |
 | --- | --- | --- |
-| Separate schools in one database with server-side permission checks | Everyone in the 3 demo schools | Email delivery (invitation links are copied by hand) |
-| Accounts by invitation, password sign-in, sessions, sign-out, member removal | Demo hallway cameras, stairwell watch areas, counts and congestion | SSO (Google, Microsoft, Clever), roster sync (SIS) |
+| Separate schools in one database with server-side permission checks | Everyone in the 3 demo schools | Sending email through a real provider (tested only with a test mail server) |
+| Accounts by invitation, password sign-in, sessions, sign-out, member removal | Demo hallway cameras, stairwell watch areas, counts and congestion | SSO (Google, Microsoft, Clever), automatic roster sync |
 | Passes, approvals, returns, alerts, chat, announcements, exceptions, coverage, settings and audit history saved on the server and visible across devices | Demo background activity, AI-style alerts and chat replies | Any real camera or doorway sensor (only the doorway-count API is ready; no API for hallway watch areas) |
 | Automatic bathroom approval with safe fallbacks, enforced on the server | — | A managed database and multi-server scaling |
 | Device keys and the anonymous-count API | — | Independent security review, privacy/legal review |

@@ -1,5 +1,5 @@
 /**
- * Fictional historical data for the Analytics page, generated
+ * Fictional historical data for the Analytics page of DEMO schools, generated
  * deterministically from the date so every visit shows the same history.
  *
  * Two independent datasets are produced on purpose:
@@ -53,6 +53,9 @@ export interface DayRecord {
   /** average estimated occupancy per 10-minute slot of the school day */
   occBySlot: Record<FacilityId, number[]>;
 }
+
+/** The part of a day that reports use. A real school's come from its own passes (src/server/reports.ts). */
+export type ReportDay = Pick<DayRecord, "date" | "passes" | "passesByBlock" | "passesByKind" | "passesByDest" | "durations" | "overdue" | "unresolved">;
 
 export const SLOT_MIN = 10;
 export const SLOT_STARTS: number[] = (() => {

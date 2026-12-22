@@ -3,7 +3,7 @@
 import { ArrowRight, Building2, DoorOpen, FileText, History, Search, User, Users } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatClock, formatShortDay, isSameDay } from "@/lib/format";
-import { DESTINATIONS, KIND_LABEL, PERSONA, STUDENTS, TEACHERS, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
+import { DESTINATIONS, KIND_LABEL, PERSONA, currentStudents, currentTeachers, findTeacher, getDestination, getStudent, studentName } from "@/lib/school";
 import type { Role, View } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useNow } from "@/state/demo";
@@ -78,15 +78,15 @@ export function useSearchResults(query: string, role: Role, onNavigate: (v: View
           `${d.name} ${p.reason} ${p.id} ${p.status}`,
         );
       }
-      const t = getTeacher(getStudent(PERSONA.studentId).teacherId);
-      add({ key: "my-teacher", group: "Teachers", label: t.displayName, detail: `${t.subject} · ${t.room}`, icon: User, run: () => (close(), onNavigate("dashboard")) }, `${t.name} ${t.displayName} ${t.room}`);
+      const t = findTeacher(getStudent(PERSONA.studentId).teacherId);
+      if (t) add({ key: "my-teacher", group: "Teachers", label: t.displayName, detail: `${t.subject} · ${t.room}`, icon: User, run: () => (close(), onNavigate("dashboard")) }, `${t.name} ${t.displayName} ${t.room}`);
     } else {
-      const students = role === "teacher" ? STUDENTS.filter((s) => s.teacherId === PERSONA.teacherId) : STUDENTS;
+      const students = currentStudents().filter((s) => role !== "teacher" || s.teacherId === PERSONA.teacherId);
       for (const s of students) {
-        const t = getTeacher(s.teacherId);
-        add({ key: `st:${s.id}`, group: "Students", label: `${s.firstName} ${s.lastName}`, detail: `Grade ${s.grade} · ${t.displayName}, ${t.room}`, icon: User, run: inspect({ kind: "student", id: s.id }) }, `${s.firstName} ${s.lastName} ${s.id}`);
+        const t = findTeacher(s.teacherId);
+        add({ key: `st:${s.id}`, group: "Students", label: `${s.firstName} ${s.lastName}`, detail: `Grade ${s.grade}${t ? ` · ${t.displayName}${t.room ? `, ${t.room}` : ""}` : ""}`, icon: User, run: inspect({ kind: "student", id: s.id }) }, `${s.firstName} ${s.lastName} ${s.id}`);
       }
-      for (const t of TEACHERS) {
+      for (const t of currentTeachers()) {
         add({ key: `t:${t.id}`, group: "Teachers", label: t.displayName, detail: `${t.subject} · ${t.room}`, icon: Users, run: inspect({ kind: "teacher", id: t.id }) }, `${t.name} ${t.displayName} ${t.subject}`);
         add({ key: `room:${t.id}`, group: "Classrooms", label: t.room, detail: `${t.subject} · ${t.displayName} · Floor ${t.floor}`, icon: Building2, run: inspect({ kind: "teacher", id: t.id }) }, `${t.room} room${t.room.replace(/\D/g, "")} floor ${t.floor}`);
       }

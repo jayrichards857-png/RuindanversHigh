@@ -1,8 +1,15 @@
-/** Minimal CSV helpers for admin exports (RFC 4180 quoting). */
+/**
+ * Minimal CSV helpers for admin exports (RFC 4180 quoting).
+ *
+ * Spreadsheets run a cell that starts with = + - or @ as a formula. Some of
+ * these cells hold text a student typed, so such text gets a ' in front, which
+ * makes a spreadsheet show it as plain text.
+ */
 export function toCsv(header: string[], rows: (string | number | null | undefined)[][]): string {
   const cell = (v: string | number | null | undefined) => {
-    const s = v == null ? "" : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = v == null ? "" : String(v);
+    if (typeof v === "string" && /^[\s]*[=+\-@]/.test(s) && !/^[+-]?[\d.,]+%?$/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [header, ...rows].map((r) => r.map(cell).join(",")).join("\n");
 }

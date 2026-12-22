@@ -15,7 +15,7 @@ import { Client } from "pg";
 
 const args = process.argv.slice(2);
 const isStatic = args.includes("--static");
-const ALL = isStatic ? ["site", "demo", "mobile"] : ["security", "schools", "accounts", "demo", "monitor", "site", "mobile"];
+const ALL = isStatic ? ["site", "demo", "mobile"] : ["security", "schools", "accounts", "setup", "demo", "monitor", "site", "mobile"];
 const suites = args.filter((a) => !a.startsWith("--"));
 const AT_ONCE = Number(process.env.E2E_AT_ONCE) || 3;
 /** Where the build is, when it isn't here. */

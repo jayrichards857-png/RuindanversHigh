@@ -12,7 +12,7 @@ import { applyDirectory, syncDirectory, TEMPLATE_DIRECTORY, type SchoolDirectory
 import { lastBell, minuteOfDay, scheduleForDate, setActiveSchedule } from "@/lib/schedule";
 import { STATE_VERSION, createInitialState } from "@/lib/seed";
 import type { Role } from "@/lib/types";
-import { SERVER_COMMAND, recordAccess } from "./access-log";
+import { SERVER_COMMAND, recordAccess, ROLE_NAME } from "./access-log";
 import { newId, newToken, refreshSession, sha256, type Session } from "./auth";
 import { inSchool, lockSchool, toJson, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
@@ -216,7 +216,7 @@ export async function createInvitation(t: Tx, input: InvitationInput, createdBy:
     realNow,
     realNow + 7 * 24 * HOUR,
   ]);
-  const role = input.role === "admin" ? "Administrator" : input.role === "teacher" ? "Teacher" : "Student";
+  const role = ROLE_NAME[input.role];
   await recordAccess(t, "invitation.created", { actor: createdBy?.name ?? SERVER_COMMAND, target: email, detail: replaced ? `${role}. Replaces an earlier invitation.` : role });
   return token;
 }
@@ -331,7 +331,7 @@ async function openSchool(t: Tx, session: Session): Promise<{ school: SchoolRow;
 }
 
 /** Real schools run on real time in their own time zone. */
-function onSchoolClock(world: World, realNow: number): World {
+export function onSchoolClock(world: World, realNow: number): World {
   const s = world.state;
   const offset = tzOffsetMs(s.settings.general.timezone || "UTC", realNow);
   const midnight = new Date(realNow + offset).setUTCHours(0, 0, 0, 0);

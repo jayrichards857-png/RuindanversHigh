@@ -57,7 +57,7 @@ export interface UserState {
  * PostgreSQL type. The rows travel as one JSON value, never as SQL text.
  * Table and column names come from this file only.
  */
-async function insertRows(t: Queryable, table: string, columns: Record<string, string>, rows: Record<string, unknown>[], onConflict = "") {
+export async function insertRows(t: Queryable, table: string, columns: Record<string, string>, rows: Record<string, unknown>[], onConflict = "") {
   if (!rows.length) return;
   const names = Object.keys(columns);
   // The simulation makes times with fractions of a millisecond; these columns hold whole ones.
@@ -122,11 +122,14 @@ export async function loadDirectory(t: Tx, school: SchoolRow): Promise<SchoolDir
   const hit = cacheOf(school.id).directory;
   if (hit?.key === key) return hit.dir;
   const rest = school.directory_json;
-  const teachers = (await t.all("SELECT * FROM teachers WHERE school_id = $1 ORDER BY seq", [school.id])).map(
-    (r): Teacher => ({ id: r.id as string, name: r.name as string, displayName: r.display_name as string, subject: r.subject as string, room: r.room as string, floor: r.floor as Teacher["floor"] }),
+  // Someone who left keeps their row, so older passes still show a name.
+  const people = (table: "teachers" | "students", link: "teacher_id" | "student_id") =>
+    t.all(`SELECT p.*, NOT EXISTS (SELECT 1 FROM memberships m WHERE m.school_id = p.school_id AND m.${link} = p.id AND m.status = 'active') AND NOT $2 AS left FROM ${table} p WHERE p.school_id = $1 ORDER BY p.seq`, [school.id, school.is_demo]);
+  const teachers = (await people("teachers", "teacher_id")).map(
+    (r): Teacher => ({ id: r.id as string, name: r.name as string, displayName: r.display_name as string, subject: r.subject as string, room: r.room as string, floor: r.floor as Teacher["floor"], ...(r.left ? { left: true } : {}) }),
   );
-  const students = (await t.all("SELECT * FROM students WHERE school_id = $1 ORDER BY seq", [school.id])).map(
-    (r): Student => ({ id: r.id as string, firstName: r.first_name as string, lastName: r.last_name as string, grade: r.grade as Student["grade"], teacherId: (r.teacher_id as string | null) ?? "", ...(r.restroom ? { restroom: r.restroom as Student["restroom"] } : {}) }),
+  const students = (await people("students", "student_id")).map(
+    (r): Student => ({ id: r.id as string, firstName: r.first_name as string, lastName: r.last_name as string, grade: r.grade as Student["grade"], teacherId: (r.teacher_id as string | null) ?? "", ...(r.restroom ? { restroom: r.restroom as Student["restroom"] } : {}), ...(r.left ? { left: true } : {}) }),
   );
   const destinations = (await t.all("SELECT * FROM destinations WHERE school_id = $1 ORDER BY seq", [school.id])).map(
     (r): Destination => ({

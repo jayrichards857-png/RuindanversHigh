@@ -106,11 +106,13 @@ function routinePassesToday(state: DemoState, studentId: string, now: number): n
   ).length;
 }
 
-export function resolvePolicy(state: DemoState, studentId: string, destinationId: string, now: number, opts: { excludePassId?: string } = {}): ResolvedPolicy {
+export function resolvePolicy(state: DemoState, studentId: string, destinationId: string, now: number, opts: { excludePassId?: string; teacherId?: string } = {}): ResolvedPolicy {
   const s = state.settings;
   const dest = getDestination(destinationId);
   const dp = s.policies[destinationId];
   const student = getStudent(studentId);
+  // The class they are leaving: the one they said, or their homeroom.
+  const teacherId = opts.teacherId ?? state.passes.find((p) => p.id === opts.excludePassId)?.teacherId ?? student.teacherId;
   const gradeKey = String(student.grade) as GradeKey;
   const gr = s.gradeRules[gradeKey];
   const category = periodCategory(now);
@@ -123,7 +125,7 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
   const extraException = exc.filter((e) => e.kind === "extended-time" || e.kind === "accommodation").reduce((a, e) => a + (e.extraMinutes ?? 0), 0);
   const dailyException = exc.find((e) => e.kind === "daily-limit");
 
-  const baseClassLimit = classLimitFor(s, student.teacherId);
+  const baseClassLimit = classLimitFor(s, teacherId);
   const classLimit = pr.classLimit ?? baseClassLimit;
 
   /* Layers, lowest to highest precedence */
@@ -209,7 +211,7 @@ export function resolvePolicy(state: DemoState, studentId: string, destinationId
   const atDest = state.passes.filter((p) => p.status === "active" && p.destinationId === destinationId && p.id !== opts.excludePassId).length;
   if (!limitExempt) {
     if (atDest >= dp.maxConcurrent) approvalBlocks.push({ code: "capacity", message: `${dest.name} is at its ${dp.maxConcurrent}-pass limit.` });
-    const outOfClass = state.passes.filter((p) => p.status === "active" && p.teacherId === student.teacherId && p.id !== opts.excludePassId).length;
+    const outOfClass = state.passes.filter((p) => p.status === "active" && p.teacherId === teacherId && p.id !== opts.excludePassId).length;
     if (outOfClass >= classLimit) approvalBlocks.push({ code: "class-limit", message: `Class limit reached (${outOfClass} of ${classLimit} out).` });
     const schoolwide = state.passes.filter((p) => p.status === "active" && p.id !== opts.excludePassId).length;
     if (schoolwide >= s.maxSchoolwidePasses) approvalBlocks.push({ code: "school-limit", message: `School-wide limit reached (${s.maxSchoolwidePasses} passes).` });

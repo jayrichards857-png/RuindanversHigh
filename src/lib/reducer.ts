@@ -43,6 +43,8 @@ export type Action =
       type: "REQUEST";
       now: number;
       studentId: string;
+      /** Whose class they are in now. Their homeroom when left out. */
+      teacherId?: string;
       destinationId: string;
       reason: string;
       note?: string;
@@ -214,6 +216,7 @@ function teacherActor(teacherId: string, simulated = false): Actor {
 function summarizePolicyChange(prev: DestinationPolicy, next: DestinationPolicy): { prev: string; next: string } {
   const parts: [string, string][] = [];
   if ((next.name || "") !== (prev.name || "")) parts.push([`name "${prev.name || "default"}"`, `name "${next.name || "default"}"`]);
+  if ((next.location || "") !== (prev.location || "")) parts.push([`location "${prev.location || "default"}"`, `location "${next.location || "default"}"`]);
   if (next.timeLimitMin !== prev.timeLimitMin) parts.push([`${prev.timeLimitMin} min`, `${next.timeLimitMin} min`]);
   if (next.maxConcurrent !== prev.maxConcurrent) parts.push([`max ${prev.maxConcurrent}`, `max ${next.maxConcurrent}`]);
   if (next.approval !== prev.approval) parts.push([`${prev.approval} approval`, `${next.approval} approval`]);
@@ -241,14 +244,16 @@ export function reducer(state: DemoState, action: Action): DemoState {
       const existing = state.passes.find((p) => p.studentId === action.studentId && (p.status === "pending" || p.status === "active"));
       if (existing) return state;
       const student = getStudent(action.studentId);
-      const policy = resolvePolicy(state, action.studentId, action.destinationId, now);
+      const teacherId = action.teacherId ?? student.teacherId;
+      if (!teacherId) return state; // no homeroom, and they didn't say whose class they are in
+      const policy = resolvePolicy(state, action.studentId, action.destinationId, now, { teacherId });
       if (policy.requestBlocks.some(isClosureBlock)) return state;
       if (!action.urgent && policy.requestBlocks.length) return state;
-      const coverage = state.coverage.find((c) => c.teacherId === student.teacherId);
+      const coverage = state.coverage.find((c) => c.teacherId === teacherId);
       const pass: Pass = {
         id: `P-${1000 + state.seq}`,
         studentId: action.studentId,
-        teacherId: student.teacherId,
+        teacherId,
         destinationId: action.destinationId,
         reason: action.reason,
         note: action.note?.trim() || undefined,

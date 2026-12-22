@@ -160,6 +160,10 @@ export function describeSettingsChange(prev: Settings, next: Settings): HistoryE
       for (const r of Object.keys(who) as Role[]) if (a.idleMinutes[r] !== b.idleMinutes[r]) add("settings.changed", `Sign out ${who[r]} after no activity`, idleText(a.idleMinutes[r]), idleText(b.idleMinutes[r]));
       if (a.twoStep !== b.twoStep) add("settings.changed", "Two-step sign-in", TWO_STEP_TEXT[a.twoStep], TWO_STEP_TEXT[b.twoStep]);
     },
+    setupDone: () => {
+      const text = (x: Settings) => x.setupDone?.map((k) => ({ school: "school information checked", schedule: "bell schedule checked", places: "places checked", rules: "pass rules checked", hidden: "list put away" })[k]).join(", ") || "Nothing checked yet";
+      add("settings.changed", "Setup list", text(prev), text(next));
+    },
     lingerMinutes: () => add("settings.changed", "Hallway camera lingering limit", `${prev.lingerMinutes ?? 5} minutes`, `${next.lingerMinutes ?? 5} minutes`),
     // Demo schools only
     autoDecideSeconds: () => add("settings.changed", "Simulated teacher response", `${prev.autoDecideSeconds || "Off"}`, `${next.autoDecideSeconds || "Off"}`),

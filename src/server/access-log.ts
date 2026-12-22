@@ -10,6 +10,7 @@
  * Never write a password, a token, a full network address, or text someone
  * typed that did not match an account (people type passwords in the wrong box).
  */
+import type { Role } from "@/lib/types";
 import type { Session } from "./auth";
 import { inSchool, type Db, type Tx } from "./db";
 import { HttpError } from "./errors";
@@ -18,11 +19,15 @@ import { networkOf } from "./network";
 /** The actor for things done with the command line on the server itself. */
 export const SERVER_COMMAND = "RealPass server command";
 
+export const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", monitor: "Hall monitor", admin: "Administrator" };
+
 export type AccessEventType =
   | "school.created"
   | "invitation.created"
   | "invitation.revoked"
   | "member.joined"
+  | "member.added"
+  | "member.changed"
   | "member.removed"
   | "device.created"
   | "device.revoked"
@@ -32,6 +37,10 @@ export type AccessEventType =
   | "password.changed"
   | "password.reset-link"
   | "password.reset"
+  | "account.linked"
+  | "connection.on"
+  | "connection.changed"
+  | "connection.off"
   | "two-step.on"
   | "two-step.off"
   | "two-step.recovery-used"

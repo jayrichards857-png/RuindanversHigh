@@ -38,6 +38,8 @@ export const LIMITS = {
   "forgot-address": { max: 60, windowMs: 15 * MIN },
   /** Invitation and reset links that do not exist, from one address. */
   link: { max: 30, windowMs: 15 * MIN },
+  /** Reports of a crashed page from one address. */
+  "page-error": { max: 20, windowMs: 15 * MIN },
   /** Demo sessions opened from one address. */
   demo: { max: 300, windowMs: 15 * MIN },
 } as const;
@@ -80,7 +82,7 @@ const forget = (t: Tx, limit: Limit, who: string) => t.run("DELETE FROM rate_lim
 export const takeForAccount = async (db: Db, limit: "forgot", account: string) => (await db.tx(null, (t) => take(t, limit, account))).wait === 0;
 
 /** Counts one use of something that is limited by address only. */
-export async function takeByAddress(db: Db, limit: "link" | "demo" | "forgot-address", address: string, what: string) {
+export async function takeByAddress(db: Db, limit: "link" | "demo" | "forgot-address" | "page-error", address: string, what: string) {
   const { wait } = await db.tx(null, (t) => take(t, limit, address));
   if (wait) throw new LimitError(what, wait);
 }

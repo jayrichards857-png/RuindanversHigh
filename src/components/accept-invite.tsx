@@ -13,6 +13,8 @@ interface Preview {
   email: string;
   role: "student" | "teacher" | "monitor" | "admin";
   name: string;
+  /** The school added this person already, so their name is known. */
+  onRoster: boolean;
 }
 
 const ROLE_LABEL = { student: "student", teacher: "teacher", monitor: "hall monitor", admin: "administrator" } as const;
@@ -78,12 +80,13 @@ function InviteForm({ token }: { token: string }) {
     <form onSubmit={submit} className="grid gap-3">
       <h1 className="font-display text-xl font-bold text-ink">Join {preview.schoolName}</h1>
       <p className="text-sm text-ink-2">
-        You&apos;ve been invited as {preview.role === "admin" ? "an" : "a"} {ROLE_LABEL[preview.role]} ({preview.email}).{" "}
-Choose a password to finish setting up your account.
+        {preview.onRoster ? `Hello ${preview.name}. Your school added you` : "You've been invited"} as {preview.role === "admin" ? "an" : "a"} {ROLE_LABEL[preview.role]} ({preview.email}). Choose a password to finish setting up your account.
       </p>
-      <Field label="Your name">
-        <TextInput value={name} onChange={(e) => setName(e.target.value)} required minLength={2} className="h-11 w-full" autoComplete="name" />
-      </Field>
+      {!preview.onRoster && (
+        <Field label="Your name">
+          <TextInput value={name} onChange={(e) => setName(e.target.value)} required minLength={2} className="h-11 w-full" autoComplete="name" />
+        </Field>
+      )}
       <Field label="Password" hint="At least 10 characters, with a letter and a number. A few unrelated words work well.">
         <TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="h-11 w-full" autoComplete="new-password" />
       </Field>

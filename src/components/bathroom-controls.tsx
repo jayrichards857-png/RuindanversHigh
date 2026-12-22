@@ -6,7 +6,7 @@ import { Field, Modal, TextInput, useToast } from "@/components/overlay";
 import { Button, NumberStepper, Segmented, Toggle } from "@/components/ui";
 import { getDestination } from "@/lib/school";
 import type { DestinationStatus, FacilityId } from "@/lib/types";
-import { useDemo, useFacilities } from "@/state/demo";
+import { useDemo, useFacilities, useSession } from "@/state/demo";
 import { openSection } from "@/state/prefill";
 import { navigateTo } from "@/state/router";
 
@@ -19,6 +19,7 @@ type Open = "available" | "closed" | "unavailable";
  * as Building, Policies and Settings.
  */
 export function BathroomControls({ id, onClose, onCorrect }: { id: FacilityId; onClose: () => void; onCorrect: () => void }) {
+  const session = useSession();
   const { state, actions } = useDemo();
   const toast = useToast();
   const f = useFacilities()[id];
@@ -68,7 +69,7 @@ export function BathroomControls({ id, onClose, onCorrect }: { id: FacilityId; o
   return (
     <Modal
       title={dest.name}
-      description={`About ${f.occupancy} of ${f.capacity} inside right now (simulated estimate). Changes apply to every role immediately.`}
+      description={`About ${f.occupancy} of ${f.capacity} inside right now (${session.simMode === "simulated" ? "simulated " : ""}estimate). Changes apply to every role immediately.`}
       onClose={onClose}
     >
       <div className="space-y-5">

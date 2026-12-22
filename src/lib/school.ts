@@ -194,11 +194,11 @@ export const BATHROOM_IDS = bathroomGroups().flatMap((g) => g.ids);
 
 export const GENDER_LABEL: Record<NonNullable<Destination["gender"]>, string> = { boys: "Boys'", girls: "Girls'", neutral: "Gender-neutral" };
 
-const ORIGINAL_NAMES = new Map(DESTINATIONS.map((d) => [d.id, { name: d.name, shortName: d.shortName }]));
+const ORIGINAL_NAMES = new Map(DESTINATIONS.map((d) => [d.id, { name: d.name, shortName: d.shortName, location: d.location }]));
 let originalSchoolName = SCHOOL.name;
 
 /**
- * Applies administrator-edited names (destinations, school) to the shared
+ * Applies administrator-edited names and locations (destinations, school) to the shared
  * directory so every screen shows them. Idempotent; reset restores originals.
  */
 export function syncDirectory(policies: Record<string, DestinationPolicy>, schoolName: string) {
@@ -207,6 +207,7 @@ export function syncDirectory(policies: Record<string, DestinationPolicy>, schoo
     const custom = policies[d.id]?.name?.trim();
     d.name = custom || orig.name;
     d.shortName = custom || orig.shortName;
+    d.location = policies[d.id]?.location?.trim() || orig.location;
   }
   SCHOOL.name = schoolName.trim() || originalSchoolName;
 }
@@ -462,7 +463,7 @@ export function applyDirectory(dir: SchoolDirectory, personas?: Partial<SchoolDi
   replaceAll(HALLWAY_ZONES, dir.zones ?? []);
   replaceAll(FACILITIES, dir.facilities);
   ORIGINAL_NAMES.clear();
-  for (const d of DESTINATIONS) ORIGINAL_NAMES.set(d.id, { name: d.name, shortName: d.shortName });
+  for (const d of DESTINATIONS) ORIGINAL_NAMES.set(d.id, { name: d.name, shortName: d.shortName, location: d.location });
   originalSchoolName = SCHOOL.name;
   studentIndex.clear();
   for (const x of STUDENTS) studentIndex.set(x.id, x);
@@ -488,6 +489,11 @@ export const bathroomsFor = (studentId: string) => {
 };
 export const getTeacher = (id: string) => teacherIndex.get(id)!;
 export const findTeacher = (id: string) => teacherIndex.get(id);
+/** "Math with Ms. Carter · Room 101", as far as it is known. */
+export const classLine = (t: Teacher | undefined, substitute?: string) => (t ? [t.subject ? `${t.subject} with ${substitute ? `${substitute} (substitute)` : t.displayName}` : substitute ? `${substitute} (substitute)` : t.displayName, t.room].filter(Boolean).join(" · ") : "No homeroom teacher set");
+/** People who are still at the school. */
+export const currentTeachers = () => TEACHERS.filter((t) => !t.left);
+export const currentStudents = () => STUDENTS.filter((s) => !s.left);
 export const getDestination = (id: string) => destinationIndex.get(id)!;
 export const getFacility = (id: FacilityId) => facilityIndex.get(id)!;
 export const studentName = (id: string) => {

@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { formatClock, formatMinutes, formatShortDay, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs } from "@/lib/passes";
 import { EXCEPTION_META, classLimitFor, exceptionState, exceptionSummary, passLimitMin, resolvePolicy, thresholds } from "@/lib/policy";
-import { DESTINATIONS, KIND_LABEL, PERSONA, STUDENTS, bathroomsFor, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
+import { DESTINATIONS, KIND_LABEL, PERSONA, bathroomsFor, classLine, currentStudents, findTeacher, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { navigateTo } from "@/state/router";
@@ -49,14 +49,13 @@ function InspectorDrawer({ target, onClose, onBack }: { target: InspectTarget; o
   let body: ReactNode = null;
   if (target.kind === "student") {
     const s = getStudent(target.id);
-    const t = getTeacher(s.teacherId);
     title = `${s.firstName} ${s.lastName}`;
-    subtitle = `Grade ${s.grade} · ${t.subject} with ${t.displayName} · ${t.room}`;
+    subtitle = `Grade ${s.grade} · ${classLine(findTeacher(s.teacherId))}`;
     body = <StudentPanel id={target.id} />;
   } else if (target.kind === "pass") {
     const p = state.passes.find((x) => x.id === target.id);
     title = p ? `Pass ${p.id}` : "Pass";
-    subtitle = p ? `${studentName(p.studentId)} · ${getDestination(p.destinationId).name}` : "This pass is no longer in the demo data";
+    subtitle = p ? `${studentName(p.studentId)} · ${getDestination(p.destinationId).name}` : "This pass is no longer on record here";
     body = p ? <PassPanel id={target.id} /> : null;
   } else if (target.kind === "teacher") {
     const t = getTeacher(target.id);
@@ -120,7 +119,7 @@ function StudentPanel({ id }: { id: string }) {
   const session = useSession();
   const s = getStudent(id);
   const usable = bathroomsFor(id);
-  const floorBath = usable.find((b) => getDestination(b).floor === getTeacher(s.teacherId).floor) ?? usable[0] ?? DESTINATIONS[0].id;
+  const floorBath = usable.find((b) => getDestination(b).floor === findTeacher(s.teacherId)?.floor) ?? usable[0] ?? DESTINATIONS[0].id;
   const [destId, setDestId] = useState(floorBath);
   const [adding, setAdding] = useState(false);
   const policy = resolvePolicy(state, id, destId, now);
@@ -397,7 +396,7 @@ function TeacherPanel({ id }: { id: string }) {
   const now = useNow();
   const inspector = useInspector();
   const t = getTeacher(id);
-  const roster = STUDENTS.filter((s) => s.teacherId === id);
+  const roster = currentStudents().filter((s) => s.teacherId === id);
   const coverage = state.coverage.find((c) => c.teacherId === id);
   const active = state.passes.filter((p) => p.teacherId === id && p.status === "active");
   const today = state.passes.filter((p) => p.teacherId === id && isSameDay(p.requestedAt, now));

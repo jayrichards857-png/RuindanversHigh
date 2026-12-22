@@ -7,7 +7,7 @@ import { PERSONA } from "@/lib/school";
 import { formatClock } from "@/lib/format";
 import { buildNotifications } from "@/lib/notifications";
 import { cx } from "@/components/ui";
-import { chatIdentity, useDemo, useNow } from "@/state/demo";
+import { chatIdentity, useDemo, useNow, useSession } from "@/state/demo";
 
 type Item =
   | { kind: "message"; id: string; at: number; author: string; authorRole: string; text: string }
@@ -16,8 +16,9 @@ type Item =
 const TINTS = ["bg-brand-50 text-brand-700", "bg-[#fde7ef] text-[#a12457]", "bg-[#e3f5ec] text-[#0b6b47]", "bg-[#fff0e2] text-[#a4400d]", "bg-[#efe8fd] text-[#5b2bb3]"];
 const tintFor = (name: string) => TINTS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length];
 
-/** Shared school-wide staff chat. Simulated people post too; nothing leaves the browser. */
+/** Shared school-wide staff chat. In demo schools simulated people post too. */
 export function ChatView() {
+  const session = useSession();
   const { state, actions } = useDemo();
   const now = useNow();
   const me = chatIdentity(state);
@@ -88,7 +89,7 @@ export function ChatView() {
           <h1 className="font-display text-2xl font-bold tracking-tight text-ink">Teacher Chat</h1>
           <p className="text-sm text-ink-3">All teachers and administrators at {state.settings.general.schoolName}. Students can&apos;t see this.</p>
         </div>
-        <span className="rounded-full bg-canvas px-2.5 py-1 text-xs font-medium text-ink-3">Demo conversation · simulated staff</span>
+        {session.demo && <span className="rounded-full bg-canvas px-2.5 py-1 text-xs font-medium text-ink-3">Demo conversation · simulated staff</span>}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-white">

@@ -8,16 +8,17 @@ import { ExceptionForm } from "@/components/exception-form";
 import { InheritanceStack, useInspector } from "@/components/inspector";
 import { Field, Select, Tabs, useConfirm, useToast } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, FloorDot, NumberStepper, PageHeader, Segmented, cx } from "@/components/ui";
-import { historyBefore } from "@/lib/analytics";
+import { usePassReport } from "@/components/pass-report";
+import { historyBefore, type ReportDay } from "@/lib/analytics";
 import { formatShortDay } from "@/lib/format";
 import { EXCEPTION_META, exceptionState, exceptionSummary, resolvePolicy, thresholds } from "@/lib/policy";
 import { describeSettingsChange } from "@/lib/settings-history";
 import { PERIOD_CATEGORY_LABEL, activeSchedule, formatMinuteOfDay } from "@/lib/schedule";
-import { STUDENTS, getDestination, getStudent, placeGroups, studentName } from "@/lib/school";
+import { currentStudents, getDestination, getStudent, placeGroups, studentName } from "@/lib/school";
 import { currentProposal, simulate, type Proposal, type SimResult } from "@/lib/simulator";
-import type { GradeKey, GradeRule, PeriodCategory, PeriodRule, Settings } from "@/lib/types";
+import type { BellPeriod, GradeKey, GradeRule, PeriodCategory, PeriodRule, Settings } from "@/lib/types";
 import { takeSection } from "@/state/prefill";
-import { useDemo, useNow } from "@/state/demo";
+import { useDemo, useNow, useSession } from "@/state/demo";
 import { EditDestination } from "@/views/building";
 
 type Tab = "school" | "periods" | "grades" | "individual" | "inheritance" | "simulator";
@@ -331,7 +332,7 @@ function GradeRules() {
                     <option value="auto">Approve automatically</option>
                   </Select>
                 </td>
-                <td className="tabular py-3 text-ink-2">{STUDENTS.filter((s) => String(s.grade) === g).length}</td>
+                <td className="tabular py-3 text-ink-2">{currentStudents().filter((s) => String(s.grade) === g).length}</td>
               </tr>
             ))}
           </tbody>
@@ -482,7 +483,7 @@ function Inheritance() {
         <div className="mb-4 grid gap-3 sm:grid-cols-2">
           <Field label="Student">
             <Select value={studentId} onChange={(e) => setStudentId(e.target.value)}>
-              {STUDENTS.map((s) => (
+              {currentStudents().map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.firstName} {s.lastName} · Grade {s.grade}
                 </option>
@@ -531,19 +532,33 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 /* ------------------------------- Simulator ------------------------------ */
 
+const NEEDED_DAYS = 5;
+
+/** Demo schools try changes against made-up history; real schools against their own passes. */
 function Simulator() {
+  const demo = useSession().demo;
+  const now = useNow();
+  const midnight = new Date(now).setUTCHours(0, 0, 0, 0);
+  const made = useMemo(() => (demo ? historyBefore(new Date(midnight), 20) : null), [demo, midnight]);
+  const real = usePassReport(demo ? 0 : 20);
+  const days = made ?? real.report?.days;
+  if (!days) return real.error ? <EmptyState icon={FlaskConical} title="The preview could not be loaded" body={real.error} /> : <p role="status" className="py-10 text-center text-sm text-ink-3">Counting passes…</p>;
+  if (days.length < NEEDED_DAYS)
+    return <EmptyState icon={FlaskConical} title="Not enough school days yet" body={`This preview compares rules using your school's own passes. It needs ${NEEDED_DAYS} finished school days with passes and has ${days.length}. You can still change every rule in the other tabs.`} />;
+  return <SimulatorBody history={days} periods={real.report?.blocks} demo={demo} />;
+}
+
+function SimulatorBody({ history, periods, demo }: { history: ReportDay[]; periods?: BellPeriod[]; demo: boolean }) {
   const { state, actions } = useDemo();
   const now = useNow();
   const confirm = useConfirm();
   const toast = useToast();
   const current = currentProposal(state.settings);
   const [p, setP] = useState<Proposal>(current);
-  const midnight = new Date(now).setUTCHours(0, 0, 0, 0);
-  const history = useMemo(() => historyBefore(new Date(midnight), 20), [midnight]);
   // Re-run when the shared state changes meaningfully (not every clock tick).
   const minute = Math.floor(now / 60_000);
-  const cur = useMemo(() => simulate(state, history, current, minute * 60_000), [state.passes, state.settings, history, minute]); // eslint-disable-line react-hooks/exhaustive-deps
-  const next = useMemo(() => simulate(state, history, p, minute * 60_000), [state.passes, state.settings, history, p, minute]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cur = useMemo(() => simulate(state, history, current, minute * 60_000, periods), [state.passes, state.settings, history, minute]); // eslint-disable-line react-hooks/exhaustive-deps
+  const next = useMemo(() => simulate(state, history, p, minute * 60_000, periods), [state.passes, state.settings, history, p, minute]); // eslint-disable-line react-hooks/exhaustive-deps
   const changed = JSON.stringify(p) !== JSON.stringify(current);
   const bathPolicies = Object.entries(state.settings.policies).filter(([id]) => getDestination(id).kind === "bathroom");
   const uniform = bathPolicies.every(([, x]) => x.maxConcurrent === current.bathMax && x.timeLimitMin === current.bathLimit && x.approval === current.bathApproval);
@@ -573,11 +588,11 @@ function Simulator() {
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50/70 px-4 py-3 text-sm">
         <FlaskConical className="size-5 shrink-0 text-brand-600" aria-hidden />
         <p className="min-w-0 flex-1 text-ink-2">
-          <span className="font-semibold text-ink">SIMULATION — estimates only.</span> Results use the last 20 school days of fictional demo history and a standard queueing model. Nothing changes until you publish.
+          <span className="font-semibold text-ink">SIMULATION — estimates only.</span> Results use {demo ? "the last 20 school days of fictional demo history" : `your school's passes from the last ${history.length} school days`} and a standard queueing model. Nothing changes until you publish.
         </p>
       </div>
       <div className="grid gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
-        <Card title="Proposed policy" subtitle="Applies to all three bathrooms">
+        <Card title="Proposed policy" subtitle="Applies to every bathroom">
           <div className="space-y-4">
             <Button
               size="sm"

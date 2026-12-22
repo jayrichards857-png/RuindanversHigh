@@ -6,7 +6,7 @@ import { buildInsights, type Insight } from "@/lib/insights";
 import { policyFor } from "@/lib/passes";
 import { DESTINATIONS, FACILITIES, getFacility } from "@/lib/school";
 import type { FacilityId } from "@/lib/types";
-import { useDemo, useFacilities, useNow } from "@/state/demo";
+import { useDemo, useFacilities, useNow, useSession } from "@/state/demo";
 import { Sparkline } from "./charts";
 import { DestinationIcon } from "./passes";
 import { Badge, FloorDot, LevelBadge, Meter, cx } from "./ui";
@@ -117,6 +117,7 @@ export function FacilityCard({ id }: { id: FacilityId }) {
 
 /** Compact, privacy-safe availability list (students and teachers). */
 export function FacilityAvailability() {
+  const simulated = useSession().simMode === "simulated";
   const facilities = useFacilities();
   const { state } = useDemo();
   const quietest = FACILITIES.map((m) => facilities[m.id]).sort((a, b) => a.utilization - b.utilization)[0];
@@ -150,7 +151,7 @@ export function FacilityAvailability() {
         Quietest right now: <span className="font-semibold">{getFacility(quietest.id).name}</span>
       </p>
       <p className="mt-2 text-xs text-ink-3">
-        Based on anonymous, simulated occupancy estimates. RealPass never identifies who is inside a facility.
+        Based on anonymous{simulated ? ", simulated" : ""} occupancy estimates. RealPass never identifies who is inside a facility.
       </p>
     </div>
   );
@@ -230,13 +231,15 @@ export function DestinationCapacity() {
 }
 
 export function PrivacySafeguards({ columns = 1 }: { columns?: 1 | 2 }) {
+  const simulated = useSession().simMode === "simulated";
+  const hours = useDemo().state.settings.privacy.anonymousEventRetentionHours;
   const items = [
-    ["Public areas only", "Simulated cameras show public hallways, stairwells and the outside of bathroom entrances. No camera is ever placed or simulated inside a bathroom or any other private space."],
+    ["Public areas only", simulated ? "Simulated cameras show public hallways, stairwells and the outside of bathroom entrances. No camera is ever placed or simulated inside a bathroom or any other private space." : "Doorway counters sit in public hallways, outside bathroom entrances. Nothing is ever placed inside a bathroom or any other private space."],
     ["No facial recognition", "The system does not detect, store or compare faces."],
     ["No biometric identification", "No gait, body, voice or other biometric signatures are collected."],
     ["Anonymous aggregate events", "The only outputs are entry and exit counts, occupancy estimates, and how long anonymous figures stay in a hallway watch area."],
     ["Never linked to students", "Counts are compared only with the total number of passes. They are never matched to a pass, a schedule or a student record."],
-    ["Short retention", "Designed for counts to be aggregated by minute; raw events would roll off after 24 hours."],
+    ["Short retention", simulated ? "Designed for counts to be aggregated by minute; raw events would roll off after 24 hours." : `Single counts are deleted after ${hours} ${hours === 1 ? "hour" : "hours"} (Settings, Privacy).`],
   ];
   return (
     <ul className={cx("grid gap-3", columns === 2 && "sm:grid-cols-2")}>

@@ -23,7 +23,7 @@ import { formatClock, formatRelative } from "@/lib/format";
 import { passLimitMin } from "@/lib/policy";
 import { getDestination, studentName } from "@/lib/school";
 import type { AlertSource, DemoState, OpsAlert } from "@/lib/types";
-import { useDemo, useNow } from "@/state/demo";
+import { useDemo, useNow, useSession } from "@/state/demo";
 import { navigateTo } from "@/state/router";
 import { useInspector } from "./inspector";
 import { PassCheckDialog } from "./pass-check";
@@ -90,6 +90,7 @@ const SEV_STYLE = {
 };
 
 export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert; showHistory?: boolean }) {
+  const session = useSession();
   const { state, actions } = useDemo();
   const now = useNow();
   const inspector = useInspector();
@@ -161,7 +162,7 @@ export function AttentionCard({ alert, showHistory = false }: { alert: OpsAlert;
           <p className="mt-0.5 text-[15px] text-ink-2">{alertDetail(alert, state, now)}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
             {alert.source && <span>{SOURCE_LABEL[alert.source]}</span>}
-            {(alert.source === "anonymous-sensors" || alert.source === "pass-requests") && <span className="rounded-full bg-canvas px-2 py-0.5 font-medium">Simulated AI</span>}
+            {(alert.source === "anonymous-sensors" || alert.source === "pass-requests") && <span className="rounded-full bg-canvas px-2 py-0.5 font-medium">{session.demo ? "Simulated AI" : "Automatic check"}</span>}
             {alert.status === "acknowledged" && <span className="font-medium text-ink-2">{askedStaff ? "Staff asked to check" : "Acknowledged"}</span>}
             {resolved && <span className="font-medium text-good-ink">Resolved{alert.resolutionNote ? ` · ${alert.resolutionNote}` : ""}</span>}
           </div>

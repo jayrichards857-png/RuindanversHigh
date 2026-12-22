@@ -203,7 +203,7 @@ const SCHOOLS = [
     }
     check(`All ${views.length} admin pages render`, broken.length === 0, broken.join(', '));
     await go(a, 'people');
-    check('People page in a demo school explains fixed accounts', (await body(a)).includes('three fixed fictional accounts'));
+    check('People page in a demo school explains fixed accounts', (await body(a)).includes('four fixed fictional accounts'));
   });
 
   let invite = '';

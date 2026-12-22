@@ -106,6 +106,8 @@ export interface DestinationPolicy {
   enabled: boolean;
   /** Display-name override set in Building management. */
   name?: string;
+  /** The same for where it is, e.g. "East hall, near Room 112". */
+  location?: string;
 }
 
 export interface Teacher {
@@ -116,6 +118,8 @@ export interface Teacher {
   subject: string;
   room: string;
   floor: FloorId;
+  /** No longer at the school. Kept so older passes still show their name. */
+  left?: boolean;
 }
 
 export interface Student {
@@ -123,7 +127,10 @@ export interface Student {
   firstName: string;
   lastName: string;
   grade: 9 | 10 | 11 | 12;
+  /** Homeroom. Empty when the school hasn't set one: the student then says whose class they are in. */
   teacherId: string;
+  /** No longer at the school. */
+  left?: boolean;
   /** Simulation only: restrooms this fictional student uses. */
   restroom?: "boys" | "girls" | "neutral";
 }
@@ -567,7 +574,11 @@ export interface Settings {
   privacy: PrivacySettings;
   /** Missing = the defaults in lib/sign-in-rules.ts. Real schools only. */
   signIn?: SignInRules;
+  /** What a new school has ticked off on its setup list. "hidden" = the list was put away. Real schools only. */
+  setupDone?: SetupMark[];
 }
+
+export type SetupMark = "school" | "schedule" | "places" | "rules" | "hidden";
 
 export interface SignInRules {
   idleMinutes: Record<Role, number>;

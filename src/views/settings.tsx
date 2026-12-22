@@ -9,7 +9,7 @@ import { PrivacySafeguards } from "@/components/facility";
 import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
-import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DISTRICT, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, bathroomGroups, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
+import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DISTRICT, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, bathroomGroups, classLine, findTeacher, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
 import { PERMISSION_GROUPS, describeSettingsChange } from "@/lib/settings-history";
 import { IDLE_CHOICES, TWO_STEP_TEXT, idleText, signInRules } from "@/lib/sign-in-rules";
 import { lingerMinutes } from "@/lib/zones";
@@ -99,6 +99,7 @@ function SaveBar({ dirty, onDiscard, onSave, error }: { dirty: boolean; onDiscar
 /* --------------------------------- General -------------------------------- */
 
 function SchoolInfo() {
+  const demo = useSession().demo;
   const { state } = useDemo();
   const g = state.settings.general;
   const save = useAuditedSave();
@@ -111,7 +112,7 @@ function SchoolInfo() {
         <Field label="School name">
           <TextInput value={d.schoolName} onChange={(e) => setD({ ...d, schoolName: e.target.value })} />
         </Field>
-        <Field label="Time zone" hint="Labels reports. The demo clock follows your device's clock.">
+        <Field label="Time zone" hint={demo ? "Labels reports. The demo clock follows your device's clock." : "Passes, class periods and reports use this time."}>
           <Select value={d.timezone} onChange={(e) => setD({ ...d, timezone: e.target.value })}>
             {TIMEZONES.map((z) => (
               <option key={z} value={z}>
@@ -145,8 +146,7 @@ function SchoolInfo() {
           </div>
         ))}
         <div className="text-xs text-ink-3 sm:col-span-2">
-          Every pass, alert, audit entry and setting in this demo is stored under school ID <span className="font-mono">{SCHOOL.id}</span>, so another school&apos;s data
-          would stay separate. Only one school is configured in this prototype.
+          Every pass, alert, history entry and setting is stored under school ID <span className="font-mono">{SCHOOL.id}</span>. {demo ? "Each demo school has its own." : "Another school can never see or change it."}
         </div>
       </dl>
       <SaveBar
@@ -437,6 +437,7 @@ function RulesCategory() {
 
 /** Occupancy-based automatic bathroom approval: the central rule of the request flow. */
 export function AutoApprovalCard() {
+  const demo = useSession().demo;
   const { state } = useDemo();
   const save = useAuditedSave();
   const base = state.settings.autoApproval;
@@ -507,7 +508,7 @@ export function AutoApprovalCard() {
         />
       </div>
       <p className="mt-2 text-xs text-ink-3">
-        Occupancy counts in this demo are simulated. With real doorway sensors, accuracy depends on the hardware and how it is installed.
+        {demo ? "Occupancy counts in this demo are simulated. With real" : "With"} doorway sensors, accuracy depends on the hardware and how it is installed.
       </p>
       <SaveBar
         dirty={dirty}
@@ -699,6 +700,7 @@ function PermissionsCategory() {
 /* --------------------------------- Privacy -------------------------------- */
 
 function PrivacyCategory() {
+  const demo = useSession().demo;
   const { state, actions } = useDemo();
   const p = state.settings.privacy;
   const perms = state.settings.permissions;
@@ -739,14 +741,14 @@ function PrivacyCategory() {
           <Row label="Pass records" description="Requests, approvals, returns and their history.">
             <NumberStepper label="Pass record retention" value={d.pass} min={30} max={730} step={30} suffix="days" onChange={(v) => setD({ ...d, pass: v })} />
           </Row>
-          <Row label="Anonymous entrance events" description="Individual entry and exit counts. Hourly totals are kept for analytics.">
+          <Row label="Anonymous entrance events" description="Single entry and exit counts at a doorway, without names.">
             <NumberStepper label="Anonymous event retention" value={d.events} min={1} max={168} suffix="hours" onChange={(v) => setD({ ...d, events: v })} />
           </Row>
           <Row label="Change history" description="Staff actions on passes, policies and settings.">
             <NumberStepper label="Audit retention" value={d.audit} min={1} max={10} suffix="years" onChange={(v) => setD({ ...d, audit: v })} />
           </Row>
         </div>
-        <p className="mt-2 text-xs text-ink-3">The demo holds a single school day, so these values are stored and shown, but no records age out during a session.</p>
+        <p className="mt-2 text-xs text-ink-3">{demo ? "The demo holds a single school day, so these values are stored and shown, but no records age out during a session." : "Older records are deleted automatically, once an hour. Deleted records can't be brought back."}</p>
         <SaveBar
           dirty={dirty}
           onDiscard={() => setD(base)}
@@ -957,12 +959,11 @@ function ProfileCard() {
   let title: string;
   if (state.role === "student") {
     const st = getStudent(PERSONA.studentId);
-    const t = getTeacher(st.teacherId);
     title = "Student profile";
     rows = [
       ["Name", `${st.firstName} ${st.lastName}`],
       ["Grade", String(st.grade)],
-      ["Current class", `${t.subject}, ${t.displayName}, ${t.room}`],
+      ["Homeroom", classLine(findTeacher(st.teacherId))],
       ["School", state.settings.general.schoolName],
     ];
   } else if (state.role === "teacher") {

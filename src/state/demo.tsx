@@ -51,7 +51,7 @@ export interface DemoActions {
   setRole: (role: Role) => void;
   /** The person acting in the current role (substitute names apply during coverage). */
   actor: () => Actor;
-  requestPass: (destinationId: string, reason: string, note?: string, urgent?: boolean) => void;
+  requestPass: (destinationId: string, reason: string, note?: string, urgent?: boolean, teacherId?: string) => void;
   approve: (passId: string, opts?: { override?: boolean; reason?: string }) => void;
   deny: (passId: string, reason: string) => void;
   requestInfo: (passId: string, question: string) => void;
@@ -223,7 +223,7 @@ function buildActions(ref: DepsHolder): DemoActions {
     actor,
     setRole: d.setRole,
     reset: d.reset,
-    requestPass: (destinationId, reason, note, urgent) => {
+    requestPass: (destinationId, reason, note, urgent, teacherId) => {
       const t = d.now();
       d.exec(
         [
@@ -231,6 +231,7 @@ function buildActions(ref: DepsHolder): DemoActions {
             type: "REQUEST",
             now: t,
             studentId: PERSONA.studentId,
+            teacherId,
             destinationId,
             reason,
             note,
@@ -239,7 +240,7 @@ function buildActions(ref: DepsHolder): DemoActions {
             occupancy: d.readings()[destinationId as FacilityId],
           },
         ],
-        { type: "request-pass", destinationId, reason, note, urgent },
+        { type: "request-pass", destinationId, teacherId, reason, note, urgent },
       );
     },
     approve: (passId, opts) =>
@@ -626,6 +627,8 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   const [snap, setSnap] = useState(initial);
   const [state, setState] = useState(initial.state);
   const [notice, setNotice] = useState<string | null>(null);
+  /** When the last good copy came, once the connection is lost. */
+  const [lostSince, setLostSince] = useState<number | null>(null);
   const [initialSkew] = useState(() => initial.serverNow - Date.now());
   const skewRef = useRef(initialSkew);
   const stateRef = useRef(state);
@@ -670,6 +673,10 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
   useEffect(() => {
     let stop = false;
     let last = Date.now();
+    let good = Date.now();
+    let failed = 0;
+    // One miss is nothing. Two in a row, or the browser saying so, is a lost connection.
+    const missed = () => ++failed >= 2 && setLostSince(good);
     const tick = async () => {
       if (stop || document.visibilityState === "hidden" || pending.current > 0) return;
       const { session, state: seen } = snapRef.current;
@@ -680,6 +687,10 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
       try {
         const r = await api<{ snapshot?: Snapshot; version?: string; unchanged?: boolean; serverNow?: number }>("/api/state", undefined, have.current ? { "x-realpass-have": have.current } : undefined);
         if (stop) return;
+        if (r.status >= 500) return void missed();
+        failed = 0;
+        good = Date.now();
+        setLostSince(null);
         // A poll that overlapped a change says nothing reliable; the next one will.
         if (started !== epoch.current || pending.current > 0) return;
         if (r.status === 401) return exitRef.current(ENDED);
@@ -689,7 +700,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
         if (r.data.unchanged) skewRef.current = r.data.serverNow! - Date.now();
         else if (r.data.snapshot) accept(r.data.snapshot, r.data.version);
       } catch {
-        /* offline for a moment: keep showing the last copy */
+        if (!stop) missed(); // keep showing the last copy
       }
     };
     const id = window.setInterval(tick, POLL_MS);
@@ -698,10 +709,15 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
       if (document.visibilityState === "visible") void tick();
     };
     document.addEventListener("visibilitychange", onVisible);
+    const onOffline = () => setLostSince(good);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onVisible);
     return () => {
       stop = true;
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onVisible);
     };
   }, [accept]);
 
@@ -802,8 +818,18 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
     <Providers state={state} actions={actions} now={now} views={views} controls={controls} session={session} zones={snap.sim.zones ?? null}>
       {children}
       <SyncNotice message={notice} onClose={() => setNotice(null)} />
+      {lostSince !== null && <LostNotice since={lostSince} />}
       {snap.session.idleMinutes > 0 && <IdleNotice minutes={snap.session.idleMinutes} />}
     </Providers>
+  );
+}
+
+/** What is on the screen may be out of date, and nobody should have to guess that. */
+function LostNotice({ since }: { since: number }) {
+  return (
+    <div role="status" className="fixed inset-x-3 top-3 z-[70] mx-auto max-w-lg rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-ink shadow-lg">
+      <strong>Not connected.</strong> You&apos;re seeing RealPass as it was at {new Date(since).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. Changes can&apos;t be saved right now. Trying again…
+    </div>
   );
 }
 

@@ -19,10 +19,10 @@ import { Avatar, Badge, Button, Card, EmptyState, NumberStepper, PageHeader, Pas
 import { formatClock, formatMinutes, formatRelative, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs } from "@/lib/passes";
 import { EXCEPTION_META, OPERATIONAL_LABEL, activeExceptions, classLimitFor, exceptionSummary, operationalStatus, passLimitMin, thresholds, type OperationalStatus } from "@/lib/policy";
-import { PERSONA, STUDENTS, SUBSTITUTES, getDestination, getTeacher } from "@/lib/school";
+import { PERSONA, STUDENTS, SUBSTITUTES, currentStudents, getDestination, getTeacher } from "@/lib/school";
 import type { Pass, View } from "@/lib/types";
 import { useCapabilities } from "@/state/capabilities";
-import { useDemo, useNow } from "@/state/demo";
+import { useDemo, useNow, useSession } from "@/state/demo";
 import { ActiveAnnouncements } from "@/views/announcements";
 import { EmptyBoard, Greeting, PassTile, RequestTile, SectionTitle, TileGrid } from "@/components/board";
 
@@ -32,7 +32,7 @@ function useClass() {
   const { state } = useDemo();
   const now = useNow();
   const teacher = getTeacher(PERSONA.teacherId);
-  const roster = STUDENTS.filter((s) => s.teacherId === teacher.id);
+  const roster = currentStudents().filter((s) => s.teacherId === teacher.id);
   const passes = state.passes.filter((p) => p.teacherId === teacher.id);
   const pending = passes.filter((p) => p.status === "pending").sort((a, b) => a.requestedAt - b.requestedAt);
   const active = passes.filter((p) => p.status === "active").sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
@@ -172,6 +172,7 @@ function studentLabel(p: Pass) {
 type Tab = "requests" | "out" | "log";
 
 export function TeacherPassesView() {
+  const session = useSession();
   const { now, teacher, pending, active, today, limit } = useClass();
   const [tab, setTab] = useState<Tab>("requests");
 
@@ -226,7 +227,7 @@ export function TeacherPassesView() {
         </Card>
       )}
 
-      <p className="mt-4 text-xs text-ink-3">Times use the simulated school clock ({formatClock(now)}).</p>
+      <p className="mt-4 text-xs text-ink-3">Times use the {session.demo ? "simulated " : ""}school clock ({formatClock(now)}).</p>
     </>
   );
 }

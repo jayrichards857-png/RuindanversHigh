@@ -11,12 +11,13 @@ const FACILITY_IDS = ["b1-boys", "b1-girls", "b2-boys", "b2-girls", "b3-boys", "
 const SETTINGS_KEYS: (keyof Settings)[] = [
   "autoApproval", "autoDecideSeconds", "pendingExpiryMinutes", "backgroundActivity", "cameraFeedRunning", "simulationPaused", "aiAlerts",
   "classPassLimit", "classLimits", "maxSchoolwidePasses", "busyThresholdPct", "congestedThresholdPct", "facilityCapacity", "policies",
-  "escalation", "periodRules", "gradeRules", "schedule", "general", "permissions", "privacy", "lingerMinutes", "signIn",
+  "escalation", "periodRules", "gradeRules", "schedule", "general", "permissions", "privacy", "lingerMinutes", "signIn", "setupDone",
 ];
 const ESCALATION = ["reminderBeforeMin", "overdueGraceMin", "unresolvedAfterMin", "returnConfirmMin"];
 const PERIODS = ["first", "morning", "lunch", "afternoon", "passing", "dismissal"];
 const ROLES = ["student", "teacher", "monitor", "admin"];
 const GRADES = ["9", "10", "11", "12"];
+const SETUP_MARKS = ["school", "schedule", "places", "rules", "hidden"];
 const WEEKDAYS = ["1", "2", "3", "4", "5"];
 const PERMISSIONS = ["teacherSetClassLimit", "teacherGrantExtensions", "teacherEndPasses", "teacherSeeOccupancy", "substituteApprove", "substituteViewHistory", "studentSelfReturn", "studentSeeOccupancy"];
 
@@ -38,7 +39,7 @@ export function checkPatchKeys(patch: Record<string, unknown>) {
 }
 
 export function validatePolicy(p: unknown, name: string) {
-  const o = obj(p, name, ["timeLimitMin", "maxConcurrent", "approval", "status", "statusReason", "statusUntil", "enabled", "name"]);
+  const o = obj(p, name, ["timeLimitMin", "maxConcurrent", "approval", "status", "statusReason", "statusUntil", "enabled", "name", "location"]);
   num(o, "timeLimitMin", { min: 1, max: 120 });
   num(o, "maxConcurrent", { min: 0, max: 200, int: true });
   oneOf(o, "approval", ["teacher", "auto"] as const);
@@ -47,6 +48,7 @@ export function validatePolicy(p: unknown, name: string) {
   num(o, "statusUntil", { min: 0, optional: true });
   bool(o, "enabled", false);
   str(o, "name", { max: 80, optional: true });
+  str(o, "location", { max: 80, optional: true });
 }
 
 export function validateSettings(input: unknown): Settings {
@@ -138,5 +140,6 @@ export function validateSettings(input: unknown): Settings {
     for (const k of ROLES) num(idle, k, { min: 5, max: 720, int: true, optional: true }); // missing = the default
     oneOf(si, "twoStep", ["off", "admins", "staff"] as const);
   }
+  if (s.setupDone !== undefined && !(Array.isArray(s.setupDone) && s.setupDone.length <= SETUP_MARKS.length && s.setupDone.every((x) => SETUP_MARKS.includes(x)))) fail("setupDone is not valid");
   return s as unknown as Settings;
 }

@@ -2,10 +2,11 @@
 
 import { Megaphone, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { PlaceOptions } from "@/components/destination";
 import { Field, Select, TextArea, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, PageHeader, Segmented, cx, type Tone } from "@/components/ui";
 import { formatClock, formatRelative, formatShortDay } from "@/lib/format";
-import { DESTINATIONS, getDestination } from "@/lib/school";
+import { getDestination } from "@/lib/school";
 import type { Announcement } from "@/lib/types";
 import { useDemo, useNow } from "@/state/demo";
 
@@ -114,11 +115,7 @@ export function AnnouncementsView() {
               <Field label="Related destination">
                 <Select value={destinationId} onChange={(e) => setDestinationId(e.target.value)}>
                   <option value="">None</option>
-                  {DESTINATIONS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
+                  <PlaceOptions />
                 </Select>
               </Field>
               <Field label="Expires after" hint={`Until ${formatClock(expiresAt)}`}>

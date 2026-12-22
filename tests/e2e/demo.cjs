@@ -177,6 +177,10 @@ const { check, finish } = suite('demo');
     check('Closing from Manage updates the table', (await page.locator('tr', { hasText: "Third-floor girls' bathroom" }).first().innerText()).includes('Closed'));
     await role('Student');
     await go('dashboard');
+    for (const [group, word, n] of [["Boys' bathrooms", "boys'", 3], ["Girls' bathrooms", "girls'", 3], ['All-gender bathrooms', 'gender-neutral', 1]]) {
+      const names = await page.getByRole('region', { name: group }).getByRole('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+      check('Student home: ' + group, names.length === n && names.every((x) => x.includes(word)), names.join(' | '));
+    }
     check('Students see the bathroom as closed', (await page.getByRole('button', { name: /Third-floor girls' bathroom, closed/ }).count()) > 0);
     await role('Administrator');
     await go('bathroom-intelligence');
@@ -193,6 +197,9 @@ const { check, finish } = suite('demo');
     for (const c of ['CAM-1E', 'CAM-2E', 'CAM-3E']) check(`Camera panel ${c}`, (await page.locator(`article[aria-label^="${c}"] svg[role="img"]`).count()) === 1);
     check('Interiors labeled NOT MONITORED', (await page.locator('svg text', { hasText: 'MONITORED' }).count()) >= 7);
     check('7 bathrooms in the table', (await page.locator('section[aria-labelledby="now-h"] tbody tr th[scope="row"]').count()) === 7);
+    const order = await page.locator('section[aria-labelledby="now-h"] tbody th').evaluateAll((els) => els.map((e) => (e.scope === 'rowgroup' ? '# ' : '') + e.textContent));
+    check('Bathrooms are separated by gender', order.filter((t) => t.startsWith('# ')).join() === "# Boys' bathrooms,# Girls' bathrooms,# All-gender bathrooms"
+      && order.slice(1, 4).every((t) => /boys'/.test(t)) && order.slice(5, 8).every((t) => /girls'/.test(t)) && /gender-neutral/.test(order[9]), order.join(' | ').slice(0, 300));
     check('Sensor accuracy shown', (await page.getByText(/(High|Medium|Low) accuracy|Not enough data/).count()) >= 7);
     let seen = 0;
     for (let i = 0; i < 20 && !seen; i++) { seen = await page.locator('.cam-marker').count(); if (!seen) await wait(1000); }

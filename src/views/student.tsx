@@ -17,15 +17,15 @@ import {
   TicketPlus,
   Timer,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { DestinationAvailability } from "@/components/destination";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { DestinationAvailability, GroupHeading, GroupRow } from "@/components/destination";
 import { DigitalPass, DestinationIcon, PassHistoryTable, PendingRequestCard } from "@/components/passes";
 import { Badge, Button, Card, EmptyState, PageHeader, PassStatusBadge, Segmented, StatTile, cx } from "@/components/ui";
 import { formatClock, formatMinutes, formatRelative, isSameDay } from "@/lib/format";
 import { currentPassFor, displayStatus, elapsedMs, latestPassFor, type PassDisplayStatus } from "@/lib/passes";
 import { EXCEPTION_META, activeExceptions, exceptionSummary, isClosureBlock, resolvePolicy } from "@/lib/policy";
 import { PERIOD_CATEGORY_LABEL, activeSchedule, blockAt, formatMinuteOfDay } from "@/lib/schedule";
-import { DESTINATIONS, FACILITIES, GENDER_LABEL, PERSONA, REASONS, getDestination, getFacility, getStudent, getTeacher } from "@/lib/school";
+import { DESTINATIONS, FACILITIES, PERSONA, REASONS, getDestination, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
 import type { Destination, PeriodCategory, View } from "@/lib/types";
 import { bathroomDecision, type AutoDecision } from "@/lib/auto-approval";
 import { useCapabilities } from "@/state/capabilities";
@@ -58,7 +58,9 @@ export function StudentDashboard({ onNavigate }: Nav) {
   const latest = latestPassFor(state, student.id);
   const coverage = state.coverage.find((c) => c.teacherId === teacher.id);
   const today = state.passes.filter((p) => p.studentId === student.id && isSameDay(p.requestedAt, now)).sort((a, b) => b.requestedAt - a.requestedAt);
-  const offered = DESTINATIONS.filter((d) => state.settings.policies[d.id]?.enabled);
+  const places = placeGroups(DESTINATIONS.filter((d) => state.settings.policies[d.id]?.enabled));
+  const bathrooms = places.filter((g) => g.key !== "other");
+  const others = places.filter((g) => g.key === "other");
   const pick = (id: string) => {
     setPrefillDestination(id);
     onNavigate("request-pass");
@@ -93,29 +95,28 @@ export function StudentDashboard({ onNavigate }: Nav) {
           {latest && latest.requestedAt >= state.sessionStart && <OutcomeNotice passId={latest.id} onNavigate={onNavigate} />}
           <SectionTitle>Where do you need to go?</SectionTitle>
           <div className="space-y-5">
-            <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">Bathrooms</h3>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-                {offered
-                  .filter((d) => d.kind === "bathroom")
-                  .sort((x, y) => x.floor - y.floor)
-                  .map((d) => (
-                    <DestinationTile key={d.id} d={d} onPick={() => pick(d.id)} />
-                  ))}
-              </div>
-            </div>
-            {offered.some((d) => d.kind !== "bathroom") && (
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">Other places</h3>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-                  {offered
-                    .filter((d) => d.kind !== "bathroom")
-                    .map((d) => (
+            <div className="grid gap-5 xl:grid-cols-(--groups) xl:gap-3" style={{ "--groups": bathrooms.map((g) => `minmax(0,${g.places.length}fr)`).join(" ") } as CSSProperties}>
+              {bathrooms.map((g) => (
+                <section key={g.key} aria-label={g.label}>
+                  <GroupHeading>{g.label}</GroupHeading>
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3 xl:grid-cols-(--tiles)" style={{ "--tiles": `repeat(${g.places.length}, minmax(0,1fr))` } as CSSProperties}>
+                    {g.places.map((d) => (
                       <DestinationTile key={d.id} d={d} onPick={() => pick(d.id)} />
                     ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+            {others.map((g) => (
+              <section key={g.key} aria-label={g.label}>
+                <GroupHeading>{g.label}</GroupHeading>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+                  {g.places.map((d) => (
+                    <DestinationTile key={d.id} d={d} onPick={() => pick(d.id)} />
+                  ))}
                 </div>
-              </div>
-            )}
+              </section>
+            ))}
           </div>
           <button type="button" onClick={() => onNavigate("request-pass")} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-crit-ink hover:underline">
             <Siren className="size-4" aria-hidden /> Feeling unwell or an emergency? Get urgent access
@@ -207,19 +208,18 @@ function DestinationTile({ d, onPick }: { d: Destination; onPick: () => void }) 
       type="button"
       onClick={onPick}
       aria-label={`${d.name}${closed ? ", closed" : ""}. Request a pass`}
-      className="group flex min-w-0 flex-col items-center rounded-2xl p-4 text-center text-white shadow-[0_2px_6px_rgba(16,37,79,0.12)] transition-transform hover:-translate-y-0.5"
+      className="group flex min-w-0 flex-col items-center rounded-2xl px-2 py-4 text-center text-white shadow-[0_2px_6px_rgba(16,37,79,0.12)] transition-transform hover:-translate-y-0.5"
       style={{ background: color }}
     >
       <span className="grid size-14 place-items-center rounded-full bg-white shadow-sm" style={{ color }}>
         <DestinationIcon id={d.id} className="size-7" />
       </span>
-      <span className="mt-3 w-full truncate text-[15px] font-bold">{d.kind === "bathroom" ? (d.gender === "neutral" ? "All-gender" : GENDER_LABEL[d.gender ?? "neutral"]) : d.shortName}</span>
+      <span className="mt-3 w-full truncate text-[15px] font-bold">{d.kind === "bathroom" ? `Floor ${d.floor}` : d.shortName}</span>
       <span className="text-[13px] text-white/90">
-        {d.kind === "bathroom" && `Floor ${d.floor} · `}
         {resolvePolicy(state, student.id, d.id, now).timeLimitMin} min
       </span>
-      <span className="mt-2 max-w-full rounded-full bg-white px-2.5 py-1">
-        <DestinationAvailability id={d.id} />
+      <span className="mt-2 max-w-full rounded-2xl bg-white px-2.5 py-1 max-sm:px-1.5">
+        <DestinationAvailability id={d.id} centered />
       </span>
     </button>
   );
@@ -390,39 +390,46 @@ export function RequestPassView({ onNavigate }: Nav) {
           </div>
 
           <Card title="1. Choose a destination">
-            <div role="radiogroup" aria-label="Destination" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {offered.map((d) => {
-                const selected = d.id === destId;
-                const pol = policies[d.id];
-                const closed = pol.requestBlocks.some(isClosureBlock);
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    aria-disabled={closed}
-                    onClick={() => {
-                      setDestId(d.id);
-                      if (!dest || getDestination(d.id).kind !== dest.kind) setReason(null);
-                    }}
-                    className={cx(
-                      "flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors",
-                      selected ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20" : closed ? "border-line bg-canvas/70" : "border-line bg-white hover:border-brand-300",
-                    )}
-                  >
-                    <span className="flex items-center justify-between">
-                      <span className={cx("grid size-10 place-items-center rounded-xl", selected ? "bg-brand-600 text-white" : "bg-canvas text-ink-2")}>
-                        <DestinationIcon id={d.id} className="size-5" />
-                      </span>
-                      <span className="text-xs font-medium text-ink-3">Floor {d.floor}</span>
-                    </span>
-                    <span className="text-sm font-semibold text-ink">{d.name}</span>
-                    <span className="text-xs text-ink-3">{d.location}</span>
-                    <DestinationAvailability id={d.id} showLimit limitMin={pol.timeLimitMin} />
-                  </button>
-                );
-              })}
+            <div role="radiogroup" aria-label="Destination" className="space-y-5">
+              {placeGroups(offered).map((g) => (
+                <div key={g.key}>
+                  <GroupHeading>{g.label}</GroupHeading>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {g.places.map((d) => {
+                      const selected = d.id === destId;
+                      const pol = policies[d.id];
+                      const closed = pol.requestBlocks.some(isClosureBlock);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          aria-disabled={closed}
+                          onClick={() => {
+                            setDestId(d.id);
+                            if (!dest || getDestination(d.id).kind !== dest.kind) setReason(null);
+                          }}
+                          className={cx(
+                            "flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors",
+                            selected ? "border-brand-600 bg-brand-50 ring-2 ring-brand-600/20" : closed ? "border-line bg-canvas/70" : "border-line bg-white hover:border-brand-300",
+                          )}
+                        >
+                          <span className="flex items-center justify-between">
+                            <span className={cx("grid size-10 place-items-center rounded-xl", selected ? "bg-brand-600 text-white" : "bg-canvas text-ink-2")}>
+                              <DestinationIcon id={d.id} className="size-5" />
+                            </span>
+                            <span className="text-xs font-medium text-ink-3">Floor {d.floor}</span>
+                          </span>
+                          <span className="text-sm font-semibold text-ink">{d.name}</span>
+                          <span className="text-xs text-ink-3">{d.location}</span>
+                          <DestinationAvailability id={d.id} showLimit limitMin={pol.timeLimitMin} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
             {closure && (
               <p className="mt-4 flex items-start gap-2 rounded-xl border border-crit/30 bg-crit-bg/60 p-3.5 text-sm text-ink">
@@ -667,24 +674,29 @@ export function GuidelinesView({ onNavigate }: Nav) {
                   </tr>
                 </thead>
                 <tbody>
-                  {offered.map((d) => {
-                    const p = resolvePolicy(state, student.id, d.id, now);
-                    return (
-                      <tr key={d.id} className="border-t border-line">
-                        <td className="py-2.5 pr-3 font-medium text-ink">
-                          <span className="inline-flex items-center gap-2">
-                            <DestinationIcon id={d.id} className="size-4 text-ink-3" />
-                            {d.name}
-                          </span>
-                        </td>
-                        <td className="tabular py-2.5 pr-3 text-ink">{p.timeLimitMin} min</td>
-                        <td className="py-2.5 pr-3 text-ink-2">{p.accommodation ? "Starts immediately" : p.approval === "auto" ? "Automatic" : "Teacher"}</td>
-                        <td className="py-2.5">
-                          <DestinationAvailability id={d.id} />
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {placeGroups(offered).map((g) => (
+                    <Fragment key={g.key}>
+                      <GroupRow label={g.label} colSpan={4} className="px-2" />
+                      {g.places.map((d) => {
+                        const p = resolvePolicy(state, student.id, d.id, now);
+                        return (
+                          <tr key={d.id} className="border-t border-line">
+                            <td className="py-2.5 pr-3 font-medium text-ink">
+                              <span className="inline-flex items-center gap-2">
+                                <DestinationIcon id={d.id} className="size-4 text-ink-3" />
+                                {d.name}
+                              </span>
+                            </td>
+                            <td className="tabular py-2.5 pr-3 text-ink">{p.timeLimitMin} min</td>
+                            <td className="py-2.5 pr-3 text-ink-2">{p.accommodation ? "Starts immediately" : p.approval === "auto" ? "Automatic" : "Teacher"}</td>
+                            <td className="py-2.5">
+                              <DestinationAvailability id={d.id} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
                 </tbody>
               </table>
             </div>

@@ -7,7 +7,7 @@ import { useToast } from "@/components/overlay";
 import { Badge, Card, PageHeader, Segmented, cx } from "@/components/ui";
 import { BLOCKS, historyBefore, quantile, type DayRecord } from "@/lib/analytics";
 import { formatNumber } from "@/lib/format";
-import { BATHROOM_IDS, DEFAULT_CAPACITY, FACILITIES, getDestination } from "@/lib/school";
+import { BATHROOM_IDS, DEFAULT_CAPACITY, getDestination, getFacility } from "@/lib/school";
 import type { DestinationKind } from "@/lib/types";
 import { useNow } from "@/state/demo";
 
@@ -248,7 +248,8 @@ function TrendPasses({ days, weekly }: { days: DayRecord[]; weekly: boolean }) {
 }
 
 function PeakHeatmap({ days }: { days: DayRecord[] }) {
-  const values = FACILITIES.map((f) => BLOCKS.map((_, i) => (mean(days.map((d) => d.occByBlock[f.id][i])) / DEFAULT_CAPACITY[f.id]) * 100));
+  const rooms = BATHROOM_IDS.map(getFacility); // boys', girls', all-gender
+  const values = rooms.map((f) => BLOCKS.map((_, i) => (mean(days.map((d) => d.occByBlock[f.id][i])) / DEFAULT_CAPACITY[f.id]) * 100));
   return (
     <ChartCard
       title="Peak congestion periods"
@@ -256,12 +257,12 @@ function PeakHeatmap({ days }: { days: DayRecord[] }) {
       action={<SourceBadge kind="facility" />}
       table={{
         columns: [{ key: "f", label: "Facility" }, ...BLOCKS.map((b) => ({ key: b.id, label: b.short, align: "right" as const }))],
-        rows: FACILITIES.map((f, i) => ({ f: f.name, ...Object.fromEntries(BLOCKS.map((b, j) => [b.id, `${values[i][j].toFixed(0)}%`])) })),
+        rows: rooms.map((f, i) => ({ f: f.name, ...Object.fromEntries(BLOCKS.map((b, j) => [b.id, `${values[i][j].toFixed(0)}%`])) })),
       }}
       footnote="Darker cells are busier. Lunch and the end of each period drive the peaks."
     >
       <Heatmap
-        rows={FACILITIES.map((f) => ({ id: f.id, label: getDestination(f.id).shortName, short: getDestination(f.id).shortName }))}
+        rows={rooms.map((f) => ({ id: f.id, label: getDestination(f.id).shortName, short: getDestination(f.id).shortName }))}
         cols={BLOCKS.map((b) => b.short)}
         values={values}
         format={(v) => `${Math.round(v)}%`}

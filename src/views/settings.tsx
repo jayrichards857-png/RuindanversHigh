@@ -1,13 +1,14 @@
 "use client";
 
 import { Building, CalendarClock, Cctv, CircleCheck, ClipboardList, FlaskConical, GraduationCap, Lock, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Trash2, Users } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { ChangeList } from "@/components/change-list";
+import { GroupHeading, GroupRow } from "@/components/destination";
 import { PrivacySafeguards } from "@/components/facility";
 import { Field, Select, TextInput, useConfirm, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, cx, FloorDot, NumberStepper, PageHeader, Segmented, Toggle } from "@/components/ui";
-import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DESTINATIONS, DISTRICT, FACILITIES, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, getStudent, getTeacher } from "@/lib/school";
+import { ADMIN_STAFF, CAMERAS, DEFAULT_CAPACITY, DISTRICT, HALLWAY_ZONES, PERSONA, SCHOOL, SUBSTITUTES, bathroomGroups, getFacility, getStudent, getTeacher, placeGroups } from "@/lib/school";
 import { PERMISSION_GROUPS, describeSettingsChange } from "@/lib/settings-history";
 import { lingerMinutes } from "@/lib/zones";
 import { LingerLimit } from "./hallways";
@@ -394,23 +395,28 @@ function RulesCategory() {
               </tr>
             </thead>
             <tbody>
-              {DESTINATIONS.map((d) => {
-                const p = s.policies[d.id];
-                return (
-                  <tr key={d.id} className="border-t border-line">
-                    <td className="py-2">
-                      <span className="flex items-center gap-2 font-medium text-ink">
-                        <DestinationIcon id={d.id} className="size-4 text-ink-3" />
-                        {d.name}
-                        {!p.enabled && <Badge tone="muted">Not offered</Badge>}
-                      </span>
-                    </td>
-                    <td className="tabular py-2 text-right">{p.timeLimitMin} min</td>
-                    <td className="tabular py-2 text-right">{p.maxConcurrent}</td>
-                    <td className="py-2 pl-4">{p.approval === "teacher" ? "Teacher approves" : "Automatic"}</td>
-                  </tr>
-                );
-              })}
+              {placeGroups().map((g) => (
+                <Fragment key={g.key}>
+                  <GroupRow label={g.label} colSpan={4} className="px-2" />
+                  {g.places.map((d) => {
+                    const p = s.policies[d.id];
+                    return (
+                      <tr key={d.id} className="border-t border-line">
+                        <td className="py-2">
+                          <span className="flex items-center gap-2 font-medium text-ink">
+                            <DestinationIcon id={d.id} className="size-4 text-ink-3" />
+                            {d.name}
+                            {!p.enabled && <Badge tone="muted">Not offered</Badge>}
+                          </span>
+                        </td>
+                        <td className="tabular py-2 text-right">{p.timeLimitMin} min</td>
+                        <td className="tabular py-2 text-right">{p.maxConcurrent}</td>
+                        <td className="py-2 pl-4">{p.approval === "teacher" ? "Teacher approves" : "Automatic"}</td>
+                      </tr>
+                    );
+                  })}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>
@@ -540,15 +546,24 @@ function FacilitiesCategory() {
   return (
     <div className="space-y-6">
       <Card title="Bathroom capacity and congestion" subtitle="Used by the anonymous occupancy estimates, alerts and availability levels" icon={Cctv}>
-        <div className="divide-y divide-line">
-          {FACILITIES.map((f) => (
-            <Row key={f.id} label={f.name} description={`Estimated safe occupancy · default ${DEFAULT_CAPACITY[f.id]}`}>
-              <span className="flex items-center gap-3">
-                <FloorDot floor={f.floor} />
-                <NumberStepper label={`${f.name} capacity`} value={d.cap[f.id]} min={1} max={16} suffix={d.cap[f.id] === 1 ? "person" : "people"} onChange={(v) => setD({ ...d, cap: { ...d.cap, [f.id]: v } })} />
-              </span>
-            </Row>
+        <div className="space-y-5">
+          {bathroomGroups().map((g) => (
+            <section key={g.key} aria-label={g.label}>
+              <GroupHeading>{g.label}</GroupHeading>
+              <div className="divide-y divide-line border-t border-line">
+                {g.ids.map(getFacility).map((f) => (
+                  <Row key={f.id} label={f.name} description={`Estimated safe occupancy · default ${DEFAULT_CAPACITY[f.id]}`}>
+                    <span className="flex items-center gap-3">
+                      <FloorDot floor={f.floor} />
+                      <NumberStepper label={`${f.name} capacity`} value={d.cap[f.id]} min={1} max={16} suffix={d.cap[f.id] === 1 ? "person" : "people"} onChange={(v) => setD({ ...d, cap: { ...d.cap, [f.id]: v } })} />
+                    </span>
+                  </Row>
+                ))}
+              </div>
+            </section>
           ))}
+        </div>
+        <div className="mt-5 divide-y divide-line border-t border-line">
           <Row label="Busy threshold" description="Utilization at which a bathroom is marked busy.">
             <NumberStepper label="Busy threshold" value={d.busy} min={20} max={d.congested - 5} step={5} suffix="%" onChange={(v) => setD({ ...d, busy: v })} />
           </Row>
@@ -578,22 +593,29 @@ function FacilitiesCategory() {
           </Button>
         }
       >
-        <ul className="divide-y divide-line text-sm">
-          {DESTINATIONS.map((x) => {
-            const p = s.policies[x.id];
-            return (
-              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <span className="flex items-center gap-2 font-medium text-ink">
-                  <DestinationIcon id={x.id} className="size-4 text-ink-3" />
-                  {x.name}
-                </span>
-                <Badge tone={!p.enabled ? "muted" : p.status === "available" ? "good" : p.status === "closed" ? "crit" : "warn"}>
-                  {!p.enabled ? "Not offered" : p.status === "available" ? "Available" : p.status === "closed" ? "Closed" : "Temporarily unavailable"}
-                </Badge>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="space-y-5">
+          {placeGroups().map((g) => (
+            <section key={g.key} aria-label={g.label}>
+              <GroupHeading>{g.label}</GroupHeading>
+              <ul className="divide-y divide-line border-t border-line text-sm">
+                {g.places.map((x) => {
+                  const p = s.policies[x.id];
+                  return (
+                    <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <span className="flex items-center gap-2 font-medium text-ink">
+                        <DestinationIcon id={x.id} className="size-4 text-ink-3" />
+                        {x.name}
+                      </span>
+                      <Badge tone={!p.enabled ? "muted" : p.status === "available" ? "good" : p.status === "closed" ? "crit" : "warn"}>
+                        {!p.enabled ? "Not offered" : p.status === "available" ? "Available" : p.status === "closed" ? "Closed" : "Temporarily unavailable"}
+                      </Badge>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       </Card>
     </div>
   );

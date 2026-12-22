@@ -171,7 +171,25 @@ export const DESTINATIONS: Destination[] = [
   { id: "counseling", name: "Counseling center", shortName: "Counseling", kind: "counseling", floor: 1, location: "Student services, Room 110" },
 ];
 
-export const BATHROOM_IDS = DESTINATIONS.filter((d) => d.kind === "bathroom").map((d) => d.id) as FacilityId[];
+export type PlaceGroup = "boys" | "girls" | "neutral" | "other";
+export const PLACE_GROUP_LABEL: Record<PlaceGroup, string> = { boys: "Boys' bathrooms", girls: "Girls' bathrooms", neutral: "All-gender bathrooms", other: "Other places" };
+
+/**
+ * The one place that decides how bathrooms are separated: boys', girls',
+ * all-gender, then everything that is not a bathroom. Every list, table and
+ * menu uses this. Empty groups are left out.
+ */
+export function placeGroups(list: Destination[] = DESTINATIONS): { key: PlaceGroup; label: string; places: Destination[] }[] {
+  const groupOf = (d: Destination): PlaceGroup => (d.kind === "bathroom" ? (d.gender ?? "neutral") : "other");
+  return (Object.keys(PLACE_GROUP_LABEL) as PlaceGroup[])
+    .map((key) => ({ key, label: PLACE_GROUP_LABEL[key], places: list.filter((d) => groupOf(d) === key).sort((a, b) => (key === "other" ? 0 : a.floor - b.floor)) }))
+    .filter((g) => g.places.length > 0);
+}
+/** Only the bathrooms, separated the same way. */
+export const bathroomGroups = () => placeGroups(DESTINATIONS.filter((d) => d.kind === "bathroom")).map((g) => ({ ...g, ids: g.places.map((d) => d.id as FacilityId) }));
+
+/** Every bathroom, in the order the groups list them. */
+export const BATHROOM_IDS = bathroomGroups().flatMap((g) => g.ids);
 
 export const GENDER_LABEL: Record<NonNullable<Destination["gender"]>, string> = { boys: "Boys'", girls: "Girls'", neutral: "Gender-neutral" };
 

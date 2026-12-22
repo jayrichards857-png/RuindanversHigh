@@ -3,11 +3,12 @@
 import { Copy, Download, FileClock, KeyRound, Lock, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { AccessLog } from "@/components/access-log";
+import { PlaceOptions } from "@/components/destination";
 import { Select, Tabs, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { copyText, downloadCsv, toCsv } from "@/lib/csv";
 import { formatClock, formatShortDay, isSameDay } from "@/lib/format";
-import { DESTINATIONS, getDestination } from "@/lib/school";
+import { getDestination } from "@/lib/school";
 import type { AuditAction } from "@/lib/types";
 import { useDemo, useNow, useSession } from "@/state/demo";
 
@@ -161,11 +162,7 @@ export function AuditLogView() {
           </Select>
           <Select value={dest} onChange={(e) => setDest(e.target.value)} aria-label="Destination">
             <option value="">All destinations</option>
-            {DESTINATIONS.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
+            <PlaceOptions />
           </Select>
         </div>
         <p className="mt-3 text-xs text-ink-3">

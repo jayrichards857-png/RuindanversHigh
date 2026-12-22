@@ -2,10 +2,11 @@
 
 import { Cable, Copy, KeyRound, Mail, Trash2, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { GroupHeading } from "@/components/destination";
 import { Field, Select, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { formatClock } from "@/lib/format";
-import { FACILITIES, TEACHERS } from "@/lib/school";
+import { FACILITIES, TEACHERS, bathroomGroups, getFacility } from "@/lib/school";
 import type { FacilityId, Role } from "@/lib/types";
 import { api, useSession } from "@/state/demo";
 
@@ -428,12 +429,19 @@ function DevicesCard({ devices, onDone, onRevoke }: { devices: Device[]; onDone:
         </Field>
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-semibold text-ink">Bathroom entrances it covers</legend>
-          <div className="grid gap-1.5 sm:grid-cols-2">
-            {FACILITIES.map((f) => (
-              <label key={f.id} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-ink ring-1 ring-line">
-                <input type="checkbox" className="size-4" checked={picked.includes(f.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f.id] : p.filter((x) => x !== f.id)))} />
-                {f.name}
-              </label>
+          <div className="space-y-3">
+            {bathroomGroups().map((g) => (
+              <div key={g.key} role="group" aria-label={g.label}>
+                <GroupHeading>{g.label}</GroupHeading>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {g.ids.map(getFacility).map((f) => (
+                    <label key={f.id} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-ink ring-1 ring-line">
+                      <input type="checkbox" className="size-4" checked={picked.includes(f.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f.id] : p.filter((x) => x !== f.id)))} />
+                      {f.name}
+                    </label>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </fieldset>

@@ -5,10 +5,11 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { formatClock, formatMinutes, formatShortDay, isSameDay } from "@/lib/format";
 import { displayStatus, elapsedMs } from "@/lib/passes";
 import { EXCEPTION_META, classLimitFor, exceptionState, exceptionSummary, passLimitMin, resolvePolicy, thresholds } from "@/lib/policy";
-import { DESTINATIONS, KIND_LABEL, STUDENTS, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
+import { DESTINATIONS, KIND_LABEL, STUDENTS, bathroomsFor, getDestination, getStudent, getTeacher, studentName } from "@/lib/school";
 import { useCapabilities } from "@/state/capabilities";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 import { navigateTo } from "@/state/router";
+import { PlaceOptions } from "./destination";
 import { ExceptionForm } from "./exception-form";
 import { Drawer, Select, useConfirm, useToast } from "./overlay";
 import { OpsStatusBadge, PassActions } from "./pass-actions";
@@ -116,7 +117,8 @@ function StudentPanel({ id }: { id: string }) {
   const toast = useToast();
   const inspector = useInspector();
   const s = getStudent(id);
-  const floorBath = DESTINATIONS.find((d) => d.kind === "bathroom" && d.floor === getTeacher(s.teacherId).floor)?.id ?? "b1-boys";
+  const usable = bathroomsFor(id);
+  const floorBath = usable.find((b) => getDestination(b).floor === getTeacher(s.teacherId).floor) ?? usable[0] ?? DESTINATIONS[0].id;
   const [destId, setDestId] = useState(floorBath);
   const [adding, setAdding] = useState(false);
   const policy = resolvePolicy(state, id, destId, now);
@@ -149,11 +151,7 @@ function StudentPanel({ id }: { id: string }) {
         <div className="mb-3 flex items-center gap-2">
           <span className="text-[13px] text-ink-3">For a pass to</span>
           <Select value={destId} onChange={(e) => setDestId(e.target.value)} className="h-9 w-auto" aria-label="Destination for policy check">
-            {DESTINATIONS.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
+            <PlaceOptions />
           </Select>
         </div>
         <InheritanceStack policy={policy} />

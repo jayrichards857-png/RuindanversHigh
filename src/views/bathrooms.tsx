@@ -4,12 +4,13 @@ import { ClipboardList, Cctv, EyeOff, Pause, Play, ShieldCheck, Users } from "lu
 import { Fragment, useMemo, useState } from "react";
 import { BathroomControls } from "@/components/bathroom-controls";
 import { CameraView, doorLabel } from "@/components/camera-view";
+import { GroupHeading, GroupRow } from "@/components/destination";
 import { PrivacySafeguards, SimulationBanner } from "@/components/facility";
 import { Field, Modal, Tip, TextInput, useToast } from "@/components/overlay";
 import { Badge, Button, Card, LevelBadge, PageHeader, cx, type Tone } from "@/components/ui";
 import { entriesInWindow, exitsInWindow } from "@/lib/facility";
 import { activeSchedule, blockAt } from "@/lib/schedule";
-import { BATHROOM_IDS, CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, getDestination, getFacility } from "@/lib/school";
+import { BATHROOM_IDS, CAMERAS, FACILITIES, FLOOR_LABEL, HALLWAY_SENSORS, HALLWAY_ZONES, bathroomGroups, getDestination, getFacility } from "@/lib/school";
 import type { ConfidenceLevel, FacilityId } from "@/lib/types";
 import { useDemo, useFacilities, useFacilityControls, useNow, useSession, type FacilityView } from "@/state/demo";
 import { navigateTo } from "@/state/router";
@@ -178,56 +179,63 @@ function BathroomTable({ onCorrect, onManage }: { onCorrect: (id: FacilityId) =>
         </div>
       </div>
       {/* Phones: one card per bathroom */}
-      <ul className="space-y-2 md:hidden">
-        {FACILITIES.map((m) => {
-          const f = facilities[m.id];
-          const pol = state.settings.policies[m.id];
-          const active = state.passes.filter((p) => p.status === "active" && p.destinationId === m.id).length;
-          const thisPeriod = state.passes.filter((p) => p.destinationId === m.id && p.requestedAt >= periodStart && p.requestedAt <= now).length;
-          const avail = !pol.enabled ? "Not offered" : pol.status === "available" ? "Open" : pol.status === "closed" ? "Closed" : "Unavailable";
-          return (
-            <li key={m.id} className="rounded-xl border border-line bg-white p-3.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-ink">{getDestination(m.id).name}</div>
-                  <div className={cx("text-xs font-semibold", avail === "Open" ? "text-good-ink" : avail === "Not offered" ? "text-ink-3" : "text-crit-ink")}>{avail}</div>
-                  <AutoLabel id={m.id} />
-                </div>
-                <LevelBadge level={f.level} />
-              </div>
-              <dl className="tabular mt-2 grid grid-cols-3 gap-2 text-xs">
-                <div>
-                  <dt className="text-ink-3">Active passes</dt>
-                  <dd className="font-semibold text-ink">
-                    {active} of {pol.maxConcurrent}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-ink-3">Est. inside</dt>
-                  <dd className="font-semibold text-ink">
-                    {f.occupancy} of {f.capacity}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-ink-3">This period</dt>
-                  <dd className="font-semibold text-ink">{thisPeriod}</dd>
-                </div>
-              </dl>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <ConfidenceBadge facility={f} />
-                <span className="flex flex-wrap gap-1">
-                  <Button size="sm" variant="ghost" onClick={() => onCorrect(m.id)}>
-                    Correct occupancy
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => onManage(m.id)} aria-label={`Manage ${getDestination(m.id).name}`}>
-                    Manage
-                  </Button>
-                </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="space-y-5 md:hidden">
+        {bathroomGroups().map((g) => (
+          <section key={g.key} aria-label={g.label}>
+            <GroupHeading>{g.label}</GroupHeading>
+            <ul className="space-y-2">
+              {g.ids.map(getFacility).map((m) => {
+                const f = facilities[m.id];
+                const pol = state.settings.policies[m.id];
+                const active = state.passes.filter((p) => p.status === "active" && p.destinationId === m.id).length;
+                const thisPeriod = state.passes.filter((p) => p.destinationId === m.id && p.requestedAt >= periodStart && p.requestedAt <= now).length;
+                const avail = !pol.enabled ? "Not offered" : pol.status === "available" ? "Open" : pol.status === "closed" ? "Closed" : "Unavailable";
+                return (
+                  <li key={m.id} className="rounded-xl border border-line bg-white p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-ink">{getDestination(m.id).name}</div>
+                        <div className={cx("text-xs font-semibold", avail === "Open" ? "text-good-ink" : avail === "Not offered" ? "text-ink-3" : "text-crit-ink")}>{avail}</div>
+                        <AutoLabel id={m.id} />
+                      </div>
+                      <LevelBadge level={f.level} />
+                    </div>
+                    <dl className="tabular mt-2 grid grid-cols-3 gap-2 text-xs">
+                      <div>
+                        <dt className="text-ink-3">Active passes</dt>
+                        <dd className="font-semibold text-ink">
+                          {active} of {pol.maxConcurrent}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-ink-3">Est. inside</dt>
+                        <dd className="font-semibold text-ink">
+                          {f.occupancy} of {f.capacity}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-ink-3">This period</dt>
+                        <dd className="font-semibold text-ink">{thisPeriod}</dd>
+                      </div>
+                    </dl>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <ConfidenceBadge facility={f} />
+                      <span className="flex flex-wrap gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => onCorrect(m.id)}>
+                          Correct occupancy
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => onManage(m.id)} aria-label={`Manage ${getDestination(m.id).name}`}>
+                          Manage
+                        </Button>
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
       <div className="relative hidden overflow-x-auto rounded-2xl border border-line bg-white md:block">
         <table className="w-full min-w-[980px] border-collapse text-sm">
           <thead className="bg-canvas text-left text-xs text-ink-2">
@@ -242,14 +250,10 @@ function BathroomTable({ onCorrect, onManage }: { onCorrect: (id: FacilityId) =>
             </tr>
           </thead>
           <tbody>
-            {([1, 2, 3] as const).map((floor) => (
-              <Fragment key={floor}>
-                <tr className="border-t border-line bg-canvas/50">
-                  <th scope="rowgroup" colSpan={7} className="px-4 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-3">
-                    {FLOOR_LABEL[floor]}
-                  </th>
-                </tr>
-                {FACILITIES.filter((f) => f.floor === floor).map((m) => {
+            {bathroomGroups().map((g) => (
+              <Fragment key={g.key}>
+                <GroupRow label={g.label} colSpan={7} />
+                {g.ids.map(getFacility).map((m) => {
                   const f = facilities[m.id];
                   const pol = state.settings.policies[m.id];
                   const active = state.passes.filter((p) => p.status === "active" && p.destinationId === m.id).length;
@@ -413,16 +417,23 @@ function PassesByPeriod() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className="border-t border-line">
-                <th scope="row" className="px-4 py-2 text-left font-medium text-ink">{getDestination(r.id).name}</th>
-                {r.counts.map((c, i) => (
-                  <td key={i} className={cx("tabular px-3 py-2 text-right", i === r.counts.length - 1 && r.unusual ? "bg-warn-bg font-bold text-ink" : "text-ink-2")}>
-                    {c}
-                  </td>
-                ))}
-                <td className="tabular px-4 py-2 text-right font-semibold text-ink">{r.counts.reduce((a, b) => a + b, 0)}</td>
-              </tr>
+            {bathroomGroups().map((g) => (
+              <Fragment key={g.key}>
+                <GroupRow label={g.label} colSpan={periods.length + 2} />
+                {rows
+                  .filter((r) => g.ids.includes(r.id))
+                  .map((r) => (
+                    <tr key={r.id} className="border-t border-line">
+                      <th scope="row" className="px-4 py-2 text-left font-medium text-ink">{getDestination(r.id).name}</th>
+                      {r.counts.map((c, i) => (
+                        <td key={i} className={cx("tabular px-3 py-2 text-right", i === r.counts.length - 1 && r.unusual ? "bg-warn-bg font-bold text-ink" : "text-ink-2")}>
+                          {c}
+                        </td>
+                      ))}
+                      <td className="tabular px-4 py-2 text-right font-semibold text-ink">{r.counts.reduce((a, b) => a + b, 0)}</td>
+                    </tr>
+                  ))}
+              </Fragment>
             ))}
           </tbody>
         </table>

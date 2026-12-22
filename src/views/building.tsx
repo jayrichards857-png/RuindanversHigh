@@ -1,14 +1,15 @@
 "use client";
 
 import { Ban, Building2, CircleCheck, DoorOpen, Pencil, School } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { GroupRow } from "@/components/destination";
 import { useInspector } from "@/components/inspector";
 import { Field, Modal, Select, Tabs, TextInput, useToast } from "@/components/overlay";
 import { DestinationIcon } from "@/components/passes";
 import { Badge, Button, Card, FloorDot, LevelBadge, PageHeader, cx, type Tone } from "@/components/ui";
 import { formatClock } from "@/lib/format";
 import { classLimitFor, operationalStatus } from "@/lib/policy";
-import { DESTINATIONS, FLOOR_LABEL, KIND_LABEL, TEACHERS, getDestination } from "@/lib/school";
+import { DESTINATIONS, FLOOR_LABEL, GENDER_LABEL, KIND_LABEL, TEACHERS, getDestination, placeGroups } from "@/lib/school";
 import type { DestinationPolicy, FloorId } from "@/lib/types";
 import { useDemo, useFacilities, useNow } from "@/state/demo";
 
@@ -73,10 +74,10 @@ function FloorsTab({ onStatus }: { onStatus: (id: string) => void }) {
           const s = operationalStatus(p, now, state.settings);
           return s === "overdue" || s === "unresolved";
         }).length;
-        const bath = dests.find((d) => d.facilityId);
-        const f = bath?.facilityId ? facilities[bath.facilityId] : undefined;
+        const baths = dests.flatMap((d) => (d.facilityId ? [{ d, f: facilities[d.facilityId] }] : []));
+        const fullest = baths.map((x) => x.f).sort((a, b) => b.utilization - a.utilization)[0];
         return (
-          <Card key={floor} title={FLOOR_LABEL[floor]} icon={Building2} action={f && <LevelBadge level={f.level} />}>
+          <Card key={floor} title={FLOOR_LABEL[floor]} icon={Building2} action={fullest && <LevelBadge level={fullest.level} />}>
             <dl className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-xl bg-canvas p-2">
                 <dt className="text-[11px] text-ink-3">Passes to floor</dt>
@@ -91,10 +92,17 @@ function FloorsTab({ onStatus }: { onStatus: (id: string) => void }) {
                 <dd className={cx("tabular text-xl font-bold", late ? "text-crit-ink" : "text-ink")}>{late}</dd>
               </div>
             </dl>
-            {f && (
-              <p className="mt-3 text-xs text-ink-3">
-                Bathroom estimate: {f.occupancy} of {f.capacity} ({Math.round(f.utilization)}%) · confidence {f.confidence.level}
-              </p>
+            {baths.length > 0 && (
+              <dl className="mt-3 space-y-0.5 text-xs text-ink-3">
+                {baths.map(({ d, f }) => (
+                  <div key={d.id} className="flex flex-wrap gap-x-1">
+                    <dt className="font-semibold text-ink-2">{GENDER_LABEL[d.gender ?? "neutral"]} bathroom estimate:</dt>
+                    <dd className="tabular">
+                      {f.occupancy} of {f.capacity} ({Math.round(f.utilization)}%) · confidence {f.confidence.level}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             )}
             <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-ink-3">Destinations</h3>
             <ul className="space-y-2">
@@ -143,45 +151,50 @@ function DestinationsTab({ onEdit, onStatus }: { onEdit: (id: string) => void; o
             </tr>
           </thead>
           <tbody>
-            {DESTINATIONS.map((d) => {
-              const p = state.settings.policies[d.id];
-              const n = state.passes.filter((x) => x.status === "active" && x.destinationId === d.id).length;
-              return (
-                <tr key={d.id} className={cx("border-t border-line", !p.enabled && "bg-canvas/60")}>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <FloorDot floor={d.floor} />
-                      <div>
-                        <div className="font-semibold text-ink">{d.name}</div>
-                        <div className="text-xs text-ink-3">
-                          {KIND_LABEL[d.kind]} · {d.location}
+            {placeGroups().map((g) => (
+              <Fragment key={g.key}>
+                <GroupRow label={g.label} colSpan={6} />
+                {g.places.map((d) => {
+                  const p = state.settings.policies[d.id];
+                  const n = state.passes.filter((x) => x.status === "active" && x.destinationId === d.id).length;
+                  return (
+                    <tr key={d.id} className={cx("border-t border-line", !p.enabled && "bg-canvas/60")}>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <FloorDot floor={d.floor} />
+                          <div>
+                            <div className="font-semibold text-ink">{d.name}</div>
+                            <div className="text-xs text-ink-3">
+                              {KIND_LABEL[d.kind]} · {d.location}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge id={d.id} />
-                    {p.statusReason && <div className="mt-1 max-w-[220px] text-xs text-ink-3">{p.statusReason}</div>}
-                    {p.statusUntil && <div className="text-xs text-ink-3">Reopens {formatClock(p.statusUntil)}</div>}
-                  </td>
-                  <td className="tabular px-4 py-3 text-right text-ink">{p.timeLimitMin} min</td>
-                  <td className="tabular px-4 py-3 text-right text-ink">
-                    {n} / {p.maxConcurrent}
-                  </td>
-                  <td className="px-4 py-3 text-ink-2">{p.approval === "auto" ? "Automatic" : "Teacher"}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex gap-2">
-                      <Button size="sm" variant="secondary" icon={Pencil} onClick={() => onEdit(d.id)}>
-                        Edit
-                      </Button>
-                      <Button size="sm" variant={p.status === "available" ? "secondary" : "success"} icon={p.status === "available" ? Ban : CircleCheck} onClick={() => onStatus(d.id)}>
-                        {p.status === "available" ? "Close…" : "Change status"}
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge id={d.id} />
+                        {p.statusReason && <div className="mt-1 max-w-[220px] text-xs text-ink-3">{p.statusReason}</div>}
+                        {p.statusUntil && <div className="text-xs text-ink-3">Reopens {formatClock(p.statusUntil)}</div>}
+                      </td>
+                      <td className="tabular px-4 py-3 text-right text-ink">{p.timeLimitMin} min</td>
+                      <td className="tabular px-4 py-3 text-right text-ink">
+                        {n} / {p.maxConcurrent}
+                      </td>
+                      <td className="px-4 py-3 text-ink-2">{p.approval === "auto" ? "Automatic" : "Teacher"}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex gap-2">
+                          <Button size="sm" variant="secondary" icon={Pencil} onClick={() => onEdit(d.id)}>
+                            Edit
+                          </Button>
+                          <Button size="sm" variant={p.status === "available" ? "secondary" : "success"} icon={p.status === "available" ? Ban : CircleCheck} onClick={() => onStatus(d.id)}>
+                            {p.status === "available" ? "Close…" : "Change status"}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>

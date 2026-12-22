@@ -65,7 +65,9 @@ Hiding a button is only for convenience. The check on the server is what counts.
 | Approve, deny, extend, end | | Own class | | All |
 | See who is out right now | Only a number | Yes, of other classes without the reason | Yes, without the reason | Yes |
 | See past passes | Own | Own class | | All |
-| Accommodations | | Own class | | All |
+| See accommodations and limits | Own | Own class | | All |
+| Add extra time or an exemption | | Own class | | All |
+| Set daily limits and other accommodations, end them | | | | All |
 | Alerts | | Own class | Only their own reports | All |
 | Report something to the office | | Chat | Yes | |
 | School rules, places, schedule | | Own class limit | | Yes |

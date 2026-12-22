@@ -88,7 +88,7 @@ Can do everything at their school. The question is damage control.
 
 | What is stolen | What they get | How to notice | What to do |
 |---|---|---|---|
-| A student's sign-in | That student's passes | Sign-in from a new device in the history | Sign out everywhere, reset link |
+| A student's sign-in | That student's passes | A sign-in from an unknown network, or at an odd hour, in the history | Sign out everywhere, reset link |
 | A teacher's | One class, and who is out | The same | The same, and two-step |
 | An administrator's | **One whole school** | The same; new administrators, exports | The same; look through the history; a school's data was exposed: get advice about your duty to report it |
 | A doorway counter's key | Wrong counts at its own doors | Odd numbers | Revoke the key |

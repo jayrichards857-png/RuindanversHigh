@@ -14,6 +14,7 @@ export const SIGN_IN_PROBLEM = {
   personal: "That is a personal Google account. Choose the Google account your school gave you.",
   "other-domain": "That {name} account belongs to a different organization. Choose the one your school gave you.",
   "no-account": "Nobody at this school has the email of that {name} account. Ask your school's office to add you to RealPass.",
+  invited: "You're invited, but haven't joined yet. Open the link in your invitation first. After that you can use {name}.",
   "other-account": "Your RealPass account is linked to a different {name} account. Ask an administrator to unlink it.",
 } as const;
 export type SignInProblem = keyof typeof SIGN_IN_PROBLEM;

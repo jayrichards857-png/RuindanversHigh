@@ -134,6 +134,8 @@ describe("signing in", () => {
 
   test("nobody gets in who isn't at the school", async () => {
     assert.match((await signIn({ sub: "5", email: "stranger@aaa-1.test", hd: "aaa-1.test" })).to, /problem=no-account/);
+    await A.invite({ email: "soon@aaa-1.test", role: "monitor", name: "Soon Here" });
+    assert.match((await signIn({ sub: "9", email: "soon@aaa-1.test", hd: "aaa-1.test" })).to, /problem=invited/);
     assert.match((await signIn({ sub: "6", email: "student@aaa-1.test" })).to, /problem=personal/, "a personal account that uses the school address");
     assert.match((await signIn({ sub: "7", email: "student@other.test", hd: "other.test" })).to, /problem=other-domain/);
     assert.match((await signIn({ sub: "8", email: "student@aaa-1.test", hd: "aaa-1.test" }, { odd: { claims: { email_verified: false } } })).to, /problem=no-account/);

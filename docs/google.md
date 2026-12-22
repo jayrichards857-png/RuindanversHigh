@@ -62,7 +62,8 @@ Google changes these rules. Read its current pages: [app access control](https:/
 | Nobody at the school has that email | Not let in. No account is made |
 | Personal account, or from another organization | Not let in |
 | Has a RealPass password | They type it once, then the two are linked |
-| Has no password (brought in from Google, or invited) | Linked right away: the school added that address, and the organization vouches for it |
+| Has an invitation, but hasn't joined | Told to open the invitation first |
+| Has no password (added from Google or a file) | Linked right away: the school added that address, and the organization vouches for it |
 
 **Bringing people in** (`src/server/connections.ts`, `google.ts`, `roster.ts`)
 

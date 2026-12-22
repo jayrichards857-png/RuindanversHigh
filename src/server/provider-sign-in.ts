@@ -5,6 +5,7 @@
  *   same email, no password  → linked now: the school added this address, and
  *                              the provider vouches that it is theirs
  *   same email, a password   → they type it once, then it is linked
+ *   invited, not joined yet  → they use the link in the invitation first
  *   nobody with that email   → no account is made. Schools decide who is in.
  *
  * People are recognised by the provider's lasting id, never by email: an
@@ -59,7 +60,10 @@ export function enter(db: Db, provider: Provider, schoolId: string, schoolName: 
       if (!c.settings.domains.includes(who.domain) && !c.settings.domains.includes(who.email.split("@")[1])) return problem("other-domain");
     }
     const user = await t.one<User>(`${USER} WHERE u.school_id = $1 AND u.email = $2 AND NOT u.is_demo FOR UPDATE OF u`, [schoolId, who.email]);
-    if (!user) return problem("no-account");
+    if (!user) {
+      const waiting = await t.one("SELECT 1 FROM invitations WHERE school_id = $1 AND email = $2 AND user_id IS NULL AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $3", [schoolId, who.email, Date.now()]);
+      return problem(waiting ? "invited" : "no-account");
+    }
     if (await t.one("SELECT 1 FROM identities WHERE school_id = $1 AND provider = $2 AND user_id = $3", [schoolId, provider, user.id])) return problem("other-account");
     if (user.has_password) return { kind: "password" as const };
     await link(t, provider, user, who.subject, v.address);

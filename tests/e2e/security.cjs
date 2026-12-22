@@ -138,7 +138,7 @@ const signIn = (base, who, password, opts = {}) => post(base, '/api/auth/login',
   const join = async (token, name) => (await post(BASE, '/api/invitations/accept', { token, name, password: PASSWORD }, { headers: { 'x-forwarded-for': '203.0.113.9' } }));
   const admin = (await join(/token=(\S+)/.exec(out)[1], 'Avery Admin')).cookie;
   const invite = async (body) => (await post(BASE, '/api/invitations', body, { cookie: admin })).data.token;
-  const teacher = (await join(await invite({ email: `teacher@${at}`, role: 'teacher', name: 'Terry Teacher', title: 'Mx.', subject: 'Math', room: 'Room 101', floor: 1 }), 'Terry Teacher')).cookie;
+  let teacher = (await join(await invite({ email: `teacher@${at}`, role: 'teacher', name: 'Terry Teacher', title: 'Mx.', subject: 'Math', room: 'Room 101', floor: 1 }), 'Terry Teacher')).cookie;
   check('A real school can be created and joined', Boolean(admin && teacher));
 
   await step('a whole class joins from one network', async () => {
@@ -162,13 +162,70 @@ const signIn = (base, who, password, opts = {}) => post(base, '/api/auth/login',
     check(`60 changes at once${OTHER === BASE ? '' : ' through two servers'}: none lost`, pages.every((r) => r.status === 200) && kept.size === 60, `kept ${kept.size}; ${[...new Set(pages.map((r) => r.status))]}`);
   });
 
+  await step('scripts typed into names and messages', async () => {
+    // The page policy would stop such a script anyway. So this looks for the element itself: text must stay text.
+    const evil = (where) => `<img src=x onerror=window.__ran=1>${where}`;
+    const teacherId = (await send(BASE, '/api/state', { cookie: teacher })).data.snapshot.directory.teachers[0].id;
+    const student = (await join(await invite({ email: `evil@${at}`, role: 'student', name: evil('name'), grade: 9, teacherId }), evil('name'))).cookie;
+    const monitor = (await join(await invite({ email: `monitor@${at}`, role: 'monitor', name: evil('monitor') }), evil('monitor'))).cookie;
+    const me = (await send(BASE, '/api/state', { cookie: student })).data.snapshot.directory.students[0].id;
+    const command = (cookie, body) => post(BASE, '/api/commands', body, { cookie });
+    const saved = [
+      await command(student, { type: 'request-pass', destinationId: 'nurse', reason: evil('reason'), note: evil('note'), urgent: true }),
+      await command(teacher, { type: 'chat-send', text: evil('chat') }),
+      await command(admin, { type: 'publish-announcement', announcement: { title: evil('title'), body: evil('body'), audience: 'everyone', severity: 'warning', expiresAt: Date.now() + 3600_000 } }),
+      await command(admin, { type: 'add-exception', exception: { studentId: me, kind: 'extended-time', reason: evil('accommodation'), extraMinutes: 2, effectiveFrom: 0 } }),
+      await command(monitor, { type: 'report', kind: 'crowd', placeId: 'nurse', note: evil('report') }),
+    ];
+    check('such text is accepted and saved as it is', saved.every((r) => r.status === 200), saved.map((r) => `${r.status} ${r.data?.error ?? ''}`).join(' | '));
+    const views = {
+      admin: [admin, ['dashboard', 'announcements', 'chat', 'active-passes', 'alerts', 'hallways', 'building', 'preferences', 'people', 'advanced', 'analytics', 'policies', 'audit-log']],
+      teacher: [teacher, ['dashboard', 'active-passes', 'chat', 'my-class', 'announcements']],
+      monitor: [monitor, ['dashboard']],
+      student: [student, ['dashboard', 'request-pass', 'pass-history', 'guidelines', 'announcements']],
+    };
+    for (const [role, [cookie, list]] of Object.entries(views)) {
+      const { page } = await watch();
+      await page.context().addCookies(cookie.split('; ').map((c) => ({ name: c.split('=')[0], value: c.slice(c.indexOf('=') + 1), url: BASE })));
+      await page.goto(BASE + '/app', { waitUntil: 'networkidle' });
+      const seen = new Set();
+      const bad = [];
+      const look = async (v) => {
+        const r = await page.evaluate(() => ({ element: document.querySelectorAll('img[src="x"], [onerror]').length, ran: Boolean(window.__ran), text: document.body.innerText }));
+        if (r.element || r.ran) bad.push(v);
+        for (const m of r.text.matchAll(/onerror=window\.__ran=1>([a-z]+)/g)) seen.add(m[1]);
+      };
+      for (const v of list) {
+        await page.evaluate((x) => { location.hash = x; }, v);
+        await page.waitForTimeout(300);
+        await look(v);
+        if (role === 'admin' && v === 'active-passes') { // the details of the pass
+          await page.locator('main').getByText('>name').first().click();
+          await page.waitForTimeout(300);
+          await look('pass details');
+          await page.keyboard.press('Escape');
+        }
+      }
+      if (role === 'monitor') { // announcements reach hall monitors through the bell
+        await page.getByRole('button', { name: /^Notifications/ }).first().click();
+        await page.waitForTimeout(300);
+        await look('notifications');
+      }
+      const expected = { admin: ['name', 'reason', 'note', 'accommodation', 'chat', 'title', 'body', 'report'], teacher: ['name', 'reason', 'chat', 'title'], monitor: ['name', 'title'], student: ['title', 'reason'] }[role];
+      check(`${role}: shown as plain text on ${list.length} screen${list.length > 1 ? 's' : ''}, never as part of the page`, bad.length === 0 && expected.every((x) => seen.has(x)), `bad: ${bad} seen: ${[...seen]}`);
+      await page.context().close();
+    }
+  });
+
   await step('password guessing', async () => {
     const tries = await Promise.all(Array.from({ length: 40 }, (_, i) => signIn(i % 2 ? BASE : OTHER, 'teacher', `wrong-${i}`)));
     const checkedCount = tries.filter((r) => r.status === 401).length;
     check(`40 guesses from 40 made-up addresses${OTHER === BASE ? '' : ' through two servers'}: only 8 are checked`, checkedCount === 8 && tries.filter((r) => r.status === 429).length === 32, `${checkedCount} checked`);
     const wait = Number(tries.find((r) => r.status === 429).headers['retry-after']);
     check('the answer says how long to wait', wait > 0 && wait <= 900, String(wait));
-    check('the teacher can still sign in from their own browser', (await signIn(OTHER, 'teacher', PASSWORD, { cookie: teacher })).status === 200);
+    const again = await signIn(OTHER, 'teacher', PASSWORD, { cookie: teacher });
+    check('the teacher can still sign in from their own browser', again.status === 200);
+    if (again.status === 200) teacher = again.cookie;
   });
 
   await step('history in the browser', async () => {
@@ -199,7 +256,7 @@ const signIn = (base, who, password, opts = {}) => post(base, '/api/auth/login',
     await page.getByText('School created').waitFor();
     check('older entries can be opened', true);
     check('nothing blocked, no errors', problems.length === 0, problems.slice(0, 3).join(' | '));
-    check('a teacher cannot read it', (await send(BASE, '/api/access-log', { cookie: teacher })).status !== 200);
+    check('a teacher cannot read it', (await send(BASE, '/api/access-log', { cookie: teacher })).status === 403);
   });
 
   await browser.close();

@@ -38,7 +38,9 @@ const SECTIONS: { value: Category; label: string; description: string; icon: typ
 ];
 
 /** Demo accounts have no password, so these are for real schools. */
-const ACCOUNT_SECTIONS: Category[] = ["account", "connections", "signin"];
+const ACCOUNT_SECTIONS: Category[] = ["account", "signin"];
+/** A demo school can't be connected to anything. It has an example of the Clever page to click through. */
+const DEMO_SECTIONS = SECTIONS.filter((x) => !ACCOUNT_SECTIONS.includes(x.value)).map((x) => (x.value === "connections" ? { ...x, label: "Clever", description: "An example to click through" } : x));
 
 const TIMEZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
 
@@ -1067,7 +1069,7 @@ export function SettingsView() {
   const { state } = useDemo();
   const session = useSession();
   const [cat, setCat] = useState<Category>(() => (backFromProvider() ? "connections" : takeSection<Category>("preferences", "school")));
-  const sections = SECTIONS.filter((x) => (session.demo ? !ACCOUNT_SECTIONS.includes(x.value) : x.value !== "demo"));
+  const sections = session.demo ? DEMO_SECTIONS : SECTIONS.filter((x) => x.value !== "demo");
   const current = sections.find((x) => x.value === cat) ?? sections.find((x) => x.value === "school")!;
   if (state.role !== "admin") {
     return (

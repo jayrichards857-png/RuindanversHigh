@@ -11,6 +11,8 @@
 
 RealPass can't change anything in Clever.
 
+**To see the page before you have any of this:** open a demo school as an administrator, then **Settings → Clever**. It is the same page with made-up people, and it says so. Real schools get the real page, under **Settings → Google and Clever**.
+
 **What it reads:** a lasting account id, name, email, school, role, grade, a teacher's title, and which classes are homerooms or have a subject. Clever offers more: birthdays, addresses, race, language, support plans. RealPass drops all of that before anything is saved (`asRoster()` in `src/server/clever.ts`; a test looks through the whole database for it). It also stays on version 3.0 of Clever's data on purpose: 3.1 adds disability information. Still, ask districts to share only what is listed here.
 
 ## Getting access (weeks, not minutes)

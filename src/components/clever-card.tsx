@@ -2,9 +2,9 @@
 
 import { UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { attempt, FormError } from "@/components/account";
+import { FormError } from "@/components/account";
 import { Field, Modal, Select } from "@/components/overlay";
-import { CheckAndApply, ProviderCard, type Connect, type Connected, type Status } from "@/components/provider-card";
+import { CheckAndApply, ExampleNote, ProviderCard, useProviderLink, type Connect, type Connected, type Status } from "@/components/provider-card";
 import { Button } from "@/components/ui";
 import type { CleverPreview } from "@/server/connections";
 
@@ -50,6 +50,7 @@ export function CleverCard({ status, onChange }: { status: Status<"clever">; onC
 
 /** Which Clever school is this one? Skipped if there is only one, or it was chosen before. Then what would happen. */
 function ChooseSchool({ connected: c, onClose, onDone }: { connected: Connected<"clever">; onClose: () => void; onDone: () => Promise<void> }) {
+  const { call } = useProviderLink();
   const [look, setLook] = useState<CleverPreview | null>(null);
   const [school, setSchool] = useState("");
   const [step, setStep] = useState<"school" | "check">("school");
@@ -59,13 +60,13 @@ function ChooseSchool({ connected: c, onClose, onDone }: { connected: Connected<
   const preview = useCallback(async (id?: string) => {
     setBusy(true);
     setError(null);
-    const r = await attempt<CleverPreview>("/api/connections", { action: "preview", provider: "clever", ...(id ? { school: id } : {}) });
+    const r = await call<CleverPreview>({ action: "preview", provider: "clever", ...(id ? { school: id } : {}) });
     setBusy(false);
     if (r.error !== undefined) return setError(r.error);
     setLook(r.data);
     setSchool(r.data.school ?? "");
     setStep(r.data.school ? "check" : "school");
-  }, []);
+  }, [call]);
   useEffect(() => {
     void Promise.resolve().then(() => preview());
   }, [preview]);
@@ -93,6 +94,7 @@ function ChooseSchool({ connected: c, onClose, onDone }: { connected: Connected<
     );
   return (
     <Modal title="Which school is this?" description="Clever shares more than one school with you. Choose the one this RealPass school belongs to." onClose={onClose}>
+      <ExampleNote />
       {look.schools.length ? (
         <Field label="School in Clever">
           <Select value={school} disabled={busy} onChange={(e) => setSchool(e.target.value)} className="h-11 w-full">

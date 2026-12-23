@@ -2,7 +2,7 @@
 
 /** The parts that the Google and the Clever card in Settings share. */
 import { CircleAlert, Link2, RefreshCw, Unlink } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { attempt, FormError, PasswordPrompt } from "@/components/account";
 import { Modal, useToast } from "@/components/overlay";
 import { PlanList, people } from "@/components/roster";
@@ -13,6 +13,21 @@ import { useSession } from "@/state/demo";
 
 export type Status<P extends Provider> = Awaited<ReturnType<typeof listConnections>>[P];
 export type Connected<P extends Provider> = NonNullable<Status<P>["connected"]>;
+
+/** Where the cards send their questions: to the server, or in a demo school to the example. */
+export interface Link {
+  call: <T>(body: Record<string, unknown>) => ReturnType<typeof attempt<T>>;
+  /** Everything on the page is made up, and every window has to say so. */
+  example: boolean;
+}
+const LinkContext = createContext<Link>({ call: (body) => attempt("/api/connections", body), example: false });
+export const ProviderLink = LinkContext.Provider;
+export const useProviderLink = () => useContext(LinkContext);
+
+/** For the windows that open over the page and hide its banner. */
+export function ExampleNote() {
+  return useProviderLink().example ? <p className="mb-4 rounded-lg bg-navy-900 px-3 py-2 text-[13px] text-white">Example with made-up people. Nothing comes from Clever, and nobody is added.</p> : null;
+}
 
 /** What the window says before somebody is sent to Google or Clever. */
 export interface Connect {
@@ -40,34 +55,39 @@ export function ProviderCard<P extends Provider>({ provider, title, subtitle, st
   facts: (c: Connected<P>) => { label: string; value: string }[];
   list: (c: Connected<P>, go: (c: Connect) => void) => ReactNode;
 }) {
-  const { hasPassword } = useSession();
+  const session = useSession();
+  const { call, example } = useProviderLink();
+  const hasPassword = session.hasPassword && !example;
   const toast = useToast();
   const [ask, setAsk] = useState<Connect | "off" | null>(null);
   const name = PROVIDER_NAME[provider];
   const c = s.connected as Connected<P> | null;
 
   const connect = (body: object) => async (password: string) => {
-    const r = await attempt<{ url: string }>("/api/connections", { action: "connect", provider, ...body, password });
+    const r = await call<{ url: string }>({ action: "connect", provider, ...body, password });
     if (r.error !== undefined) return r.error;
-    window.location.assign(r.data.url);
+    if (example) {
+      setAsk(null);
+      await onChange();
+    } else window.location.assign(r.data.url);
     return null;
   };
   const disconnect = async (password: string) => {
-    const r = await attempt<{ revoked: boolean }>("/api/connections", { action: "disconnect", provider, password });
+    const r = await call<{ revoked: boolean }>({ action: "disconnect", provider, password });
     if (r.error !== undefined) return r.error;
-    toast(r.data.revoked ? `${name} is disconnected.` : `${name} is disconnected here, but ${name} didn't confirm. Also remove RealPass in your ${name} account's settings, under third-party connections.`, r.data.revoked ? "good" : "warn");
+    toast(example ? "The example is disconnected." : r.data.revoked ? `${name} is disconnected.` : `${name} is disconnected here, but ${name} didn't confirm. Also remove RealPass in your ${name} account's settings, under third-party connections.`, r.data.revoked ? "good" : "warn");
     setAsk(null);
     await onChange();
     return null;
   };
   const setSignIn = async (on: boolean) => {
-    const r = await attempt("/api/connections", { action: "sign-in", provider, on });
+    const r = await call({ action: "sign-in", provider, on });
     if (r.error !== undefined) toast(r.error, "warn");
     await onChange();
   };
 
   return (
-    <Card title={title} subtitle={subtitle} icon={Link2} action={<Badge tone={!c ? "muted" : c.problem ? "warn" : "good"}>{!c ? "Not connected" : c.problem ? "Needs a look" : "Connected"}</Badge>}>
+    <Card title={title} subtitle={subtitle} icon={Link2} action={<Badge tone={!c || example ? "muted" : c.problem ? "warn" : "good"}>{example ? "Example" : !c ? "Not connected" : c.problem ? "Needs a look" : "Connected"}</Badge>}>
       {s.testStandIn && <p className="mb-4 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-ink">This server uses a test stand-in, not the real {name}.</p>}
       {!s.available ? (
         <p className="text-sm text-ink-2">
@@ -110,7 +130,7 @@ export function ProviderCard<P extends Provider>({ provider, title, subtitle, st
         </div>
       )}
 
-      {ask && ask !== "off" && <PasswordPrompt title={ask.title} description={ask.description} action={`Go to ${name}`} hasPassword={hasPassword} onClose={() => setAsk(null)} run={connect(ask.body ?? {})} />}
+      {ask && ask !== "off" && <PasswordPrompt title={ask.title} description={example ? `In a real school you type your password, log in to ${name} with your own account, and come back here. The example skips that.` : ask.description} action={example ? "Show what comes next" : `Go to ${name}`} hasPassword={hasPassword} onClose={() => setAsk(null)} run={connect(ask.body ?? {})} />}
       {ask === "off" && (
         <PasswordPrompt
           title={`Disconnect ${name}?`}
@@ -180,6 +200,7 @@ export function CheckAndApply<L extends Preview>({ provider, look, choice, night
   onClose: () => void;
   onDone: () => Promise<void>;
 }) {
+  const { call, example } = useProviderLink();
   const [nightly, setNightly] = useState(before);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -191,7 +212,7 @@ export function CheckAndApply<L extends Preview>({ provider, look, choice, night
   const apply = async () => {
     setBusy(true);
     setError(null);
-    const r = await attempt<Preview>("/api/connections", { action: "apply", provider, ...choice, nightly, sure, expect: { add: plan.add.length, change: plan.change.length, leave: plan.leave.length } });
+    const r = await call<Preview>({ action: "apply", provider, ...choice, nightly, sure, expect: { add: plan.add.length, change: plan.change.length, leave: plan.leave.length } });
     setBusy(false);
     if (r.error !== undefined) return setError(r.error);
     setDone(r.data.plan);
@@ -200,8 +221,10 @@ export function CheckAndApply<L extends Preview>({ provider, look, choice, night
 
   if (done)
     return (
-      <Modal title="Done" onClose={onClose}>
+      <Modal title={example ? "Done (example)" : "Done"} onClose={onClose}>
+        <ExampleNote />
         <p className="text-sm text-ink">
+          {example && "In a real school: "}
           {people(done.add.length)} added, {done.change.length} updated, {done.leave.length} removed. {done.add.length > 0 && `They can sign in with ${name} now. Nobody needs a link.`}
         </p>
         <p className="mt-2 text-sm text-ink-2">{nightly ? "RealPass checks again every night." : "Come back here to update again."}</p>
@@ -212,6 +235,7 @@ export function CheckAndApply<L extends Preview>({ provider, look, choice, night
     );
   return (
     <Modal title={title} description="Nothing has been changed yet." onClose={onClose} size="lg">
+      <ExampleNote />
       <p className="text-sm text-ink" data-testid={`${provider}-summary`}>
         <strong>{people(plan.add.length)}</strong> will be added, <strong>{plan.change.length}</strong> updated and <strong>{plan.leave.length}</strong> removed. {plan.same} already up to date.
       </p>

@@ -192,6 +192,49 @@ const { check, finish } = suite('demo');
     check('Reopen works', (await page.locator('tr', { hasText: "Third-floor girls' bathroom" }).first().innerText()).includes('Open'));
   });
 
+  await step('students can tell the bathrooms apart', async () => {
+    await role('Student');
+    await go('dashboard');
+    const words = {};
+    for (const g of ["Boys' bathrooms", "Girls' bathrooms", 'All-gender bathrooms']) words[g] = await page.getByRole('region', { name: g }).getByRole('button').evaluateAll((els) => els.map((e) => [e.innerText.split('\n')[0], getComputedStyle(e).backgroundColor]));
+    const tiles = Object.values(words);
+    check('Every bathroom says who it is for', tiles.map((t) => [...new Set(t.map((x) => x[0]))].join()).join() === "Boys',Girls',All-gender" && tiles.map((t) => t.length).join() === '3,3,1', JSON.stringify(words));
+    check('…and each group has its own color', new Set(tiles.map((t) => t.at(-1)[1])).size === 3 && tiles.every((t) => new Set(t.map((x) => x[1])).size <= 2));
+  });
+
+  await step('the example of the Clever page', async () => {
+    const asked = [];
+    const listen = (r) => /connections|clever\.com/.test(r.url()) && asked.push(r.url());
+    page.on('request', listen);
+    await role('Administrator');
+    await go('preferences');
+    await page.getByRole('button', { name: /^Clever/ }).click();
+    check('A demo school shows the Clever page, clearly marked', await has('EXAMPLE — NOT CONNECTED TO CLEVER.'));
+    await page.getByRole('button', { name: 'Connect Clever' }).click();
+    check('It says what a real school would do here', await has('log in to Clever with your own account') && (await page.getByLabel('Your own password').count()) === 0);
+    await page.getByRole('button', { name: 'Show what comes next' }).click();
+    await page.getByRole('button', { name: 'See who would be brought in' }).click();
+    await page.getByLabel('School in Clever').selectOption({ index: 1 });
+    await page.getByRole('button', { name: 'See what would change' }).click();
+    const summary = page.getByTestId('clever-summary');
+    await summary.waitFor();
+    check('It shows who would be added', /12 people will be added/.test(await summary.innerText()));
+    check('…and the window says that they are made up', (await page.getByRole('dialog').innerText()).includes('Example with made-up people'));
+    await page.getByRole('button', { name: 'Do it' }).click();
+    check('…and that this is what a real school would get', await page.getByText('In a real school: 12 people added').waitFor().then(() => true, () => false));
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
+    check('It names who connected it', /by Dr\. Elena Marsh, with/.test(await page.locator('main').innerText()));
+    check('Its label says Example, not Connected', (await page.getByText('Example', { exact: true }).count()) === 1);
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+    check('It can be disconnected again', await page.getByRole('button', { name: 'Connect Clever' }).waitFor().then(() => true, () => false));
+    check('Nothing was sent to Clever or the server', asked.length === 0, asked.join());
+    page.off('request', listen);
+    await go('people');
+    check('Nobody was added to the demo school', !(await has('Achterberg')));
+    await go('bathroom-intelligence');
+  });
+
   await step('bathrooms and cameras', async () => {
     check('Banner text exact', await has('SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.'));
     for (const c of ['CAM-1E', 'CAM-2E', 'CAM-3E']) check(`Camera panel ${c}`, (await page.locator(`article[aria-label^="${c}"] svg[role="img"]`).count()) === 1);

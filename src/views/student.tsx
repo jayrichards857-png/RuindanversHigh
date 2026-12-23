@@ -125,11 +125,11 @@ export function StudentDashboard({ onNavigate }: Nav) {
           {latest && latest.requestedAt >= state.sessionStart && <OutcomeNotice passId={latest.id} onNavigate={onNavigate} />}
           <SectionTitle>Where do you need to go?</SectionTitle>
           <div className="space-y-5">
-            <div className="grid gap-5 xl:grid-cols-(--groups) xl:gap-3" style={{ "--groups": bathrooms.map((g) => `minmax(0,${g.places.length}fr)`).join(" ") } as CSSProperties}>
+            <div className="grid gap-5 xl:grid-cols-(--groups) xl:gap-3" style={{ "--groups": bathrooms.map((g) => `minmax(0,${Math.max(1.4, g.places.length)}fr)`).join(" ") } as CSSProperties}>
               {bathrooms.map((g) => (
-                <section key={g.key} aria-label={g.label}>
+                <section key={g.key} aria-label={g.label} className="rounded-2xl border border-line-strong bg-white p-3">
                   <GroupHeading>{g.label}</GroupHeading>
-                  <div className="grid grid-cols-3 gap-2 sm:gap-3 xl:grid-cols-(--tiles)" style={{ "--tiles": `repeat(${g.places.length}, minmax(0,1fr))` } as CSSProperties}>
+                  <div className="grid grid-cols-3 gap-2 xl:grid-cols-(--tiles)" style={{ "--tiles": `repeat(${g.places.length}, minmax(0,1fr))` } as CSSProperties}>
                     {g.places.map((d) => (
                       <DestinationTile key={d.id} d={d} onPick={() => pick(d.id)} />
                     ))}
@@ -227,12 +227,16 @@ function AutoApprovalNotice({ decision, approver }: { decision: AutoDecision; ap
   );
 }
 
+/** Boys', girls' and all-gender bathrooms look different at a glance. The words say it too. */
+const BATHROOM_COLOR: Record<NonNullable<Destination["gender"]>, string> = { boys: "#2563eb", girls: "#0e7490", neutral: "#1e3a8a" };
+const BATHROOM_WORD: Record<NonNullable<Destination["gender"]>, string> = { boys: "Boys'", girls: "Girls'", neutral: "All-gender" };
+
 /** One big destination tile on the student home. First click of the three-click request. */
 function DestinationTile({ d, onPick }: { d: Destination; onPick: () => void }) {
   const { state, now, student } = useStudentContext();
   const policy = state.settings.policies[d.id];
   const closed = policy.status !== "available";
-  const color = closed ? "#6b768c" : KIND_COLOR[d.kind].bg;
+  const color = closed ? "#6b768c" : d.gender ? BATHROOM_COLOR[d.gender] : KIND_COLOR[d.kind].bg;
   return (
     <button
       type="button"
@@ -244,8 +248,14 @@ function DestinationTile({ d, onPick }: { d: Destination; onPick: () => void }) 
       <span className="grid size-14 place-items-center rounded-full bg-white shadow-sm" style={{ color }}>
         <DestinationIcon id={d.id} className="size-7" />
       </span>
-      <span className="mt-3 w-full truncate text-[15px] font-bold">{d.kind === "bathroom" ? `Floor ${d.floor}` : d.shortName}</span>
+      <span className="mt-3 w-full truncate text-[15px] font-bold">{d.gender ? BATHROOM_WORD[d.gender] : d.shortName}</span>
       <span className="text-[13px] text-white/90">
+        {d.kind === "bathroom" && (
+          <>
+            <span className="max-sm:block">Floor {d.floor}</span>
+            <span className="max-sm:hidden"> · </span>
+          </>
+        )}
         {resolvePolicy(state, student.id, d.id, now).timeLimitMin} min
       </span>
       <span className="mt-2 max-w-full rounded-2xl bg-white px-2.5 py-1 max-sm:px-1.5">

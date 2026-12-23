@@ -76,8 +76,8 @@ export function PlaceOptions() {
 /** Heading row between groups in a table. */
 export function GroupRow({ label, colSpan, className }: { label: string; colSpan: number; className?: string }) {
   return (
-    <tr className="border-t border-line bg-canvas/50">
-      <th scope="rowgroup" colSpan={colSpan} className={cx("py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-3", className ?? "px-4")}>
+    <tr className="border-t-2 border-line-strong bg-canvas">
+      <th scope="rowgroup" colSpan={colSpan} className={cx("py-2 text-left text-[13px] font-bold text-ink", className ?? "px-4")}>
         {label}
       </th>
     </tr>
@@ -86,5 +86,5 @@ export function GroupRow({ label, colSpan, className }: { label: string; colSpan
 
 /** Heading between groups in a list or grid. */
 export function GroupHeading({ children }: { children: React.ReactNode }) {
-  return <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">{children}</h3>;
+  return <h3 className="mb-2 text-[15px] font-bold text-ink">{children}</h3>;
 }

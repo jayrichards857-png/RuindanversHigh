@@ -45,15 +45,14 @@ export const DEFAULT_SCHEDULES: BellSchedule[] = [
   {
     id: "early-release",
     name: "Early release",
+    // The same as a regular day until the demo opens, in Period 3. Otherwise the demo looks different every Wednesday.
     periods: [
-      p("p1", "Period 1", "P1", hm(7, 50), hm(8, 30)),
-      p("p2", "Period 2", "P2", hm(8, 35), hm(9, 15)),
-      p("p3", "Period 3", "P3", hm(9, 20), hm(10, 0)),
-      p("p4", "Period 4", "P4", hm(10, 5), hm(10, 45)),
-      p("lunch", "Lunch", "Lunch", hm(10, 45), hm(11, 15), "lunch"),
-      p("p5", "Period 5", "P5", hm(11, 20), hm(12, 0)),
-      p("p6", "Period 6", "P6", hm(12, 5), hm(12, 45)),
-      p("p7", "Period 7", "P7", hm(12, 50), hm(13, 30)),
+      ...REGULAR_PERIODS.slice(0, 3),
+      p("p4", "Period 4", "P4", hm(10, 41), hm(11, 16)),
+      p("lunch", "Lunch", "Lunch", hm(11, 16), hm(11, 46), "lunch"),
+      p("p5", "Period 5", "P5", hm(11, 51), hm(12, 26)),
+      p("p6", "Period 6", "P6", hm(12, 31), hm(13, 6)),
+      p("p7", "Period 7", "P7", hm(13, 11), hm(13, 46)),
     ],
   },
   {
@@ -84,7 +83,7 @@ export const WEEKDAY_LABEL: Record<Weekday, string> = { "1": "Monday", "2": "Tue
 export const FIRST_BELL = REGULAR_PERIODS[0].start;
 export const LAST_BELL = REGULAR_PERIODS[REGULAR_PERIODS.length - 1].end;
 
-/** Minute of day the simulated demo starts at: well into Period 3 on a regular day. */
+/** Minute of day the simulated demo starts at: well into Period 3, whichever weekday it is. */
 export const DEMO_START_MINUTE = hm(10, 2);
 
 /* ----------------------------- Active schedule ---------------------------- */

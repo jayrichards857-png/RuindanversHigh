@@ -4,9 +4,9 @@ The last complete run, 22 December 2026, on synthetic data only. Repeat it with 
 
 | | Checks | Result |
 |---|---|---|
-| Unit and database tests (`npm run test:unit`) | 275 | 275 passed |
-| Browser tests on the real server (`npm run test:e2e`) | 413 | 413 passed |
-| Browser tests on the offline preview (`npm run test:e2e -- --static`) | 157 | 157 passed |
+| Unit and database tests (`npm run test:unit`) | 279 | 279 passed |
+| Browser tests on the real server (`npm run test:e2e`) | 425 | 425 passed |
+| Browser tests on the offline preview (`npm run test:e2e -- --static`) | 169 | 169 passed |
 | Types (`npx tsc --noEmit`) and style (`npm run lint`) | | No errors |
 | Known holes in packages (`npm audit`) | | 0 |
 | Keys and passwords in the code and its whole history (`gitleaks`) | | No real ones. One exception on the list: the example key printed in the two-step standard (RFC 6238), used by a test |
@@ -29,7 +29,8 @@ They run the real server code on a real PostgreSQL database. Nothing is faked ex
 | `import` | 1 | Moving from the old SQLite file |
 | `isolation` | 16 | Schools kept apart, asked directly in the database |
 | `operations` | 11 | Clean-up, encrypted backups, real restores, export, erase |
-| `places` | 2 | Bathrooms separated by gender |
+| `clever-example` | 3 | The example of the Clever page in demo schools: made-up people, and no request to anybody |
+| `places` | 3 | Bathrooms separated by gender. The demo opens during class on every weekday |
 | `reports` | 7 | Real numbers only, safe spreadsheets, the setup list |
 | `roles` | 9 | What hall monitors and teachers may see |
 | `roster` | 28 | Adding many people: files, preview, what a list can never do |
@@ -49,7 +50,7 @@ A real Chromium browser clicks through the app like a person.
 | `setup` | 28 | | A new school from the first link to the first pass |
 | `google` | 31 | | Connecting Google and signing in with it. Against a stand-in |
 | `clever` | 27 | | Connecting Clever, choosing the school, signing in with it, also from Clever's own page. Against a stand-in |
-| `demo` | 61 | 61 | Every role in a demo school |
+| `demo` | 73 | 73 | Every role in a demo school, and the example of the Clever page |
 | `monitor` | 16 | | The hall monitor's screen |
 | `site` | 75 | 75 | Every page of the website |
 | `mobile` | 21 | 21 | Every screen of every role, from 320 to 1440 pixels wide |

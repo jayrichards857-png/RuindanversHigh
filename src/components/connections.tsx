@@ -4,12 +4,13 @@ import { CircleAlert, CircleCheck, Link2, Unlink } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { attempt, FormError, PasswordPrompt } from "@/components/account";
 import { CleverCard } from "@/components/clever-card";
+import { CleverExample } from "@/components/clever-example";
 import { GoogleCard } from "@/components/google-card";
 import { useToast } from "@/components/overlay";
 import type { Status } from "@/components/provider-card";
 import { Button, Card } from "@/components/ui";
 import { CONNECT_PROBLEM, PROVIDER_NAME, problemText, type Provider } from "@/lib/providers";
-import { api } from "@/state/demo";
+import { api, useSession } from "@/state/demo";
 
 type All = { [P in Provider]: Status<P> };
 
@@ -25,7 +26,10 @@ function takeResult(): { ok: boolean; text: string } | null {
 /** Settings opens on this section when someone comes back from there. */
 export const backFromProvider = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("connection");
 
-export function Connections() {
+/** Demo schools can't be connected to anything. They show an example instead. */
+export const Connections = () => (useSession().demo ? <CleverExample /> : <RealConnections />);
+
+function RealConnections() {
   const [status, setStatus] = useState<All | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ReturnType<typeof takeResult>>(null);

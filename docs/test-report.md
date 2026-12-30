@@ -1,6 +1,6 @@
 # Test report
 
-The last complete run, 22 December 2026, on synthetic data only. Repeat it with the commands below.
+The last complete run, 30 December 2026, on synthetic data only. Repeat it with the commands below.
 
 | | Checks | Result |
 |---|---|---|

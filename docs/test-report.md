@@ -5,8 +5,8 @@ The last complete run, 22 December 2026, on synthetic data only. Repeat it with 
 | | Checks | Result |
 |---|---|---|
 | Unit and database tests (`npm run test:unit`) | 279 | 279 passed |
-| Browser tests on the real server (`npm run test:e2e`) | 425 | 425 passed |
-| Browser tests on the offline preview (`npm run test:e2e -- --static`) | 169 | 169 passed |
+| Browser tests on the real server (`npm run test:e2e`) | 440 | 440 passed |
+| Browser tests on the offline preview (`npm run test:e2e -- --static`) | 184 | 184 passed |
 | Types (`npx tsc --noEmit`) and style (`npm run lint`) | | No errors |
 | Known holes in packages (`npm audit`) | | 0 |
 | Keys and passwords in the code and its whole history (`gitleaks`) | | No real ones. One exception on the list: the example key printed in the two-step standard (RFC 6238), used by a test |
@@ -52,7 +52,7 @@ A real Chromium browser clicks through the app like a person.
 | `clever` | 27 | | Connecting Clever, choosing the school, signing in with it, also from Clever's own page. Against a stand-in |
 | `demo` | 73 | 73 | Every role in a demo school, and the example of the Clever page |
 | `monitor` | 16 | | The hall monitor's screen |
-| `site` | 75 | 75 | Every page of the website |
+| `site` | 90 | 90 | Every page of the website, and the demo videos |
 | `mobile` | 21 | 21 | Every screen of every role, from 320 to 1440 pixels wide |
 
 ## Load

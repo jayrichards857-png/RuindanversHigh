@@ -1,0 +1,14 @@
+Demo videos on the HallTempo website
+====================================
+
+two-way-traffic.mp4, doorway-flow.mp4 and their still pictures (.jpg)
+
+Original footage: the CAVIAR project's public research recordings
+https://homepages.inf.ed.ac.uk/rbf/CAVIARDATA1/
+
+Changes: heads blurred; boxes, counting line, zone and counts drawn on top;
+side panel with the HallTempo name added; shortened.
+
+License: Creative Commons Attribution-ShareAlike (CC BY-SA), as marked in the
+videos. These edited versions are shared under the same license. That applies
+to the files in this folder, not to the rest of the software.

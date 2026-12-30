@@ -235,6 +235,8 @@ On every push GitHub runs the lint, type, unit, database and browser tests, buil
 
 Screenshots in `public/screens/` are captured from the demo itself (simulated data) and are labeled that way on the site. There are no testimonials, customer logos or adoption numbers.
 
+The demo videos on the home page are in `public/videos/`, listed in `src/site/videos.ts`, with their source and license in `public/videos/NOTICE.txt`. They show recorded research footage, not a school and not a live camera, and the page says so. Only add footage you may show in public.
+
 ### Pricing (proposed launch pricing, labeled as such on the site)
 
 | Plan | Price | Students | Adds |
@@ -392,7 +394,7 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 | `node tests/e2e/monitor.cjs <url>` | The hall monitor's screen: who is out, checking a code, reporting to the office and seeing that it was read, pages they can't open, and fitting a phone and every width in between | 16/16 |
 | `node tests/e2e/schools.cjs <url>` | School picker; each code opens its own school; the Bathrooms page links to the hallway cameras; code entry and unknown codes; a pass in one school is invisible in another; changes show up in a second browser; Hallway Intelligence (banner, levels, 3 entrance feeds, 12 hallway and stairwell cameras grouped by floor, floor filter, lingering alert and pass-code check, changing the limit clears the flag, review queue, Ask staff to check, pause/resume, reset confirmation); all 14 admin pages; real school created from the CLI → invitation → admin screens without demo controls → invite a teacher → sign out → wrong password → sign in; phone layout. Needs the server's `DATABASE_URL` in the environment | 73/73 |
 | `node tests/e2e/demo.cjs <url> [--static]` | Every role and shared state, automatic approval and fallbacks, pass codes, bathrooms separated by gender and easy to tell apart, the example of the Clever page (marked as one, and sends nothing), bathroom controls, cameras and occupancy correction, chat, admin navigation, persistence and reset | 73/73 server, 73/73 static |
-| `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, demo phone number, no overflow | 75/75 |
+| `node tests/e2e/site.cjs <url> [--static]` | Every website page and link, pricing, form behavior, mobile menu, demo phone number, no overflow, the demo videos (start in view, stop out of view, stay paused, still with reduced motion), the old name nowhere | 90/90 |
 | `node tests/e2e/mobile.cjs <url> [--static]` | Phone navigation and menus, request and approve on a phone, every view of every role at 320–1440 px | 21/21 |
 | `node tests/load.mjs <url> [people] [seconds]` | Fills an empty test school with people and lets all their screens refresh while students ask for passes. See the top of the file. On a 4-core test machine that also ran the database and the test itself: 2,500 people on one server process, 95% of refreshes under 71 ms, no errors |
 

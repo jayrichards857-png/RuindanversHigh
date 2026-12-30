@@ -1,9 +1,11 @@
 import { ChartColumn, CircleCheck, ClipboardList, DoorOpen, EyeOff, Gauge, ScanEye, ShieldCheck, Timer, Users } from "lucide-react";
 import type { Metadata } from "next";
+import { VideoFigure } from "@/site/demo-video";
 import { SiteHeader } from "@/site/header";
-import { siteHref } from "@/site/links";
+import { assetHref, siteHref } from "@/site/links";
 import { PLANS } from "@/site/pricing";
 import { ButtonLink, CheckList, Container, Faq, FinalCta, Screenshot, SectionHeading } from "@/site/ui";
+import { DEMO_VIDEOS } from "@/site/videos";
 
 export const metadata: Metadata = {
   title: "HallTempo — Digital hall passes with automatic bathroom approval",
@@ -43,11 +45,14 @@ export default function HomePage() {
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <ButtonLink href={siteHref("/request-demo")}>Request a demo</ButtonLink>
+                <ButtonLink href="#videos" variant="secondary">
+                  Watch the demo
+                </ButtonLink>
                 <ButtonLink href={siteHref("/demo")} variant="secondary">
                   Explore the interactive demo
                 </ButtonLink>
               </div>
-              <p className="mt-4 text-sm text-ink-3">The demo runs in your browser on a fictional school. No sign-up, no real student data.</p>
+              <p className="mt-4 text-sm text-ink-3">The interactive demo runs in your browser on a fictional school. No sign-up, no real student data.</p>
             </div>
             <Screenshot
               priority
@@ -55,6 +60,34 @@ export default function HomePage() {
               alt="HallTempo teacher home: a request waiting for a decision, students currently out of class with their time remaining, and the bathrooms nearby."
               caption="Teacher home in the interactive demo (simulated data)."
             />
+          </Container>
+        </section>
+
+        {/* Demo videos */}
+        <section id="videos" className="scroll-mt-20 border-b border-line py-16 sm:py-24" aria-labelledby="videos-h">
+          <Container>
+            <SectionHeading
+              id="videos-h"
+              eyebrow="Watch the demo"
+              title="It counts people. Never who they are."
+              intro="A camera looks at the hallway outside a doorway, never inside. HallTempo counts who crosses the line, in and out, and how busy the hallway is. Labels like T02 are temporary and belong to no one."
+            />
+            <div className="mt-10 grid gap-10 lg:grid-cols-2">
+              {DEMO_VIDEOS.map((v) => (
+                <VideoFigure key={v.file} video={v} />
+              ))}
+            </div>
+            <p className="mt-8 max-w-3xl text-sm leading-relaxed text-ink-3">
+              Recorded footage, not a live camera and not a school. Camera counting is still in development, and the interactive demo uses simulated counts. Footage:{" "}
+              <a href="https://homepages.inf.ed.ac.uk/rbf/CAVIARDATA1/" className="underline underline-offset-2 hover:text-ink">
+                CAVIAR project
+              </a>
+              , CC BY-SA. Heads blurred, counts and boxes added. These edited videos are shared under the same{" "}
+              <a href={assetHref("videos/NOTICE.txt")} className="underline underline-offset-2 hover:text-ink">
+                license
+              </a>
+              .
+            </p>
           </Container>
         </section>
 

@@ -24,6 +24,7 @@ const PAGES = ['/', '/platform', '/how-it-works', '/pricing', '/request-demo'];
     check(`${path} has one h1`, (await page.locator('h1').count()) === 1);
     check(`${path} has a title`, /HallTempo/.test(await page.title()));
     check(`${path} header has Request a demo`, (await page.locator('header').getByRole('link', { name: 'Request a demo' }).count()) >= 1);
+    check(`${path} never shows the old name`, !/RealPass|PassSmart/i.test(await page.content().then((h) => h.replace(/realpass-[a-z-]+/g, ''))));
     const imgs = await page.locator('main img').evaluateAll((els) => els.map((e) => { e.loading = 'eager'; return e.src; }));
     await page.waitForTimeout(300);
     for (const src of imgs) {
@@ -48,6 +49,39 @@ const PAGES = ['/', '/platform', '/how-it-works', '/pricing', '/request-demo'];
   const home = await text();
   for (const s of ['Administrators', 'Teachers', 'Students', 'never assumes the bathroom is empty', 'No facial recognition', 'Common questions', '$250', '$500', '$1,000'])
     check(`Home mentions: ${s}`, home.includes(s));
+
+  // Demo videos: they start in view, really play, and can be stopped.
+  const videos = page.locator('#videos video');
+  check('Home: two demo videos', (await videos.count()) === 2);
+  check('Videos wait until they are in view', await videos.evaluateAll((els) => els.every((v) => v.paused && v.played.length === 0 && v.muted && v.controls)));
+  await page.locator('main').getByRole('link', { name: 'Watch the demo' }).click();
+  await page.waitForTimeout(2500);
+  check('Watch the demo: both videos start in view', await videos.evaluateAll((els) => els.every((v) => !v.paused && v.currentTime > 0.3)));
+  await videos.nth(0).evaluate((v) => v.pause());
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(700);
+  check('Out of view they stop', await videos.evaluateAll((els) => els.every((v) => v.paused)));
+  await page.evaluate(() => document.getElementById('videos').scrollIntoView());
+  await page.waitForTimeout(1500);
+  check('A video someone paused stays paused, the other goes on', (await videos.evaluateAll((els) => els.map((v) => v.paused).join())) === 'true,false');
+  const calm = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  await calm.goto(urlFor(BASE, '/', STATIC) + '#videos', { waitUntil: 'networkidle' });
+  await calm.waitForTimeout(1200);
+  check('With reduced motion they stay still', await calm.locator('#videos video').evaluateAll((els) => els.every((v) => v.paused && v.played.length === 0)));
+  await calm.close();
+  for (let i = 0; i < await videos.count(); i++) {
+    const v = await videos.nth(i).evaluate(async (el) => {
+      const file = el.src.split('/').pop();
+      const still = await fetch(el.poster).then((r) => r.ok);
+      try { await el.play(); } catch (e) { return { file, still, error: String(e) }; }
+      for (let t = 0; t < 40 && el.currentTime < 0.5; t++) await new Promise((r) => setTimeout(r, 100));
+      const out = { file, still, at: el.currentTime, size: `${el.videoWidth}x${el.videoHeight}` };
+      el.pause();
+      return out;
+    });
+    check(`video ${v.file} plays`, v.at >= 0.5 && v.still && v.size === '1280x720', JSON.stringify(v));
+  }
+  check('Videos say what they are', /Recorded footage, not a live camera and not a school/.test(home) && /still in development/.test(home) && /CAVIAR project, CC BY-SA/.test(home));
 
   await page.goto(urlFor(BASE, '/platform', STATIC), { waitUntil: 'networkidle' });
   const plat = await text();

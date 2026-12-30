@@ -63,7 +63,7 @@ function SourceBadge({ kind }: { kind: "pass" | "facility" }) {
 
 export function AnalyticsView() {
   const toast = useToast();
-  const exportCtx = useMemo(() => ({ enabled: true, prefix: "realpass-analytics", notify: (m: string) => toast(m, "info") }), [toast]);
+  const exportCtx = useMemo(() => ({ enabled: true, prefix: "halltempo-analytics", notify: (m: string) => toast(m, "info") }), [toast]);
   return (
     <CsvExportContext.Provider value={exportCtx}>
       <AnalyticsBody />
@@ -199,7 +199,7 @@ function Charts({ cur, prev, weekly, busy }: { cur: ReportDay[]; prev: ReportDay
           <PeakHeatmap days={busy} />
         ) : (
           <Card title="Bathroom busyness over time">
-            <p className="text-sm text-ink-2">Not shown. Anonymous doorway counts are deleted after {hours} {hours === 1 ? "hour" : "hours"} (Settings, Privacy), so RealPass has no history of how full bathrooms were. Pass numbers above are kept as long as your school keeps pass records.</p>
+            <p className="text-sm text-ink-2">Not shown. Anonymous doorway counts are deleted after {hours} {hours === 1 ? "hour" : "hours"} (Settings, Privacy), so HallTempo has no history of how full bathrooms were. Pass numbers above are kept as long as your school keeps pass records.</p>
           </Card>
         )}
         <Card title="How to read these numbers">
@@ -238,7 +238,7 @@ function BathroomPassHeatmap({ days }: { days: ReportDay[] }) {
         columns: [{ key: "f", label: "Bathroom" }, ...periods.map((b) => ({ key: b.id, label: b.short, align: "right" as const }))],
         rows: BATHROOM_IDS.map((id, i) => ({ f: getDestination(id).name, ...Object.fromEntries(periods.map((b, j) => [b.id, values[i][j].toFixed(1)])) })),
       }}
-      footnote="Darker cells mean more passes. RealPass raises a notification when a period runs well above its usual rate."
+      footnote="Darker cells mean more passes. HallTempo raises a notification when a period runs well above its usual rate."
     >
       <Heatmap
         rows={BATHROOM_IDS.map((id) => ({ id, label: getDestination(id).shortName, short: getDestination(id).shortName.replace(" bathroom", "") }))}

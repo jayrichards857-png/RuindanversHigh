@@ -151,7 +151,7 @@ export function FacilityAvailability() {
         Quietest right now: <span className="font-semibold">{getFacility(quietest.id).name}</span>
       </p>
       <p className="mt-2 text-xs text-ink-3">
-        Based on anonymous{simulated ? ", simulated" : ""} occupancy estimates. RealPass never identifies who is inside a facility.
+        Based on anonymous{simulated ? ", simulated" : ""} occupancy estimates. HallTempo never identifies who is inside a facility.
       </p>
     </div>
   );
@@ -180,7 +180,7 @@ export function InsightCard({ insight }: { insight: Insight }) {
         </span>
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2">
-            <Badge tone="navy" icon={Sparkles}>RealPass Insight · simulated</Badge>
+            <Badge tone="navy" icon={Sparkles}>HallTempo Insight · simulated</Badge>
             {insight.severity !== "info" && (
               <Badge tone={insight.severity === "critical" ? "crit" : "warn"}>{insight.severity === "critical" ? "Action suggested" : "Above normal"}</Badge>
             )}

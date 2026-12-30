@@ -1,4 +1,4 @@
-/** RealPass mark: a rounded pass ticket with a check. Shared by the app and the website. */
+/** HallTempo mark: a rounded pass ticket with a check. Shared by the app and the website. */
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 36 36" className={className} aria-hidden>

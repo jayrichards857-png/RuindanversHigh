@@ -22,7 +22,7 @@ const PAGES = ['/', '/platform', '/how-it-works', '/pricing', '/request-demo'];
     const res = await page.goto(urlFor(BASE, path, STATIC), { waitUntil: 'networkidle' });
     check(`${path} loads`, res && res.ok(), String(res && res.status()));
     check(`${path} has one h1`, (await page.locator('h1').count()) === 1);
-    check(`${path} has a title`, /RealPass/.test(await page.title()));
+    check(`${path} has a title`, /HallTempo/.test(await page.title()));
     check(`${path} header has Request a demo`, (await page.locator('header').getByRole('link', { name: 'Request a demo' }).count()) >= 1);
     const imgs = await page.locator('main img').evaluateAll((els) => els.map((e) => { e.loading = 'eager'; return e.src; }));
     await page.waitForTimeout(300);

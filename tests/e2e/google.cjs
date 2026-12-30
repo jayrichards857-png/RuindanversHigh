@@ -119,12 +119,12 @@ const user = (id, first, last, folder) => ({ id, primaryEmail: `${first.toLowerC
 
   await step('linking an account that has a password', async () => {
     await withGoogle(other, { sub: '1', email: BOSS.email, hd: 'goo.example' });
-    check('It asks for the RealPass password once', await shows(other, /One time only/));
+    check('It asks for the HallTempo password once', await shows(other, /One time only/));
     await shot(other, 'link');
-    await other.getByLabel('Your RealPass password').fill('wrong password 1');
+    await other.getByLabel('Your HallTempo password').fill('wrong password 1');
     await other.getByRole('button', { name: /^Link Google/ }).click();
     check('A wrong password is refused', await other.getByRole('alert').first().waitFor().then(() => true, () => false));
-    await other.getByLabel('Your RealPass password').fill(PASSWORD);
+    await other.getByLabel('Your HallTempo password').fill(PASSWORD);
     await other.getByRole('button', { name: /^Link Google/ }).click();
     await other.getByLabel('6-digit code').waitFor();
     check('The right one still needs the code from the phone', await other.evaluate(async () => (await (await fetch('/api/session')).json()).signedIn === false));

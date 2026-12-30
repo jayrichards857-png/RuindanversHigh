@@ -2,7 +2,7 @@
 
 > **Later change:** the database is now PostgreSQL and every account belongs to one school. This report describes the app as it was at the end of Step 1.
 
-**Status: fixed and tested on test data. RealPass is not production-ready.** These tests were written by the same people who wrote the fixes. They show that the specific problems below are gone. They do not show that no others exist, and they are not an independent penetration test.
+**Status: fixed and tested on test data. HallTempo is not production-ready.** These tests were written by the same people who wrote the fixes. They show that the specific problems below are gone. They do not show that no others exist, and they are not an independent penetration test.
 
 "Before" is commit `4eb737e`. "After" is the commit that added this page. Every number was measured by running the same test on both.
 
@@ -101,11 +101,11 @@
 
 | Header | What it does |
 | --- | --- |
-| Content-Security-Policy | The browser runs only scripts that belong to RealPass. Each page carries a new random code (a nonce), and a script without it doesn't run |
+| Content-Security-Policy | The browser runs only scripts that belong to HallTempo. Each page carries a new random code (a nonce), and a script without it doesn't run |
 | Strict-Transport-Security | After the first visit, browsers use only HTTPS for a year |
-| X-Frame-Options, `frame-ancestors` | No other site can show RealPass inside a frame and trick people into clicking |
+| X-Frame-Options, `frame-ancestors` | No other site can show HallTempo inside a frame and trick people into clicking |
 | X-Content-Type-Options: nosniff | A file is never treated as a script because of what it looks like |
-| Referrer-Policy, Permissions-Policy, Cross-Origin-Opener-Policy | Other sites don't learn which page someone came from; RealPass can't use the device's camera, microphone or location; other windows can't reach in |
+| Referrer-Policy, Permissions-Policy, Cross-Origin-Opener-Policy | Other sites don't learn which page someone came from; HallTempo can't use the device's camera, microphone or location; other windows can't reach in |
 
 `X-Powered-By` is gone, and the health check says only `{"ok":true}`. In production the sign-in cookie is always marked HTTPS-only, except on `localhost`.
 
@@ -119,8 +119,8 @@
 
 ## L1, L2, L3, L7. Smaller fixes
 
-- **L1.** Opening an invitation said whether that email already had a RealPass account at another school. It no longer does. The person says so themselves with a button.
-- **L2.** Settings accepted fields RealPass doesn't know, and rules for places or teachers that don't exist. `validate-settings.ts` now refuses them.
+- **L1.** Opening an invitation said whether that email already had a HallTempo account at another school. It no longer does. The person says so themselves with a button.
+- **L2.** Settings accepted fields HallTempo doesn't know, and rules for places or teachers that don't exist. `validate-settings.ts` now refuses them.
 - **L3.** A damaged cookie made the server answer with an error. It now means "signed out".
 - **L7.** Demo schools can be opened by anyone, so in production they are off unless `REALPASS_DEMO_SCHOOLS=on`. Switching them off also ends demo sessions that are still open.
 
@@ -169,6 +169,6 @@ These are known and planned. None were made worse here.
 - Sessions have no idle timeout, and there is no "sign out everywhere".
 - Anyone with direct access to the server's database file can remove the triggers and change history. Protecting against that needs copies kept somewhere else.
 - An administrator can shorten how long history is kept (one year at least). The change is recorded, and older entries are then deleted.
-- There are no automatic backups, and the database file is not encrypted by RealPass.
+- There are no automatic backups, and the database file is not encrypted by HallTempo.
 - One SQLite file limits capacity and keeps all servers on one machine.
 - There has been no independent security review.

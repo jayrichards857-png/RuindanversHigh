@@ -112,7 +112,7 @@ export function splitName(s: string): [string, string] {
   return words.length > 1 ? [words[0], words.slice(1).join(" ")] : [s, ""];
 }
 
-/** Most schools number rooms by floor: 214 is on floor 2. Only a first guess, and only for floors RealPass knows. */
+/** Most schools number rooms by floor: 214 is on floor 2. Only a first guess, and only for floors HallTempo knows. */
 const floorFromRoom = (room: string) => {
   const m = /^\D*([123])\d\d\D?$/.exec(room);
   return m ? Number(m[1]) : undefined;
@@ -153,7 +153,7 @@ export function readPeople(text: string, everyone: FilePerson["role"]): FileResu
     const said = get("role");
     const role = said ? readRole(said) : everyone;
     if (role === "admin") { skipped.push({ line, text: "Administrators can't be added from a file. Invite them one at a time." }); continue; }
-    if (!role) { skipped.push({ line, text: `“${said}” is not a role RealPass knows. Use student, teacher or hall monitor.` }); continue; }
+    if (!role) { skipped.push({ line, text: `“${said}” is not a role HallTempo knows. Use student, teacher or hall monitor.` }); continue; }
     const [first, last] = at.has("first") && at.has("last") ? [get("first"), get("last")] : splitName(get("name"));
     const p: FilePerson = { role, firstName: first, lastName: last, email: get("email"), line };
     if (role === "student") {

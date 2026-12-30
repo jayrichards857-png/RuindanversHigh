@@ -1,7 +1,7 @@
 import type { AlertSeverity } from "./types";
 import { DESTINATIONS } from "./school";
 
-/** What a hall monitor can tell the office. A person saw it: RealPass never writes one of these by itself. */
+/** What a hall monitor can tell the office. A person saw it: HallTempo never writes one of these by itself. */
 export const REPORT_KINDS = {
   help: { label: "Someone needs help", severity: "critical" },
   safety: { label: "Something is broken or unsafe", severity: "warning" },

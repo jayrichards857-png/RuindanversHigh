@@ -35,7 +35,7 @@ export interface Person {
   email: string;
   /** Google only: the organization the account belongs to. */
   domain?: string;
-  /** Clever only: the schools they are at, to find the RealPass school. */
+  /** Clever only: the schools they are at, to find the HallTempo school. */
   places?: string[];
 }
 interface LinkNote {
@@ -102,7 +102,7 @@ export async function startSignIn(db: Db, provider: Provider, code: string) {
 const fromGoogle = (c: Claims): Person | null =>
   typeof c.email === "string" && c.email_verified === true ? { subject: c.sub, email: c.email.toLowerCase(), domain: typeof c.hd === "string" ? c.hd.toLowerCase() : undefined } : null;
 
-/** Which RealPass school is somebody at who comes from Clever's own page? */
+/** Which HallTempo school is somebody at who comes from Clever's own page? */
 async function schoolOf(db: Db, who: Person): Promise<{ id: string; code: string; name: string } | "not-linked" | "which-school"> {
   let ids = (await db.all<{ id: string }>("SELECT schools_by_identity('clever', $1) AS id", [who.subject])).map((x) => x.id);
   if (!ids.length && who.places?.length) ids = (await db.all<{ id: string }>("SELECT schools_by_connection('clever', $1) AS id", [who.places])).map((x) => x.id);
@@ -120,7 +120,7 @@ const go = (path: string, cookies: string[]) => {
  * The browser comes back from Google or Clever. Always answers with a page of
  * our own, never with an address or a text from the request.
  *
- * Clever also sends people here who clicked RealPass on Clever's own page.
+ * Clever also sends people here who clicked HallTempo on Clever's own page.
  * Such a request could be forged (it has no `state`), so nothing in it is
  * used: we start a sign-in of our own, which Clever answers without asking
  * again. This is what Clever's documentation recommends.

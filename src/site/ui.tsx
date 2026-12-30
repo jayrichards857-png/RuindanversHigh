@@ -93,7 +93,7 @@ export function CheckList({ items, dark }: { items: ReactNode[]; dark?: boolean 
 }
 
 export function FinalCta({
-  title = "See RealPass with your own schedule and bathrooms",
+  title = "See HallTempo with your own schedule and bathrooms",
   body = "Tell us about your school and we'll set up a walkthrough using your bell schedule, bathrooms and pass rules. Or try the interactive demo right now, no sign-up needed.",
 }: {
   title?: string;

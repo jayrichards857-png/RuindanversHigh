@@ -38,7 +38,7 @@ The demo schools have no passwords. They are fictional, off in production unless
 
 ### Asking again
 
-Before something serious, such as exporting a student's records, making a reset link, turning off two-step sign-in or connecting Google or Clever, RealPass asks for the person's password again. A forgotten open laptop isn't enough.
+Before something serious, such as exporting a student's records, making a reset link, turning off two-step sign-in or connecting Google or Clever, HallTempo asks for the person's password again. A forgotten open laptop isn't enough.
 
 ### Limits on guessing
 
@@ -58,7 +58,7 @@ A browser that signed in before has its own 8 tries, so a stranger can't lock th
 
 Every request is checked on the server, in this order:
 
-1. Is the request from RealPass's own page?
+1. Is the request from HallTempo's own page?
 2. Is there a session? Whose, and at which school?
 3. Does the school require two-step sign-in, and has this person set it up?
 4. May this **role** do this at all? (`COMMAND_ROLES`, `asAdmin()`)
@@ -84,7 +84,7 @@ Hiding a button is only for convenience. The check on the server is what counts.
 
 A role gets only the data for its screens (`src/server/snapshot.ts`): what someone may not see is never sent, not merely hidden.
 
-There is **no "super administrator"** and no master password. Whoever runs the server can do more through its commands; those are written into the school's history as "RealPass server command".
+There is **no "super administrator"** and no master password. Whoever runs the server can do more through its commands; those are written into the school's history as "HallTempo server command".
 
 ## What is written down
 

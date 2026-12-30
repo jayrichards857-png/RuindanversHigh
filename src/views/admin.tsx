@@ -82,7 +82,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (v: View) => void }
         <div className="mb-3 flex items-end justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-bold tracking-tight text-ink">Needs attention</h2>
-            <p className="text-[13px] text-ink-3">{session.demo ? "RealPass AI watches pass records and anonymous counts in the background (simulated)." : "RealPass checks pass records, and anonymous counts where a doorway counter is connected, against fixed rules."}</p>
+            <p className="text-[13px] text-ink-3">{session.demo ? "HallTempo AI watches pass records and anonymous counts in the background (simulated)." : "HallTempo checks pass records, and anonymous counts where a doorway counter is connected, against fixed rules."}</p>
           </div>
           {attention.length > shown.length && (
             <button type="button" onClick={() => onNavigate("alerts")} className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline">

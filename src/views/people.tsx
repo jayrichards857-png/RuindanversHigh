@@ -59,7 +59,7 @@ export function PeopleView() {
         <EmptyState
           icon={Users}
           title="Not available in the offline preview"
-          body="This copy of RealPass runs in your browser without a server, so there are no accounts to manage. On a RealPass server, administrators invite people here and each person signs in with their own email and password."
+          body="This copy of HallTempo runs in your browser without a server, so there are no accounts to manage. On a HallTempo server, administrators invite people here and each person signs in with their own email and password."
         />
       </>
     );
@@ -92,7 +92,7 @@ function ServerPeople({ demo }: { demo: boolean }) {
       if (d?.ok) setDevices(d.data.devices);
       setError(null);
     } catch {
-      setError("Couldn't reach the RealPass server.");
+      setError("Couldn't reach the HallTempo server.");
     }
   }, [demo]);
 
@@ -485,7 +485,7 @@ const HomeroomSelect = ({ value, onChange }: Pick) => (
 const ASK = {
   "reset-link": { title: (n: string) => `Make a reset link for ${n}?`, text: "Whoever opens the link can set this person's password. Give it only to them.", action: "Make the link" },
   "two-step-off": { title: (n: string) => `Turn off two-step sign-in for ${n}?`, text: "Only do this if you're sure it's really them asking. They can turn it on again with a new phone.", action: "Turn off" },
-  unlink: { title: (n: string) => `Unlink the account of ${n}?`, text: "The next person who signs in there with this email address becomes this person in RealPass. Someone without a password gets in right away.", action: "Unlink" },
+  unlink: { title: (n: string) => `Unlink the account of ${n}?`, text: "The next person who signs in there with this email address becomes this person in HallTempo. Someone without a password gets in right away.", action: "Unlink" },
 };
 
 /** For someone who can't get in: a reset link, two-step sign-in off, or signed out everywhere. */
@@ -572,7 +572,7 @@ function InviteCard({ onDone }: { onDone: () => void }) {
         onDone();
       }
     } catch {
-      setError("Couldn't reach the RealPass server.");
+      setError("Couldn't reach the HallTempo server.");
     } finally {
       setBusy(false);
     }
@@ -669,7 +669,7 @@ function DevicesCard({ devices, onDone, onRevoke }: { devices: Device[]; onDone:
         onDone();
       }
     } catch {
-      setError("Couldn't reach the RealPass server.");
+      setError("Couldn't reach the HallTempo server.");
     } finally {
       setBusy(false);
     }
@@ -728,7 +728,7 @@ function DevicesCard({ devices, onDone, onRevoke }: { devices: Device[]; onDone:
           {busy ? "Creating…" : "Create device key"}
         </Button>
       </form>
-      {key && <OneTimeSecret label="Device key (shown once)" value={key} note="Enter this key in the sensor's settings. RealPass only stores a fingerprint of it, so it can't be shown again." />}
+      {key && <OneTimeSecret label="Device key (shown once)" value={key} note="Enter this key in the sensor's settings. HallTempo only stores a fingerprint of it, so it can't be shown again." />}
     </Card>
   );
 }

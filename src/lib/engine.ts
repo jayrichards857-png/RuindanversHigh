@@ -360,8 +360,8 @@ export function checkRequest(state: DemoState, alertId: string): { text: string;
   const place = zone ? `the ${zone.area}` : a.facilityId ? `the hallway outside the ${getFacility(a.facilityId).name.toLowerCase()}` : a.destinationId ? `the ${getDestination(a.destinationId).name.toLowerCase()}` : "the hallway";
   const floor = zone?.floor ?? (a.facilityId ? getFacility(a.facilityId).floor : 2);
   const text = zone
-    ? `Can someone near ${place} take a quick walk by? RealPass flagged unusual hallway activity there (anonymous counts, no students identified).`
-    : `Can someone check ${place}? RealPass shows it's busier than usual.`;
+    ? `Can someone near ${place} take a quick walk by? HallTempo flagged unusual hallway activity there (anonymous counts, no students identified).`
+    : `Can someone check ${place}? HallTempo shows it's busier than usual.`;
   return { text, floor };
 }
 

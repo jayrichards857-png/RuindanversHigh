@@ -4,7 +4,7 @@
  * A bathroom request is approved automatically only when every check passes:
  * automatic approval is on, school rules allow it, the bathroom has room, and
  * the occupancy reading is trustworthy. When the reading is missing or
- * unreliable, the school's configured fallback decides; RealPass never treats
+ * unreliable, the school's configured fallback decides; HallTempo never treats
  * missing data as "the bathroom is empty".
  */
 import { getDestination } from "./school";
@@ -58,9 +58,9 @@ export function bathroomDecision(settings: Settings, policy: ResolvedPolicy, des
         ? "There isn't enough recent sensor data"
         : `The sensor count has ${ACCURACY_LABEL[reading.accuracy].toLowerCase()}`;
     if (a.whenSensorUnreliable === "passes-only") {
-      return { kind: "approve", note: `${why}, so RealPass checked pass limits only (${policy.activeAtDestination} of ${policy.destinationMax} passes in use) and approved it.` };
+      return { kind: "approve", note: `${why}, so HallTempo checked pass limits only (${policy.activeAtDestination} of ${policy.destinationMax} passes in use) and approved it.` };
     }
-    return { kind: "teacher", code: "sensor", note: `${why}, so RealPass won't assume the bathroom has room. A teacher decides.` };
+    return { kind: "teacher", code: "sensor", note: `${why}, so HallTempo won't assume the bathroom has room. A teacher decides.` };
   }
 
   if (reading.inside >= reading.capacity) {

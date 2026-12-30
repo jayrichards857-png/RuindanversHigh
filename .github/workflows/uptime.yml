@@ -4,7 +4,7 @@
 # (Settings → Secrets and variables → Actions → Variables).
 #
 # GitHub may run this late and pauses it after 60 days without a commit, so
-# use a real uptime service as well once schools depend on RealPass.
+# use a real uptime service as well once schools depend on HallTempo.
 name: Uptime
 
 on:

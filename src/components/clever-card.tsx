@@ -25,9 +25,9 @@ export function CleverCard({ status, onChange }: { status: Status<"clever">; onC
         facts={(x) => [{ label: "Your school in Clever", value: x.schoolName || "Not chosen yet" }]}
         offer={(go) => (
           <>
-            <p>For districts that use Clever. RealPass can never change anything there.</p>
+            <p>For districts that use Clever. HallTempo can never change anything there.</p>
             <ol className="list-decimal space-y-1 pl-5">
-              <li>Your district adds RealPass in Clever and shares your school with it. A district administrator does this once.</li>
+              <li>Your district adds HallTempo in Clever and shares your school with it. A district administrator does this once.</li>
               <li>You connect it here with your own Clever account.</li>
               <li>You see exactly who would be added before anything happens.</li>
             </ol>
@@ -93,7 +93,7 @@ function ChooseSchool({ connected: c, onClose, onDone }: { connected: Connected<
       />
     );
   return (
-    <Modal title="Which school is this?" description="Clever shares more than one school with you. Choose the one this RealPass school belongs to." onClose={onClose}>
+    <Modal title="Which school is this?" description="Clever shares more than one school with you. Choose the one this HallTempo school belongs to." onClose={onClose}>
       <ExampleNote />
       {look.schools.length ? (
         <Field label="School in Clever">
@@ -107,7 +107,7 @@ function ChooseSchool({ connected: c, onClose, onDone }: { connected: Connected<
           </Select>
         </Field>
       ) : (
-        <p className="text-sm text-ink">Clever doesn&apos;t share your school with RealPass yet. A district administrator can do that in Clever, in the settings of the RealPass app.</p>
+        <p className="text-sm text-ink">Clever doesn&apos;t share your school with HallTempo yet. A district administrator can do that in Clever, in the settings of the HallTempo app.</p>
       )}
       <FormError>{error}</FormError>
       <div className="mt-5 flex justify-end gap-2">

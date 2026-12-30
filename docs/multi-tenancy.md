@@ -1,6 +1,6 @@
 # Keeping schools apart
 
-The most important promise RealPass makes: **nobody at one school can see or change anything of another.** It rests on four layers. Each one alone should be enough; together, one mistake isn't a leak.
+The most important promise HallTempo makes: **nobody at one school can see or change anything of another.** It rests on four layers. Each one alone should be enough; together, one mistake isn't a leak.
 
 ## The four layers
 

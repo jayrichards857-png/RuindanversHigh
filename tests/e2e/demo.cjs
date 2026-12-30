@@ -52,7 +52,7 @@ const { check, finish } = suite('demo');
   await wait(1200);
 
   await step('branding and demo bar', async () => {
-    check('Title names RealPass', /RealPass/.test(await page.title()), await page.title());
+    check('Title names HallTempo', /HallTempo/.test(await page.title()), await page.title());
     check('Demo school is labeled', await has('Demo school') && await has('RPS-DEMO-1042'));
     check('Demo is labeled as simulated', await has('simulated sensors'));
     check('Website link', (await page.getByRole('link', { name: 'Website' }).count()) === 1);

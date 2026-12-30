@@ -2,7 +2,7 @@
 
 ## What happens by itself
 
-With `deploy/compose.yaml`, every 24 hours RealPass:
+With `deploy/compose.yaml`, every 24 hours HallTempo:
 
 1. writes the whole database into one encrypted file (AES-256, key: `REALPASS_BACKUP_KEY`);
 2. restores that file into a temporary database and compares every table with what was backed up;

@@ -19,7 +19,7 @@ export function StudentRecords({ id, name, onErased }: { id: string; name: strin
     const url = URL.createObjectURL(new Blob([JSON.stringify(r.data.data, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `realpass-${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-")}.json`;
+    a.download = `halltempo-${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-")}.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     toast(`Downloaded the records of ${name}.`);

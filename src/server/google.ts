@@ -1,11 +1,11 @@
 /**
- * Everything RealPass asks Google. Two separate things:
+ * Everything HallTempo asks Google. Two separate things:
  *
  *   - Who is this? (sign-in: name, email and a lasting id)
  *   - Who is at this school? (a read-only list, only if an administrator
  *     connects it with a Google Workspace administrator's account)
  *
- * RealPass can't change anything at Google. How to get GOOGLE_CLIENT_ID and
+ * HallTempo can't change anything at Google. How to get GOOGLE_CLIENT_ID and
  * GOOGLE_CLIENT_SECRET: docs/google.md.
  */
 import type { FolderChoice } from "@/lib/providers";
@@ -46,7 +46,7 @@ async function accessToken(at: Endpoints, refresh: string): Promise<string> {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: at.clientId, client_secret: at.clientSecret }),
   });
-  if (data.error === "invalid_grant") throw new ConnectionLost("Google no longer lets RealPass see your list of people. This happens when access was taken back at Google, or the Google account that allowed it was changed. Connect again.");
+  if (data.error === "invalid_grant") throw new ConnectionLost("Google no longer lets HallTempo see your list of people. This happens when access was taken back at Google, or the Google account that allowed it was changed. Connect again.");
   if (status !== 200 || !data.access_token) throw new ProviderError("unavailable", `refresh: ${String(data.error).slice(0, 60)}`);
   return data.access_token;
 }
@@ -71,7 +71,7 @@ const inFolder = (path: string, folder: string) => folder === "/" || path === fo
 /**
  * Everyone with a working account in this folder and the ones below it.
  * Suspended and archived accounts are left out: Google doesn't let them in,
- * so RealPass doesn't either. All pages or an error, never half a list:
+ * so HallTempo doesn't either. All pages or an error, never half a list:
  * people missing from the list would look as if they had left.
  */
 export async function googlePeople(at: Endpoints, token: { refresh: string } | { access: string }, folder = "/", max = PEOPLE_MAX): Promise<GooglePerson[]> {

@@ -6,9 +6,9 @@ import { PLANS } from "@/site/pricing";
 import { ButtonLink, CheckList, Container, Faq, FinalCta, Screenshot, SectionHeading } from "@/site/ui";
 
 export const metadata: Metadata = {
-  title: "RealPass — Digital hall passes with automatic bathroom approval",
+  title: "HallTempo — Digital hall passes with automatic bathroom approval",
   description:
-    "RealPass replaces paper hall passes with a simple digital workflow. Bathroom requests are approved automatically when there is room, teachers stay in control, and administrators see where it's getting busy without identifying anyone.",
+    "HallTempo replaces paper hall passes with a simple digital workflow. Bathroom requests are approved automatically when there is room, teachers stay in control, and administrators see where it's getting busy without identifying anyone.",
 };
 
 const FEATURES = [
@@ -38,7 +38,7 @@ export default function HomePage() {
                 Hall passes that check the bathroom before they approve.
               </h1>
               <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-2">
-                RealPass replaces paper passes with one simple workflow. Students request, bathrooms with room are approved automatically, teachers stay in control, and administrators see
+                HallTempo replaces paper passes with one simple workflow. Students request, bathrooms with room are approved automatically, teachers stay in control, and administrators see
                 who is out and where it&apos;s getting busy.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
@@ -52,7 +52,7 @@ export default function HomePage() {
             <Screenshot
               priority
               file="teacher.jpg"
-              alt="RealPass teacher home: a request waiting for a decision, students currently out of class with their time remaining, and the bathrooms nearby."
+              alt="HallTempo teacher home: a request waiting for a decision, students currently out of class with their time remaining, and the bathrooms nearby."
               caption="Teacher home in the interactive demo (simulated data)."
             />
           </Container>
@@ -94,16 +94,16 @@ export default function HomePage() {
             <div>
               <SectionHeading
                 id="auto-h"
-                eyebrow="The core of RealPass"
+                eyebrow="The core of HallTempo"
                 title="Automatic approval, only when there's room"
-                intro="When a student asks for the bathroom, RealPass checks the rules and the room inside before anyone has to stop teaching."
+                intro="When a student asks for the bathroom, HallTempo checks the rules and the room inside before anyone has to stop teaching."
               />
               <ol className="mt-8 space-y-4">
                 {[
                   ["Check the rules", "Pass limits, class limits, period rules and closures come first."],
                   ["Check the room", "The doorway count is compared with the bathroom's limit."],
                   ["Decide", "Room: the pass starts right away. Full: the student is told the bathroom is busy and the teacher can decide."],
-                  ["Never guess", "If the sensor count is unavailable or unreliable, RealPass never assumes the bathroom is empty. It follows the safe fallback you choose."],
+                  ["Never guess", "If the sensor count is unavailable or unreliable, HallTempo never assumes the bathroom is empty. It follows the safe fallback you choose."],
                 ].map(([t, b], i) => (
                   <li key={t} className="flex gap-4">
                     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy-900 font-display text-sm font-bold text-white">{i + 1}</span>
@@ -174,12 +174,12 @@ export default function HomePage() {
               dark
               eyebrow="Privacy-conscious monitoring"
               title="Counts people at the doorway. Never identifies them."
-              intro="RealPass is designed around anonymous doorway counters in public hallways. A count can say an area needs a staff member. It can never say who was there."
+              intro="HallTempo is designed around anonymous doorway counters in public hallways. A count can say an area needs a staff member. It can never say who was there."
             />
             <div className="mt-10 grid gap-6 md:grid-cols-2">
               <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
                 <h3 className="flex items-center gap-2 font-semibold text-white">
-                  <DoorOpen className="size-5 text-brand-300" aria-hidden /> What RealPass does
+                  <DoorOpen className="size-5 text-brand-300" aria-hidden /> What HallTempo does
                 </h3>
                 <div className="mt-4">
                   <CheckList
@@ -247,19 +247,19 @@ export default function HomePage() {
             <Faq
               items={[
                 {
-                  q: "Is RealPass available today?",
-                  a: "RealPass is in development. The interactive demo shows the complete workflow on a fictional school with simulated data. Request a demo to talk about a pilot at your school.",
+                  q: "Is HallTempo available today?",
+                  a: "HallTempo is in development. The interactive demo shows the complete workflow on a fictional school with simulated data. Request a demo to talk about a pilot at your school.",
                 },
                 {
                   q: "Do we need cameras or sensors?",
-                  a: "No. Without doorway sensors, RealPass still runs digital passes, approvals, limits and alerts, and decides bathroom requests from pass limits or sends them to the teacher, whichever you choose. Doorway counters add live occupancy.",
+                  a: "No. Without doorway sensors, HallTempo still runs digital passes, approvals, limits and alerts, and decides bathroom requests from pass limits or sends them to the teacher, whichever you choose. Doorway counters add live occupancy.",
                 },
                 {
                   q: "What happens if a sensor stops working?",
-                  a: "RealPass never treats a missing or unreliable count as an empty bathroom. It shows the accuracy next to every count, and requests follow the fallback you set: a teacher decides, or only pass limits are checked.",
+                  a: "HallTempo never treats a missing or unreliable count as an empty bathroom. It shows the accuracy next to every count, and requests follow the fallback you set: a teacher decides, or only pass limits are checked.",
                 },
                 {
-                  q: "Can RealPass tell who is in a bathroom?",
+                  q: "Can HallTempo tell who is in a bathroom?",
                   a: "No. Doorway counts are anonymous. Information about a specific student only ever comes from their pass, their teacher or a staff report, never from a sensor or camera.",
                 },
                 {
@@ -268,7 +268,7 @@ export default function HomePage() {
                 },
                 {
                   q: "Which hardware is supported?",
-                  a: "No specific hardware is certified yet. RealPass is designed for anonymous doorway counters mounted in public hallways outside bathroom entrances. Supported devices will be listed before launch, and hardware is priced separately.",
+                  a: "No specific hardware is certified yet. HallTempo is designed for anonymous doorway counters mounted in public hallways outside bathroom entrances. Supported devices will be listed before launch, and hardware is priced separately.",
                 },
               ]}
             />

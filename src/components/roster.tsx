@@ -168,7 +168,7 @@ export function AddPeople({ onClose, onDone, onLinks }: { onClose: () => void; o
           <p className="mb-2 font-semibold text-ink">2. Check its columns</p>
           <p className="text-ink-2">
             The first line names the columns: {EXAMPLE[who][0].join(", ")}. Other common names work too.{" "}
-            <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => downloadCsv(`realpass-example-${who}s.csv`, toCsv(EXAMPLE[who][0], EXAMPLE[who].slice(1)))}>
+            <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => downloadCsv(`halltempo-example-${who}s.csv`, toCsv(EXAMPLE[who][0], EXAMPLE[who].slice(1)))}>
               Download an example
             </button>
           </p>
@@ -259,7 +259,7 @@ export function SendLinks({ ids, onClose, onDone }: { ids: string[]; onClose: ()
                 icon={Download}
                 onClick={() =>
                   downloadCsv(
-                    "realpass-sign-in-links.csv",
+                    "halltempo-sign-in-links.csv",
                     toCsv(
                       ["Name", "Email", "Link"],
                       state.links.map((l) => [l.name, l.email, l.url]),

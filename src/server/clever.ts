@@ -1,21 +1,21 @@
 /**
- * Everything RealPass asks Clever. Two separate things:
+ * Everything HallTempo asks Clever. Two separate things:
  *
  *   - Who is this? (sign-in: a lasting id, name, email and roles)
  *   - Who is at this school? (students, teachers and classes, only if the
- *     district shares them with RealPass in Clever)
+ *     district shares them with HallTempo in Clever)
  *
- * RealPass can't change anything at Clever. How to get CLEVER_CLIENT_ID and
+ * HallTempo can't change anything at Clever. How to get CLEVER_CLIENT_ID and
  * CLEVER_CLIENT_SECRET, and what hasn't been tried yet: docs/clever.md.
  *
- * Clever sends more about a student than RealPass needs (birthday, address,
+ * Clever sends more about a student than HallTempo needs (birthday, address,
  * and more). Only what is in CleverUser below is read. The rest is dropped
  * here and never saved or logged.
  */
 import { ConnectionLost, ProviderError, callProvider, readIdToken, standInFor, type Endpoints, type Tokens } from "./oidc";
 import type { RosterPerson } from "./roster";
 
-/** 3.1 only adds fields about disabilities and the like, which RealPass must not get. */
+/** 3.1 only adds fields about disabilities and the like, which HallTempo must not get. */
 const VERSION = "/v3.0";
 const PAGE = 1000;
 const PAGES_MAX = 100;
@@ -33,7 +33,7 @@ export function clever(): Endpoints | null {
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, fake() ? ms / 100 : ms));
-const NOT_SHARED = "Clever doesn't share your school's list of people with RealPass right now. A district administrator can check this in Clever, in the settings of the RealPass app.";
+const NOT_SHARED = "Clever doesn't share your school's list of people with HallTempo right now. A district administrator can check this in Clever, in the settings of the HallTempo app.";
 
 /** One question to Clever. Tries again when it is busy, as Clever asks: after 1, 2 and 4 seconds. */
 async function ask<T>(what: string, path: string, token: string): Promise<T> {
@@ -55,7 +55,7 @@ async function ask<T>(what: string, path: string, token: string): Promise<T> {
 
 /* ------------------------------ Who is this? ------------------------------ */
 
-/** The only parts of a Clever user that RealPass reads. */
+/** The only parts of a Clever user that HallTempo reads. */
 export interface CleverUser {
   id: string;
   district: string;
@@ -76,7 +76,7 @@ export interface CleverPerson {
   email: string;
   /** Every Clever school they belong to, in any role. */
   places: string[];
-  /** Where they may connect RealPass: the schools they are staff at. null = the whole district. */
+  /** Where they may connect HallTempo: the schools they are staff at. null = the whole district. */
   runs: string[] | null;
 }
 
@@ -180,7 +180,7 @@ export async function cleverPeople(token: string, district: string, school: stri
 }
 
 const GRADES_BELOW = /^(infanttoddler|preschool|prekindergarten|transitionalkindergarten|kindergarten)$/i;
-/** "9" → 9. Other grades become a number RealPass explains. undefined = not given. */
+/** "9" → 9. Other grades become a number HallTempo explains. undefined = not given. */
 const gradeOf = (g: string | undefined) => (/^\d{1,2}$/.test(g ?? "") ? Number(g) : GRADES_BELOW.test(g ?? "") ? 0 : g && g !== "Ungraded" && g !== "Other" ? 13 : undefined);
 const SUBJECT: Record<string, string> = { "english/language arts": "English", math: "Math", science: "Science", "social studies": "Social studies", language: "Languages", "technology and engineering": "Technology", "PE and health": "PE and health", "arts and music": "Arts and music" };
 const HOMEROOM = "homeroom/advisory";

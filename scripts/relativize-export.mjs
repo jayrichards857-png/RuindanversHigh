@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 const outDir = join(process.cwd(), "out");
 
-// Accepting an invitation needs the RealPass server, which the static preview
+// Accepting an invitation needs the HallTempo server, which the static preview
 // doesn't have, so its page is left out of the export.
 for (const f of ["invite", "reset"].flatMap((x) => [x, `${x}.html`, `${x}.txt`])) rmSync(join(outDir, "app", f), { recursive: true, force: true });
 console.log("removed app/invite and app/reset (they need the server)");

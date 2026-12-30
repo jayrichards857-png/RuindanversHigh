@@ -1,4 +1,4 @@
-# The web server in front of RealPass. It gets and renews the HTTPS
+# The web server in front of HallTempo. It gets and renews the HTTPS
 # certificate by itself and sends http:// visitors to https://.
 {$REALPASS_DOMAIN} {
 	encode zstd gzip

@@ -15,12 +15,12 @@ export const SIGN_IN_PROBLEM = {
   off: "This school doesn't use sign-in with {name} right now.",
   personal: "That is a personal Google account. Choose the Google account your school gave you.",
   "other-domain": "That {name} account belongs to a different organization. Choose the one your school gave you.",
-  "no-account": "Nobody at this school has the email of that {name} account. Ask your school's office to add you to RealPass.",
+  "no-account": "Nobody at this school has the email of that {name} account. Ask your school's office to add you to HallTempo.",
   invited: "You're invited, but haven't joined yet. Open the link in your invitation first. After that you can use {name}.",
-  "not-linked": "RealPass doesn't know this {name} account yet. Ask your school's office to update the list of people from {name}, or to send you a sign-in link.",
-  "needs-password": "Your RealPass account has no password yet, so we can't tell whether this {name} account is really yours. Ask your school's office for a link to set a password. Then try {name} again.",
-  "which-school": "You're at more than one school that uses RealPass. Enter the code of the school you want, then choose {name} there.",
-  "other-account": "Your RealPass account is linked to a different {name} account. Ask an administrator to unlink it.",
+  "not-linked": "HallTempo doesn't know this {name} account yet. Ask your school's office to update the list of people from {name}, or to send you a sign-in link.",
+  "needs-password": "Your HallTempo account has no password yet, so we can't tell whether this {name} account is really yours. Ask your school's office for a link to set a password. Then try {name} again.",
+  "which-school": "You're at more than one school that uses HallTempo. Enter the code of the school you want, then choose {name} there.",
+  "other-account": "Your HallTempo account is linked to a different {name} account. Ask an administrator to unlink it.",
 } as const;
 export type SignInProblem = keyof typeof SIGN_IN_PROBLEM;
 
@@ -30,7 +30,7 @@ export const CONNECT_PROBLEM = {
   expired: "That took too long, or was finished in another browser. Please try again.",
   unavailable: "{name} didn't answer the way it should. Please try again in a few minutes.",
   personal: "That is a personal Google account. Use one from your school's Google Workspace.",
-  "not-allowed": "The box that lets RealPass see your list of people was not ticked. Try again and leave it ticked.",
+  "not-allowed": "The box that lets HallTempo see your list of people was not ticked. Try again and leave it ticked.",
   "not-admin": "That Google account can't see your school's list of people. Use a Google Workspace administrator's account, and check that the Admin SDK API is on.",
   "no-access": "Google didn't give lasting access. Try again.",
   "not-staff": "That Clever account doesn't run a school. Use the account of a school or district administrator.",

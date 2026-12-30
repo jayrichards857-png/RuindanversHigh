@@ -82,7 +82,7 @@ export function AlertsView() {
       )}
 
       <section aria-label="How alerts work" className="mt-8 rounded-2xl border border-line bg-white p-5 text-[13px] text-ink-2">
-        <h2 className="font-semibold text-ink">How RealPass alerts work</h2>
+        <h2 className="font-semibold text-ink">How HallTempo alerts work</h2>
         <ul className="mt-2 space-y-1.5">
           <li>
             <span className="font-medium text-ink">About a student</span> (overdue pass, return not confirmed): only from pass records and teacher confirmations. Elapsed time doesn&apos;t show where a student is or prove misconduct.
@@ -102,7 +102,7 @@ export function AlertsView() {
               </>
             )}
           </li>
-          <li>RealPass never creates disciplinary actions. Resolving an alert just records what staff found.</li>
+          <li>HallTempo never creates disciplinary actions. Resolving an alert just records what staff found.</li>
         </ul>
       </section>
     </div>

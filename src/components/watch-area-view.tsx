@@ -107,7 +107,7 @@ export function WatchAreaView({ zone, state, now, running, limit, flagging }: { 
   const longCount = placed.filter((f) => f.long).length;
   const longest = Math.max(0, ...placed.map((f) => f.minutes));
   const tag: [number, number] = corridor ? [W / 2 - 75, 60] : [ALCOVE.x0 + 25, FLOOR_Y - 120];
-  const label = `Simulated camera ${zone.id}, ${zone.name}: ${people.length} anonymous ${people.length === 1 ? "figure" : "figures"} in view${longCount ? `, ${longCount} staying ${limit}+ minutes` : ""}. Drawn by RealPass, not video.`;
+  const label = `Simulated camera ${zone.id}, ${zone.name}: ${people.length} anonymous ${people.length === 1 ? "figure" : "figures"} in view${longCount ? `, ${longCount} staying ${limit}+ minutes` : ""}. Drawn by HallTempo, not video.`;
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={label}>

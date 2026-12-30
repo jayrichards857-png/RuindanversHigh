@@ -29,7 +29,7 @@ async function findStudent(t: Tx, id: string): Promise<StudentRow & { name: stri
 
 const json = async (t: Tx, sql: string, params: unknown[]) => (await t.all<{ data_json: unknown }>(sql, params)).map((r) => r.data_json);
 
-/** Everything RealPass holds about one student, as one file. */
+/** Everything HallTempo holds about one student, as one file. */
 export async function exportStudent(db: Db, session: Session, body: unknown, v: Visitor): Promise<{ name: string; data: unknown }> {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const id = str(body, "id", { max: 80 })!;
@@ -42,7 +42,7 @@ export async function exportStudent(db: Db, session: Session, body: unknown, v: 
     const account = await t.one<{ email: string; created_at: number; status: string }>("SELECT u.email, u.created_at, m.status FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.school_id = $1 AND m.student_id = $2", [t.schoolId, id]);
     const mine = [t.schoolId, id];
     const data = {
-      about: "Everything RealPass holds about this student. Times are milliseconds since 1970; those in passes and history use the school's local clock.",
+      about: "Everything HallTempo holds about this student. Times are milliseconds since 1970; those in passes and history use the school's local clock.",
       school: school.name,
       exportedAt: new Date().toISOString(),
       student: { id, firstName: s.first_name, lastName: s.last_name, grade: s.grade, homeroomTeacher: teacher ? teacher.display_name : null },

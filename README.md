@@ -1,6 +1,8 @@
-# RealPass
+# HallTempo
 
-**School movement management.** RealPass is a digital hall-pass platform for schools: students request passes, bathroom requests are approved automatically when there is room, teachers decide everything else, and administrators see the whole building.
+**School movement management.** HallTempo is a digital hall-pass platform for schools: students request passes, bathroom requests are approved automatically when there is room, teachers decide everything else, and administrators see the whole building.
+
+> The product was called RealPass until December 2026. Names that only computers read still say `realpass`: the `REALPASS_…` settings, the database and its `realpass_app` role, backup files, request headers and `scripts/realpass.ts`. Changing those would break an installed server and nobody at a school ever sees them.
 
 It has three parts:
 
@@ -97,7 +99,7 @@ A real school starts empty: no students, no passes, no simulated anything.
 
 Add teachers before students, so each student can be linked to a homeroom teacher. Homeroom is optional: a student without one says whose class they are in when they ask for a pass.
 
-**Building layout:** bathrooms are listed as boys', girls' and all-gender everywhere (`placeGroups()` in `src/lib/school.ts` decides the order and headings). RealPass does not store a student's gender; students see every group and choose. Real schools currently start from the standard layout (7 bathrooms on 3 floors, nurse, office, library, counseling). Names, locations, limits and open/closed status are editable, and places the building doesn't have can be switched off; adding or removing bathrooms is not built yet.
+**Building layout:** bathrooms are listed as boys', girls' and all-gender everywhere (`placeGroups()` in `src/lib/school.ts` decides the order and headings). HallTempo does not store a student's gender; students see every group and choose. Real schools currently start from the standard layout (7 bathrooms on 3 floors, nurse, office, library, counseling). Names, locations, limits and open/closed status are editable, and places the building doesn't have can be switched off; adding or removing bathrooms is not built yet.
 
 ---
 
@@ -140,7 +142,7 @@ Add teachers before students, so each student can be linked to a homeroom teache
 - **Settings → Your account**: change your password (signs you out everywhere else), two-step sign-in with an authenticator app and recovery codes, and the devices you're signed in on.
 - **Forgot password**: an administrator makes a one-time reset link (**People and devices → Sign-in help**), or the person asks for one by email if the server can send email. For a school's only administrator: `npm run account:reset -- --code CODE --email person@school.org` on the server.
 - **Sign in with Google**: an administrator turns it on in **Settings → Google and Clever**. It works only for people who are already at the school, and two-step sign-in still applies. Tested against a stand-in, not the real Google: [docs/google.md](docs/google.md).
-- **Log in with Clever**: the same, also from Clever's own page. An email address from Clever proves nothing, so an account that is already in use needs its RealPass password once. Tested against a stand-in, not the real Clever: [docs/clever.md](docs/clever.md).
+- **Log in with Clever**: the same, also from Clever's own page. An email address from Clever proves nothing, so an account that is already in use needs its HallTempo password once. Tested against a stand-in, not the real Clever: [docs/clever.md](docs/clever.md).
 - **New schools require two-step sign-in of administrators.** A school can extend that to all staff, or turn it off (Settings → Sign-in rules; written into the history). A server without `REALPASS_SECRET_KEY` can't ask for codes, so there it isn't required, and `school:create` warns about it. Keys are stored encrypted with `REALPASS_SECRET_KEY`.
 - Requests that change anything must carry the `x-realpass: 1` header and come from the same origin (CSRF protection).
 - Wrong passwords are limited to 8 per account in 15 minutes, counted in the database, so changing address or server doesn't help. A browser that has signed in before has its own 8 tries, so a stranger's guesses don't lock out the owner. Using a real invitation is never limited; trying made-up ones is.
@@ -207,11 +209,11 @@ Content-Type: application/json
 { "facilityId": "b2-girls", "events": [{ "direction": "entry", "at": 1766246400000 }, { "direction": "exit" }] }
 ```
 
-Only a bathroom id, a direction and a time (within 15 minutes of now) are accepted: no images, video, faces or names. Until a device reports, a bathroom is shown as **not monitored** and requests fall back to the school's "sensor unsure" rule; RealPass never assumes a bathroom is empty. No real device has been connected or tested; the endpoint is tested with simulated requests.
+Only a bathroom id, a direction and a time (within 15 minutes of now) are accepted: no images, video, faces or names. Until a device reports, a bathroom is shown as **not monitored** and requests fall back to the school's "sensor unsure" rule; HallTempo never assumes a bathroom is empty. No real device has been connected or tested; the endpoint is tested with simulated requests.
 
 ### Deploying
 
-RealPass needs a Node 22.18+ server, a PostgreSQL 16 database and HTTPS. `deploy/compose.yaml` runs all of it on one machine, with automatic certificates and checked nightly backups. Step by step: **[docs/deployment.md](docs/deployment.md)**. Restoring: **[docs/backup-and-recovery.md](docs/backup-and-recovery.md)**.
+HallTempo needs a Node 22.18+ server, a PostgreSQL 16 database and HTTPS. `deploy/compose.yaml` runs all of it on one machine, with automatic certificates and checked nightly backups. Step by step: **[docs/deployment.md](docs/deployment.md)**. Restoring: **[docs/backup-and-recovery.md](docs/backup-and-recovery.md)**.
 
 `GET /api/health` answers `{"ok":true}` when the server can use its database. Any number of app servers can share one database.
 
@@ -269,7 +271,7 @@ The request flow (`src/lib/auto-approval.ts`, enforced on the server):
 2. **Check the rules.** Open/closed, blackout times, daily limits, class and school limits, students out at once per bathroom.
 3. **Check availability.** The occupancy estimate is compared with the bathroom's "people inside at most" limit.
 4. **Decide.** Room and a trusted count: the pass starts immediately ("Approved automatically"). Full: the student sees that it's busy, and the request goes to the teacher or the student waits, as configured.
-5. **Never guess.** If the count is missing, the feed is paused or accuracy is too low, RealPass never treats the bathroom as empty and uses the configured fallback: *teacher decides* or *pass limits only*.
+5. **Never guess.** If the count is missing, the feed is paused or accuracy is too low, HallTempo never treats the bathroom as empty and uses the configured fallback: *teacher decides* or *pass limits only*.
 
 Administrators set, per school and per bathroom: people inside at most, pass time limit, passes at once, automatic approval on/off, the fallback, and open/closed (with a reason). Important changes ask for confirmation and a reason, and are saved in the change history.
 
@@ -334,9 +336,9 @@ Plain-language names replace earlier jargon: *Which rule applies?* (policy inher
 
 Example alert: **Unusual hallway traffic** — *Observed traffic does not match expected pass activity.* — action **Ask staff to check**.
 
-Every pattern alert is labeled **"Pattern, not a violation."** Anonymous counts can suggest that an area needs a staff member nearby. They never identify a student, never say where a student is, and never decide that a rule was broken. Alerts about a specific student come only from pass records, return confirmations or staff reports. RealPass never takes disciplinary action on its own.
+Every pattern alert is labeled **"Pattern, not a violation."** Anonymous counts can suggest that an area needs a staff member nearby. They never identify a student, never say where a student is, and never decide that a rule was broken. Alerts about a specific student come only from pass records, return confirmations or staff reports. HallTempo never takes disciplinary action on its own.
 
-**Demo schools:** three fictional hallway cameras per school, drawn by RealPass (not video), simulated counts, normal/busy/congested levels, unmatched-traffic alerts, **Pause/Resume camera feed** and **Reset demo** (with confirmation). Labeled **SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.**
+**Demo schools:** three fictional hallway cameras per school, drawn by HallTempo (not video), simulated counts, normal/busy/congested levels, unmatched-traffic alerts, **Pause/Resume camera feed** and **Reset demo** (with confirmation). Labeled **SIMULATED CAMERA ANALYTICS — NO LIVE CAMERA CONNECTION.**
 
 **Real schools:** nothing is shown as monitored until an approved device reports (see [Hardware](#hardware-anonymous-doorway-counts)).
 
@@ -349,9 +351,9 @@ Administrators also get a camera wall of **hallway and stairwell cameras**: four
 - The limit (2–30 minutes) is set by administrators under **Flag after** on the camera wall or in **Settings → Bathrooms → Hallway cameras**; changes are saved in the change history. Teachers and students can't change it and don't receive the camera data (checked on the server).
 - Floor filter, per-camera counts (in view now, came by in 30 minutes, staying past the limit), and a **Staying during class** tile.
 
-What the cameras **can't** do, by design: tell who someone is, or whether a figure is a student, a teacher, a custodian or a visitor. RealPass does not guess "student" from someone's body or build. That would be biometric inference, it would be unreliable (many teenagers are adult-sized), and it would run into state biometric-privacy laws. The figures are identical plain shapes with no face or other traits, and the only data kept per figure is a throwaway track number and the times it was in view. A lingering alert means "a staff member should walk by", never "someone is skipping"; whether a student has a pass is checked by a person, with the pass code.
+What the cameras **can't** do, by design: tell who someone is, or whether a figure is a student, a teacher, a custodian or a visitor. HallTempo does not guess "student" from someone's body or build. That would be biometric inference, it would be unreliable (many teenagers are adult-sized), and it would run into state biometric-privacy laws. The figures are identical plain shapes with no face or other traits, and the only data kept per figure is a throwaway track number and the times it was in view. A lingering alert means "a staff member should walk by", never "someone is skipping"; whether a student has a pass is checked by a person, with the pass code.
 
-**Demo schools:** twelve simulated cameras per school with that school's own area names, drawn by RealPass (not video). **Real schools:** no watch areas. There is no hardware API for them yet, so none is shown as monitored.
+**Demo schools:** twelve simulated cameras per school with that school's own area names, drawn by HallTempo (not video). **Real schools:** no watch areas. There is no hardware API for them yet, so none is shown as monitored.
 
 ### Privacy rules (built in, not settings)
 
@@ -359,7 +361,7 @@ What the cameras **can't** do, by design: tell who someone is, or whether a figu
 - No facial recognition, no biometric identification (face, gait, voice), no vaping detection.
 - No identifying individual students from anonymous counts or footage, and no classifying people as students from their body or build.
 - No automatic disciplinary decisions. Elapsed pass time doesn't establish where a student is.
-- Raw video is not kept; RealPass never receives video. Anonymous count events are deleted after the school's retention period.
+- Raw video is not kept; HallTempo never receives video. Anonymous count events are deleted after the school's retention period.
 - Any real deployment requires school authorization, a privacy review, appropriate notice, and an approved retention policy.
 
 ---

@@ -450,7 +450,7 @@ export function AutoApprovalCard() {
   return (
     <Card
       title="Automatic bathroom approval"
-      subtitle="RealPass checks school rules and how many people are inside, then approves bathroom requests on its own when there is room."
+      subtitle="HallTempo checks school rules and how many people are inside, then approves bathroom requests on its own when there is room."
       icon={CircleCheck}
     >
       <ol className="mb-2 grid gap-2 text-[13px] text-ink-2 sm:grid-cols-3">
@@ -479,7 +479,7 @@ export function AutoApprovalCard() {
         </Row>
         <Row
           label="When the sensor count is unsure"
-          description="Safe fallback: RealPass never assumes a bathroom is empty. “Pass limits only” approves if active passes are under the limit."
+          description="Safe fallback: HallTempo never assumes a bathroom is empty. “Pass limits only” approves if active passes are under the limit."
         >
           <Segmented
             label="When the sensor count is unsure"
@@ -853,7 +853,7 @@ function SignInRulesCategory() {
           description={
             session.twoStepAvailable
               ? "A code from the person's phone, after their password. Turn it on for your own account first."
-              : "Not available yet: this RealPass server hasn't been set up for it. Whoever runs the server can turn it on."
+              : "Not available yet: this HallTempo server hasn't been set up for it. Whoever runs the server can turn it on."
           }
         >
           <Select aria-label="Who must use two-step sign-in" className="w-64" disabled={!session.twoStepAvailable} value={d.twoStep} onChange={(e) => setD({ ...d, twoStep: e.target.value as SignInRules["twoStep"] })}>
@@ -914,7 +914,7 @@ function DemoControls() {
         />
         <Toggle
           label="Simulated AI alerts"
-          description="Lets RealPass raise simulated pattern alerts from pass requests and anonymous hallway counts. Overdue and return alerts from pass records always stay on."
+          description="Lets HallTempo raise simulated pattern alerts from pass requests and anonymous hallway counts. Overdue and return alerts from pass records always stay on."
           checked={s.aiAlerts}
           onChange={(v) =>
             actions.updateSettings({ aiAlerts: v }, "Changed from demo controls")
@@ -1011,7 +1011,7 @@ function ProfileCard() {
 
 function StudentPrivacy() {
   return (
-    <Card title="Your data in RealPass" icon={ShieldCheck}>
+    <Card title="Your data in HallTempo" icon={ShieldCheck}>
       <ul className="space-y-3 text-[13px] text-ink-2">
         <li>
           <span className="font-semibold text-ink">Pass records</span>: destination, reason, request time, approval and return time. Your teacher and school administrators
@@ -1092,7 +1092,7 @@ export function SettingsView() {
   }
   return (
     <>
-      <PageHeader title="School settings" description="Everything about how your school runs RealPass. Changes apply to every role at once and are saved in the change history." />
+      <PageHeader title="School settings" description="Everything about how your school runs HallTempo. Changes apply to every role at once and are saved in the change history." />
       <div className="grid gap-6 lg:grid-cols-[250px_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-20 lg:self-start">
           {(["everyday", "advanced"] as const).map((group) => (

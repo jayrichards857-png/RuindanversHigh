@@ -74,7 +74,7 @@ export async function confirmTwoStep(db: Db, session: Session, typed: string): P
       return true;
     }),
   );
-  if (!codes) throw new HttpError(400, "That code isn't right. Check that the app shows a code for RealPass, and try the newest one.");
+  if (!codes) throw new HttpError(400, "That code isn't right. Check that the app shows a code for HallTempo, and try the newest one.");
   return codes;
 }
 

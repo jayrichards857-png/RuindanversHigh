@@ -1,4 +1,4 @@
-# RealPass on one machine: database, app, HTTPS and nightly backups.
+# HallTempo on one machine: database, app, HTTPS and nightly backups.
 #
 #   cp deploy/.env.example deploy/.env      then fill it in
 #   docker compose -f deploy/compose.yaml up -d --build

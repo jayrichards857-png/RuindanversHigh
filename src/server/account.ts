@@ -107,12 +107,12 @@ export async function changePassword(db: Db, session: Session, body: unknown, v:
     await setPassword(t, session.userId, hash, session.tokenHash);
     await recordAccess(t, "password.changed", { actor: session.userName, target: session.userName, detail: "Signed out everywhere else", address: v.address });
   });
-  await notify(session.email, session.schoolName, "Your RealPass password was changed.");
+  await notify(session.email, session.schoolName, "Your HallTempo password was changed.");
 }
 
 /** Tells the owner by email, when the server can send any. Not waited for by the person who made the change. */
 async function notify(email: string | null, school: string, what: string) {
-  if (email && mailReady()) void sendMail({ to: email, subject: `${what.replace(/\.$/, "")} (${school})`, lines: [`${what} School: ${school}.`, "If this was you, there is nothing to do. If it wasn't, tell your school's RealPass administrator right away."] });
+  if (email && mailReady()) void sendMail({ to: email, subject: `${what.replace(/\.$/, "")} (${school})`, lines: [`${what} School: ${school}.`, "If this was you, there is nothing to do. If it wasn't, tell your school's HallTempo administrator right away."] });
 }
 
 export async function endSessions(db: Db, session: Session, body: unknown): Promise<number> {
@@ -140,7 +140,7 @@ export async function twoStepAction(db: Db, session: Session, body: unknown, v: 
   if (action === "new-codes") return { codes: await newCodes(db, session) };
   if (session.twoStepRequired) throw new HttpError(409, "Your school requires two-step sign-in for your role. New phone? Another administrator can turn it off, and you set it up again.");
   await inSchool(db, session.schoolId, (t) => clearTwoStep(t, session.userId, session.userName, session.userName));
-  await notify(session.email, session.schoolName, "Two-step sign-in was turned off for your RealPass account.");
+  await notify(session.email, session.schoolName, "Two-step sign-in was turned off for your HallTempo account.");
   return { ok: true };
 }
 
@@ -165,7 +165,7 @@ export async function forgotPassword(db: Db, body: unknown, v: Visitor) {
   if (!isObj(body)) throw new ValidationError("Request body must be an object");
   const code = str(body, "code", { max: 40 })!.toUpperCase();
   const email = str(body, "email", { max: 254 })!.toLowerCase();
-  if (!mailReady()) throw new HttpError(503, "This RealPass server can't send email. Ask a school administrator for a reset link.");
+  if (!mailReady()) throw new HttpError(503, "This HallTempo server can't send email. Ask a school administrator for a reset link.");
   await takeByAddress(db, "forgot-address", v.address, "Too many password reset requests from this network.");
   void (async () => {
     const school = await findSchoolByCode(db, code);
@@ -178,8 +178,8 @@ export async function forgotPassword(db: Db, body: unknown, v: Visitor) {
     });
     await sendMail({
       to: email,
-      subject: `Reset your RealPass password (${school.name})`,
-      lines: [`Hello ${user.name},`, `Someone asked to reset your RealPass password at ${school.name}. The link works once, for one hour.`, "If it wasn't you, ignore this email. Your password stays the same."],
+      subject: `Reset your HallTempo password (${school.name})`,
+      lines: [`Hello ${user.name},`, `Someone asked to reset your HallTempo password at ${school.name}. The link works once, for one hour.`, "If it wasn't you, ignore this email. Your password stays the same."],
       link: { label: "Choose a new password", url: resetUrl(token) },
     });
   })().catch((e) => log.error("a password reset email failed", e));
@@ -233,7 +233,7 @@ export async function resetPassword(db: Db, body: unknown, v: Visitor) {
     await setPassword(t, row.user_id, hash, null);
     await recordAccess(t, "password.reset", { actor: row.name, target: row.name, detail: "Used a reset link. Signed out everywhere.", address: v.address });
   });
-  await notify(row.email, row.school, "Your RealPass password was reset.");
+  await notify(row.email, row.school, "Your HallTempo password was reset.");
   return { schoolName: row.school, schoolCode: row.code };
 }
 
@@ -272,12 +272,12 @@ export async function memberAction(db: Db, session: Session, body: unknown, v: V
     await recordAccess(t, "password.reset-link", { actor: session.userName, target: m.name, detail: `Works once, for ${RESET_HOURS.link} hours` });
     return { m, token };
   });
-  if (action === "two-step-off") await notify(done.m.email, session.schoolName, "An administrator turned off two-step sign-in for your RealPass account.");
+  if (action === "two-step-off") await notify(done.m.email, session.schoolName, "An administrator turned off two-step sign-in for your HallTempo account.");
   if (action !== "reset-link") return { ended: done.ended };
   const emailed = await sendMail({
     to: done.m.email,
-    subject: `Set a new RealPass password (${session.schoolName})`,
-    lines: [`Hello ${done.m.name},`, `${session.userName} made you a link to set a new RealPass password at ${session.schoolName}. It works once, for ${RESET_HOURS.link} hours.`],
+    subject: `Set a new HallTempo password (${session.schoolName})`,
+    lines: [`Hello ${done.m.name},`, `${session.userName} made you a link to set a new HallTempo password at ${session.schoolName}. It works once, for ${RESET_HOURS.link} hours.`],
     link: { label: "Choose a new password", url: resetUrl(done.token!) },
   });
   return { token: done.token, emailed };

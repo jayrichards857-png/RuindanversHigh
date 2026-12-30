@@ -1,5 +1,5 @@
 // Signing in with Google and bringing people in from Google Workspace, against
-// a stand-in for Google (tests/fake-google.mjs). It proves RealPass follows the
+// a stand-in for Google (tests/fake-google.mjs). It proves HallTempo follows the
 // rules and refuses forged answers. It does not prove the real Google agrees.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";

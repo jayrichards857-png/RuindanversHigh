@@ -125,7 +125,7 @@ async function decrypting(file: string): Promise<{ stream: Readable; size: numbe
   await f.read(head, 0, HEAD, 0);
   await f.read(seal, 0, SEAL, Math.max(0, size - SEAL));
   await f.close();
-  if (size < HEAD + SEAL || !head.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error(`${file} is not a RealPass backup.`);
+  if (size < HEAD + SEAL || !head.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error(`${file} is not a HallTempo backup.`);
   const plain = () => {
     const d = createDecipheriv("aes-256-gcm", key, head.subarray(MAGIC.length)).setAAD(MAGIC).setAuthTag(seal);
     return createReadStream(file, { start: HEAD, end: size - SEAL - 1 }).on("error", (e) => d.destroy(e)).pipe(d);
@@ -201,7 +201,7 @@ export async function checkBackup(file: string, adminUrl: string): Promise<{ man
     const url = new URL(adminUrl);
     url.pathname = `/${name}`;
     const manifest = await restoreBackup(file, url.href);
-    if (manifest.migration > LATEST_MIGRATION) throw new Error("The backup comes from a newer version of RealPass than this one.");
+    if (manifest.migration > LATEST_MIGRATION) throw new Error("The backup comes from a newer version of HallTempo than this one.");
     return { manifest, seconds: Math.round((Date.now() - from) / 100) / 10 };
   } finally {
     await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);

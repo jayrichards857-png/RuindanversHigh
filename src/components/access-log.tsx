@@ -52,7 +52,7 @@ export function AccessLog() {
       setMore(r.data.more);
       setError(null);
     } catch {
-      setError("Couldn't reach the RealPass server.");
+      setError("Couldn't reach the HallTempo server.");
     }
   }, []);
 

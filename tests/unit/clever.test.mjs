@@ -1,5 +1,5 @@
 // Signing in with Clever and bringing people in from it, against a stand-in for
-// Clever (tests/fake-clever.mjs). It proves RealPass follows the rules and
+// Clever (tests/fake-clever.mjs). It proves HallTempo follows the rules and
 // refuses what it must. It does not prove the real Clever agrees.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -168,8 +168,8 @@ describe("bringing people in", () => {
     const { plan, applied } = (await act(A.admin, { action: "preview" })).data;
     assert.equal(applied, false);
     assert.deepEqual(plan.add.map((l) => `${l.name}: ${l.text}`).sort(), ["Ana Lee: Student, grade 9", "Max Roy: Student, grade 12", "Tess Banks: Teacher", "Theo Carter: Teacher", "Zoë Ünal: Student, grade 11"]);
-    assert.deepEqual(plan.problems.map((l) => `${l.name}: ${l.text}`).sort(), ["Kid Small: RealPass works with grades 9 to 12.", "No Email: The email address is missing."]);
-    assert.match(plan.change[0].text, /after typing their RealPass password once/);
+    assert.deepEqual(plan.problems.map((l) => `${l.name}: ${l.text}`).sort(), ["Kid Small: HallTempo works with grades 9 to 12.", "No Email: The email address is missing."]);
+    assert.match(plan.change[0].text, /after typing their HallTempo password once/);
     assert.equal(await people(A.schoolId), before);
     assert.ok(!c.requests.some((q) => q.path.endsWith("/users") && !["student", "teacher"].includes(q.query.role)), "parents aren't asked for");
   });
@@ -285,9 +285,9 @@ describe("signing in with Clever", () => {
   });
 });
 
-describe("opening RealPass from Clever's own page", () => {
+describe("opening HallTempo from Clever's own page", () => {
   const BACK = "http://localhost:3000/api/auth/clever/callback";
-  /** Clicks RealPass in Clever; our answer starts a sign-in of our own. */
+  /** Clicks HallTempo in Clever; our answer starts a sign-in of our own. */
   const open = async (who) => {
     c.account = who;
     const first = await get(r.cleverBack, undefined, c.portal(BACK));
@@ -315,8 +315,8 @@ describe("opening RealPass from Clever's own page", () => {
     assert.equal((await me(sessionOf(x))).userName, "Ana Lee", "the victim is still themselves");
   });
 
-  test("somebody RealPass doesn't know, or at two schools, gets an explanation", async () => {
-    assert.equal((await open("t9")).to, "/app?problem=not-linked&with=clever", "their school isn't in RealPass");
+  test("somebody HallTempo doesn't know, or at two schools, gets an explanation", async () => {
+    assert.equal((await open("t9")).to, "/app?problem=not-linked&with=clever", "their school isn't in HallTempo");
     c.users.push(student("s7", "New", "Kid", "9"));
     assert.equal((await open("s7")).to, `/app?school=${A.code}&problem=not-linked&with=clever`, "their school is, they aren't yet");
     await sql.run("INSERT INTO identities (school_id, provider, subject, user_id, created_at) SELECT school_id, 'clever', 's1', id, 1 FROM users WHERE school_id = ? AND email = 'student@bbb-1.test'", B.schoolId);

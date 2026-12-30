@@ -25,7 +25,7 @@
 
 - [ ] A lawyer has reviewed privacy policy, terms and the data agreement for schools
 - [ ] An independent penetration test, its findings fixed, and tested again
-- [ ] The name. "PassSmart" is close to SmartPass, an existing hall-pass product; "RealPass" hasn't been checked either. Ask a trademark lawyer
+- [ ] The name. "HallTempo" replaced "RealPass" in December 2026 and has not been checked against existing trademarks. Ask a trademark lawyer
 - [ ] A hosting company that signs a data agreement and says where the data is
 - [ ] A one-page plan for a leak
 - [ ] Who answers when a school calls at 8 a.m.
@@ -39,8 +39,8 @@
 - [ ] **A restore has been practised** on that server, and its time written down
 - [ ] A test error reached you (`REALPASS_ERROR_WEBHOOK`), and so did a test outage
 - [ ] The demo schools are off
-- [ ] Two-step sign-in is on for the hosting account, GitHub, the domain, the email provider and every RealPass administrator
-- [ ] An email from RealPass arrived in a normal inbox, not in spam
+- [ ] Two-step sign-in is on for the hosting account, GitHub, the domain, the email provider and every HallTempo administrator
+- [ ] An email from HallTempo arrived in a normal inbox, not in spam
 - [ ] If Google or Clever is used: the checklist in [google.md](google.md) or [clever.md](clever.md) is done
 
 **With the school**
@@ -48,7 +48,7 @@
 - [ ] The agreement is signed; families have been told as the law requires
 - [ ] Two administrators, both with two-step sign-in
 - [ ] They set up the bell schedule, places and rules, and know that paper passes are the fallback
-- [ ] They know what RealPass can't say: where a student is, or that they did something wrong
+- [ ] They know what HallTempo can't say: where a student is, or that they did something wrong
 
 ## A sensible order
 

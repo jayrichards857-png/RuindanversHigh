@@ -117,9 +117,9 @@ Settings → Privacy decides for passes and history. The server cleans up every 
 
 ## Encryption
 
-- **On the way:** in production, a database on another machine must use TLS with a checked certificate (`sslmode=verify-full`). RealPass refuses to start without it.
-- **At rest:** the hosting service or the machine's disk encryption does this. RealPass doesn't and can't check it. **You have to turn it on.**
-- **Extra, by RealPass:** two-step keys and Google permissions (AES-256-GCM, tied to their row) and backups (AES-256).
+- **On the way:** in production, a database on another machine must use TLS with a checked certificate (`sslmode=verify-full`). HallTempo refuses to start without it.
+- **At rest:** the hosting service or the machine's disk encryption does this. HallTempo doesn't and can't check it. **You have to turn it on.**
+- **Extra, by HallTempo:** two-step keys and Google permissions (AES-256-GCM, tied to their row) and backups (AES-256).
 - **Not encrypted separately:** names, emails, passes, accommodations. Whoever can read the running database as its owner can read them.
 
 Backups and restoring: [backup-and-recovery.md](backup-and-recovery.md).

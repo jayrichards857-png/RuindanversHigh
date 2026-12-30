@@ -74,7 +74,7 @@ const at = (school, more = {}) => ({ school, schools: [school], ...more });
     await signedIn(admin);
     await admin.goto(`${BASE}/app#preferences`);
     await admin.getByRole('button', { name: /^Google and Clever/ }).click();
-    check('Settings says what has to happen first', await shows(admin, /Your district adds RealPass in Clever/));
+    check('Settings says what has to happen first', await shows(admin, /Your district adds HallTempo in Clever/));
     check('…that this is a stand-in, not Clever', await shows(admin, 'test stand-in, not the real Clever'));
     check('…and that Google isn\'t set up on this server', await shows(admin, 'Not set up on this server.'));
     await shot(admin, 'not-connected');
@@ -98,7 +98,7 @@ const at = (school, more = {}) => ({ school, schools: [school], ...more });
     const summary = admin.getByTestId('clever-summary');
     await summary.waitFor();
     check('It says what would happen first', /3 people will be added, 0 updated and 0 removed/.test(await summary.innerText()), await summary.innerText());
-    check('…and who is left out, and why', await shows(admin, 'RealPass works with grades 9 to 12.'));
+    check('…and who is left out, and why', await shows(admin, 'HallTempo works with grades 9 to 12.'));
     await admin.getByText('Update every night').click();
     await shot(admin, 'check');
     await admin.getByRole('button', { name: 'Do it' }).click();
@@ -125,7 +125,7 @@ const at = (school, more = {}) => ({ school, schools: [school], ...more });
   await step('from Clever\'s own page', async () => {
     c.account = 's2';
     await max.goto(c.portal(`${BASE}/api/auth/clever/callback`));
-    check('Clicking RealPass in Clever signs in at the right school', await max.getByRole('heading', { name: /Max/ }).first().waitFor().then(() => true, () => false));
+    check('Clicking HallTempo in Clever signs in at the right school', await max.getByRole('heading', { name: /Max/ }).first().waitFor().then(() => true, () => false));
     check('…with a clean address', max.url() === `${BASE}/app`, max.url());
   });
 
@@ -133,12 +133,12 @@ const at = (school, more = {}) => ({ school, schools: [school], ...more });
   await step('people who should not get in', async () => {
     c.account = 's9';
     await other.goto(c.portal(`${BASE}/api/auth/clever/callback`));
-    check('Somebody from another school is told what to do', await shows(other, /RealPass doesn't know this Clever account yet/));
+    check('Somebody from another school is told what to do', await shows(other, /HallTempo doesn't know this Clever account yet/));
     await shot(other, 'not-linked');
     check('…and isn\'t signed in', await nobody(other));
     await withClever(other, 'z1');
-    check('A Clever account with the administrator\'s email needs the RealPass password', await shows(other, /One time only/));
-    await other.getByLabel('Your RealPass password').fill('wrong password 1');
+    check('A Clever account with the administrator\'s email needs the HallTempo password', await shows(other, /One time only/));
+    await other.getByLabel('Your HallTempo password').fill('wrong password 1');
     await other.getByRole('button', { name: /^Link Clever/ }).click();
     check('…and doesn\'t get in without it', await other.getByRole('alert').first().waitFor().then(() => true, () => false) && await nobody(other));
     // A student can't look at the connection either.

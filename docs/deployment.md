@@ -1,13 +1,13 @@
 # Deployment
 
-How to put RealPass on a server, change it and keep an eye on it. No version of RealPass has been deployed yet. Before real student data goes in, read [production-readiness.md](production-readiness.md).
+How to put HallTempo on a server, change it and keep an eye on it. No version of HallTempo has been deployed yet. Before real student data goes in, read [production-readiness.md](production-readiness.md).
 
 ## What runs
 
 | Part | What it is |
 |---|---|
 | **App** | The website, the app and its API. Keeps nothing on disk, so you can run several |
-| **PostgreSQL 16** | Everything RealPass knows |
+| **PostgreSQL 16** | Everything HallTempo knows |
 | **Caddy** | Receives visitors, gets the HTTPS certificate and passes requests to the app |
 | **Jobs** | Commands that change the database: `db:migrate` before each start, a checked backup and then the update of people from Google and Clever every 24 hours, and what you run by hand |
 
@@ -39,7 +39,7 @@ It should answer `{"ok":true}`. Create a school; this prints a one-time link for
 docker compose -f deploy/compose.yaml run --rm jobs npm run -s school:create -- --name "Lincoln High School" --code LHS-2027 --timezone America/Chicago --admin-email principal@example.org --admin-name "Pat Principal"
 ```
 
-They need a phone with an authenticator app: RealPass asks administrators for two-step sign-in before it opens. Ask them to save the ten recovery codes somewhere other than that phone, and to invite a second administrator soon. If the only one is locked out, only you can help ([authentication.md](authentication.md)).
+They need a phone with an authenticator app: HallTempo asks administrators for two-step sign-in before it opens. Ask them to save the ten recovery codes somewhere other than that phone, and to invite a second administrator soon. If the only one is locked out, only you can help ([authentication.md](authentication.md)).
 
 ## Updating
 
@@ -65,8 +65,8 @@ A service that runs containers plus a managed PostgreSQL 16 is less work than yo
 
 1. Run the `jobs` image with `npm run -s db:migrate` before each new version.
 2. Set the variables from [the README](../README.md#environment-variables). Give `DATABASE_ADMIN_URL` to the jobs only.
-3. Add `?sslmode=verify-full` to both database addresses. In production RealPass refuses to connect to another machine without it.
-4. Turn on **encryption at rest** and **point-in-time recovery** for the database. RealPass doesn't encrypt the database's own disk; the hosting service or the machine's disk encryption does.
+3. Add `?sslmode=verify-full` to both database addresses. In production HallTempo refuses to connect to another machine without it.
+4. Turn on **encryption at rest** and **point-in-time recovery** for the database. HallTempo doesn't encrypt the database's own disk; the hosting service or the machine's disk encryption does.
 5. Set `REALPASS_TRUSTED_PROXIES` to the number of proxies in front of the app. If it is wrong, limits on password guessing per address don't work properly.
 6. Run `npm run -s db:backup -- --check` every night with the `jobs` image, and set `BACKUP_EXPECTED_HOURS=26` on the app.
 7. If schools use people from Google or Clever, run `npm run -s roster:sync` after the backup. Setting them up: [google.md](google.md), [clever.md](clever.md).
@@ -94,7 +94,7 @@ Logs: `docker compose -f deploy/compose.yaml logs app`. In production each line 
 
 ## How many people one server can take
 
-Measured with `tests/load.mjs`: 2,500 people with RealPass open at once on one app process, 95% of refreshes under 71 ms, on a 4-core test machine that also ran the database and the test. That is a simulation on one machine, not a promise about your host. More app processes can share one database; `DATABASE_POOL_MAX` × processes must stay under the database's connection limit (100 by default).
+Measured with `tests/load.mjs`: 2,500 people with HallTempo open at once on one app process, 95% of refreshes under 71 ms, on a 4-core test machine that also ran the database and the test. That is a simulation on one machine, not a promise about your host. More app processes can share one database; `DATABASE_POOL_MAX` × processes must stay under the database's connection limit (100 by default).
 
 ## What was tested, and how
 

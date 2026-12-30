@@ -11,11 +11,11 @@ export function SiteFooter() {
         <div>
           <div className="flex items-center gap-2.5">
             <BrandMark className="size-8" />
-            <span className="font-display text-lg font-bold text-white">RealPass</span>
+            <span className="font-display text-lg font-bold text-white">HallTempo</span>
           </div>
           <p className="mt-3 max-w-sm text-sm">Digital hall passes, automatic bathroom approvals and privacy-conscious occupancy monitoring for schools.</p>
           <p className="mt-4 max-w-sm text-xs text-navy-300">
-            RealPass is in development. The interactive demo runs entirely in your browser on simulated data: no real students, cameras or sensors are connected. Prices shown are proposed launch pricing.
+            HallTempo is in development. The interactive demo runs entirely in your browser on simulated data: no real students, cameras or sensors are connected. Prices shown are proposed launch pricing.
           </p>
         </div>
         <div>
@@ -37,7 +37,7 @@ export function SiteFooter() {
           </ul>
         </div>
       </div>
-      <div className="border-t border-white/10 px-4 py-4 text-center text-xs text-navy-300">RealPass · school movement management</div>
+      <div className="border-t border-white/10 px-4 py-4 text-center text-xs text-navy-300">HallTempo · school movement management</div>
     </footer>
   );
 }

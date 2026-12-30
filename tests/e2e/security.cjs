@@ -128,7 +128,7 @@ const signIn = (base, who, password, opts = {}) => post(base, '/api/auth/login',
     await page.goto(`http://127.0.0.1:${evil.address().port}/`);
     await page.waitForTimeout(1500);
     const text = await page.frames()[1]?.evaluate(() => document.body?.innerText ?? '').catch(() => '');
-    check('another site cannot show RealPass in a frame', !/Choose your school/.test(text ?? ''), text);
+    check('another site cannot show HallTempo in a frame', !/Choose your school/.test(text ?? ''), text);
     evil.close();
     await page.context().close();
   });

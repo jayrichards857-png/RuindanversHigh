@@ -112,7 +112,7 @@ describe("reset links", () => {
     const url = await serverReset(app.getDb(), "BBB-1", B.email("admin"), false);
     assert.equal((await call(r.resetPreview, { body: { token: url.split("token=")[1] }, headers: from() })).status, 200);
     await assert.rejects(serverReset(app.getDb(), "RPS-DEMO-1042", "x@y.test", false), /No real school/);
-    assert.ok((await events(B)).includes("password.reset-link|RealPass server command|Admin BBB-1"));
+    assert.ok((await events(B)).includes("password.reset-link|HallTempo server command|Admin BBB-1"));
   });
 });
 
@@ -127,7 +127,7 @@ describe("email", () => {
   });
 
   test("“Forgot password” gives everyone the same answer and emails only real accounts, at most 3 an hour", async () => {
-    Object.assign(process.env, { SMTP_URL: mail.url, MAIL_FROM: "RealPass <no-reply@realpass.test>" });
+    Object.assign(process.env, { SMTP_URL: mail.url, MAIL_FROM: "HallTempo <no-reply@realpass.test>" });
     const real = await forgot("BBB-1", B.email("student"));
     const nobody = await forgot("BBB-1", "nobody@bbb-1.test");
     const nowhere = await forgot("NO-SCHOOL", "nobody@bbb-1.test");
@@ -141,7 +141,7 @@ describe("email", () => {
     B.student = (await login(B, "student", "quiet river stone 8")).cookie;
     for (let i = 0; i < 5; i++) await forgot("BBB-1", B.email("student"));
     await new Promise((d) => setTimeout(d, 300));
-    assert.equal(mail.mails.filter((m) => m.includes("Reset your RealPass password")).length, 2, "3 in total, counting the first");
+    assert.equal(mail.mails.filter((m) => m.includes("Reset your HallTempo password")).length, 2, "3 in total, counting the first");
     mail.mails.length = 0;
   });
 

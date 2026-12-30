@@ -12,7 +12,7 @@ export function usePassReport(days: number): { report?: PassReport; error?: stri
     let live = true;
     api<PassReport>(`/api/reports?days=${days}`)
       .then((r) => live && setGot(r.ok ? { days, report: r.data } : { days, error: r.data.error ?? "Please try again in a moment." }))
-      .catch(() => live && setGot({ days, error: "Couldn't reach the RealPass server." }));
+      .catch(() => live && setGot({ days, error: "Couldn't reach the HallTempo server." }));
     return () => {
       live = false;
     };

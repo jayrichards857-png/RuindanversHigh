@@ -734,17 +734,17 @@ export function AppShell({
         </div>
       </div>
       <header className="sticky top-0 z-30 border-b border-line bg-white">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-3 px-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-3 px-3 sm:px-6 lg:px-8 xl:gap-x-2 min-[84rem]:gap-x-3">
           <div className="flex h-16 items-center gap-2.5">
             <BrandMark className="size-9 shrink-0" />
-            <span className="hidden font-display text-lg font-bold tracking-tight text-navy-900 min-[420px]:inline">RealPass</span>
+            <span className="hidden font-display text-lg font-bold tracking-tight text-navy-900 min-[420px]:inline">HallTempo</span>
           </div>
           {/* A hall monitor has their own name filter: there is no roster to search. */}
           {role !== "monitor" && (
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="ml-1 flex h-10 items-center gap-2 rounded-full bg-canvas px-3 text-sm text-ink-3 ring-1 ring-line transition-colors hover:text-ink lg:w-56 lg:px-4 xl:w-44 2xl:w-60"
+              className="ml-1 flex h-10 items-center gap-2 rounded-full bg-canvas px-3 text-sm text-ink-3 ring-1 ring-line transition-colors hover:text-ink lg:w-56 lg:px-4 xl:w-40 min-[84rem]:w-44 2xl:w-60"
               aria-label={role === "student" ? "Search (Ctrl+K)" : "Search students (Ctrl+K)"}
               title="Search (Ctrl+K)"
             >
@@ -788,8 +788,8 @@ export function AppShell({
       </main>
       <footer className="hidden border-t border-line bg-white px-6 py-3 text-center text-[11px] text-ink-3 md:block">
         {session.demo
-          ? `RealPass demo school · ${session.schoolName} (${session.schoolCode}). Its people, passes, chat, alerts and camera readings are fictional and simulated${session.mode === "local" ? " in your browser" : " on the RealPass server"}. No real cameras or school systems are connected.`
-          : `${session.schoolName} (${session.schoolCode}) · ${session.simMode === "hardware" ? "Bathroom counts come only from connected doorway sensors; without one, RealPass uses pass records." : ""} Pass times show how long a pass has been open, not where a student is.`}
+          ? `HallTempo demo school · ${session.schoolName} (${session.schoolCode}). Its people, passes, chat, alerts and camera readings are fictional and simulated${session.mode === "local" ? " in your browser" : " on the HallTempo server"}. No real cameras or school systems are connected.`
+          : `${session.schoolName} (${session.schoolCode}) · ${session.simMode === "hardware" ? "Bathroom counts come only from connected doorway sensors; without one, HallTempo uses pass records." : ""} Pass times show how long a pass has been open, not where a student is.`}
       </footer>
 
       <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">

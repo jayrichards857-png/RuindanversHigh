@@ -34,7 +34,7 @@ describe("the example of the Clever page", () => {
     x.answer({ action: "connect" });
     const { plan } = x.answer({ action: "preview", school: "example-middle" });
     assert.equal(plan.add.length, 0);
-    assert.ok(plan.problems.every((p) => p.text === "RealPass works with grades 9 to 12."));
+    assert.ok(plan.problems.every((p) => p.text === "HallTempo works with grades 9 to 12."));
   });
 
   test("its people are nobody in the demo schools, and it never talks to a server", () => {

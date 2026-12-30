@@ -4,7 +4,7 @@
  * The app's data layer. Every screen uses the same hooks (useDemo, useNow,
  * useFacilities, useFacilityControls, useSession) whichever backend is active:
  *
- *  - "server": the RealPass server holds the school. The browser shows the
+ *  - "server": the HallTempo server holds the school. The browser shows the
  *    server's snapshot, applies each change locally for instant feedback, sends
  *    it as a command, and replaces its copy with the server's answer. It polls
  *    every few seconds so changes from other people and devices appear.
@@ -201,7 +201,7 @@ function createActions(): { holder: DepsHolder; actions: DemoActions } {
  */
 function buildActions(ref: DepsHolder): DemoActions {
   const deps = () => {
-    if (!ref.current) throw new Error("RealPass actions used before the provider mounted");
+    if (!ref.current) throw new Error("HallTempo actions used before the provider mounted");
     return ref.current;
   };
   const d: ActionDeps = {
@@ -729,7 +729,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
       try {
         await work();
       } catch {
-        setNotice("Couldn't reach the RealPass server. Your last change may not be saved.");
+        setNotice("Couldn't reach the HallTempo server. Your last change may not be saved.");
       } finally {
         pending.current -= 1;
       }
@@ -828,7 +828,7 @@ export function ServerDemoProvider({ initial, onExit, children }: { initial: Sna
 function LostNotice({ since }: { since: number }) {
   return (
     <div role="status" className="fixed inset-x-3 top-3 z-[70] mx-auto max-w-lg rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-ink shadow-lg">
-      <strong>Not connected.</strong> You&apos;re seeing RealPass as it was at {new Date(since).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. Changes can&apos;t be saved right now. Trying again…
+      <strong>Not connected.</strong> You&apos;re seeing HallTempo as it was at {new Date(since).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. Changes can&apos;t be saved right now. Trying again…
     </div>
   );
 }
@@ -861,7 +861,7 @@ function localReducer(world: World, msg: LocalMsg): World {
   return msg.type === "STEP" ? step(world, msg.real) : msg.world;
 }
 
-const storageKey = (code: string) => `realpass-preview:${code.toLowerCase()}`;
+const storageKey = (code: string) => `halltempo-preview:${code.toLowerCase()}`;
 
 function freshLocalWorld(code: DemoCode, role: Role): World {
   const realNow = Date.now();

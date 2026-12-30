@@ -459,7 +459,7 @@ function seededState(realNow: number): DemoState {
       createdAt: aiAt,
       updatedAt: aiAt,
       status: "open",
-      history: [{ at: aiAt, by: "RealPass AI (simulated)", action: "Detected from anonymous hallway counts" }],
+      history: [{ at: aiAt, by: "HallTempo AI (simulated)", action: "Detected from anonymous hallway counts" }],
     },
   ];
 

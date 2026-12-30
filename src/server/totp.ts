@@ -40,7 +40,7 @@ export function matchTotp(secret: string, code: string, now = Date.now()): numbe
 
 /** The address an authenticator app reads from the QR code. */
 export const totpUri = (secret: string, account: string, school: string) =>
-  `otpauth://totp/${encodeURIComponent(`RealPass ${school}`)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(`RealPass ${school}`)}`;
+  `otpauth://totp/${encodeURIComponent(`HallTempo ${school}`)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(`HallTempo ${school}`)}`;
 
 const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"; // no i, l, o, 0 or 1
 

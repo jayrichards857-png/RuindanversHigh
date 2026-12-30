@@ -30,9 +30,9 @@ export function GoogleCard({ status, onChange }: { status: Status<"google">; onC
         facts={(x) => [{ label: "Your Google Workspace", value: x.domains.join(", ") }]}
         offer={(go) => (
           <>
-            <p>You go to Google, choose an account from your school, and come back. RealPass can never change anything at Google.</p>
+            <p>You go to Google, choose an account from your school, and come back. HallTempo can never change anything at Google.</p>
             <div className="grid gap-3 md:grid-cols-2">
-              <Option title="Sign-in only" text="People who are already in RealPass can use their Google account instead of a password. Any Google account from your school can turn this on." button="Connect sign-in" onClick={() => go(SIGN_IN)} />
+              <Option title="Sign-in only" text="People who are already in HallTempo can use their Google account instead of a password. Any Google account from your school can turn this on." button="Connect sign-in" onClick={() => go(SIGN_IN)} />
               <Option title="Sign-in and people" text="Also adds your teachers and students from Google, and removes them when they leave. Needs a Google Workspace administrator." button="Connect with people" primary onClick={() => go(WITH_PEOPLE)} />
             </div>
           </>
@@ -47,7 +47,7 @@ export function GoogleCard({ status, onChange }: { status: Status<"google">; onC
             </>
           ) : (
             <>
-              <p className="mt-1 text-[13px] text-ink-3">RealPass can&apos;t see your list of people. A Google Workspace administrator can allow it.</p>
+              <p className="mt-1 text-[13px] text-ink-3">HallTempo can&apos;t see your list of people. A Google Workspace administrator can allow it.</p>
               <Button className="mt-3" variant="secondary" icon={UserPlus} onClick={() => go(WITH_PEOPLE)}>
                 Allow the list of people
               </Button>
@@ -110,7 +110,7 @@ function ChoosePeople({ connected: c, onClose, onDone }: { connected: Connected<
 
   const suggested = look.folders.filter((f) => f.suggestion && !choices[f.path]);
   return (
-    <Modal title="Who should be in RealPass?" description="Google sorts people into folders (organizational units). Choose what each folder is." onClose={onClose} size="lg">
+    <Modal title="Who should be in HallTempo?" description="Google sorts people into folders (organizational units). Choose what each folder is." onClose={onClose} size="lg">
       {parents.length > 2 && (
         <Field label="Only this folder" hint="If several schools share this Google Workspace, choose your school's own folder.">
           <Select

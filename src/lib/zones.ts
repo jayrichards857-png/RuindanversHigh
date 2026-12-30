@@ -6,7 +6,7 @@
  * stay a while and leave. The only facts kept are "a figure is in view since
  * time X": no image, no face, no body measurements, no identity, and no link
  * to any pass or student. A figure can be a student, a teacher, a custodian
- * or a visitor; the camera cannot tell and RealPass never guesses.
+ * or a visitor; the camera cannot tell and HallTempo never guesses.
  *
  * During class, a figure that stays in a watch area longer than the school's
  * limit (Settings → lingerMinutes) raises an "area-lingering" alert for staff

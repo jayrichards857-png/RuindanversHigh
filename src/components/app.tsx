@@ -34,7 +34,7 @@ const noopSubscribe = () => () => {};
 
 /** The static export has no server, so it runs demo schools in the browser. */
 const STATIC = process.env.REALPASS_LINKS === "static";
-const LAST_CHOICE = "realpass-preview:last";
+const LAST_CHOICE = "halltempo-preview:last";
 
 type Gate =
   | { kind: "loading" }
@@ -50,7 +50,7 @@ type Gate =
  * records live in the database; in the offline preview they live in this
  * browser.
  */
-export function RealPassApp() {
+export function HallTempoApp() {
   const isClient = useSyncExternalStore(noopSubscribe, () => true, () => false);
   if (!isClient) return <Splash />;
   return <Gatekeeper />;
@@ -87,8 +87,8 @@ function Gatekeeper() {
       setGate({ kind: "picker", message: r.status === 401 ? message : (r.data.error ?? "Something went wrong loading your school.") });
       return r.status === 401 ? null : (r.data.error ?? "Something went wrong.");
     } catch {
-      setGate({ kind: "picker", message: "Couldn't reach the RealPass server. Check your connection and try again." });
-      return "Couldn't reach the RealPass server.";
+      setGate({ kind: "picker", message: "Couldn't reach the HallTempo server. Check your connection and try again." });
+      return "Couldn't reach the HallTempo server.";
     }
   }, []);
 
@@ -104,7 +104,7 @@ function Gatekeeper() {
         if (!r.data.signedIn) return setGate({ kind: "picker" });
         if (live) await loadServer();
       })
-      .catch(() => live && setGate({ kind: "picker", message: "Couldn't reach the RealPass server. Check your connection and try again." }));
+      .catch(() => live && setGate({ kind: "picker", message: "Couldn't reach the HallTempo server. Check your connection and try again." }));
     return () => {
       live = false;
     };
@@ -125,7 +125,7 @@ function Gatekeeper() {
         const r = await api("/api/demo/enter", { code, role });
         if (!r.ok) return r.data.error ?? "Couldn't open that demo school.";
       } catch {
-        return "Couldn't reach the RealPass server.";
+        return "Couldn't reach the HallTempo server.";
       }
       return loadServer();
     },
@@ -181,7 +181,7 @@ function TwoStepRequired({ onDone, onSignOut }: { onDone: () => void; onSignOut:
       <main className="mx-auto max-w-2xl space-y-5">
         <div className="flex items-center gap-2.5">
           <BrandMark className="size-9" />
-          <span className="font-display text-lg font-bold text-navy-900">RealPass</span>
+          <span className="font-display text-lg font-bold text-navy-900">HallTempo</span>
           <button type="button" onClick={onSignOut} className="ml-auto text-sm font-semibold text-ink-2 hover:text-ink">
             Sign out
           </button>
@@ -202,7 +202,7 @@ function Splash() {
       <div className="flex items-center gap-3 text-white">
         <BrandMark className="size-10" />
         <div>
-          <div className="font-display text-xl font-bold">RealPass</div>
+          <div className="font-display text-xl font-bold">HallTempo</div>
           <div className="text-xs text-navy-300">Loading…</div>
         </div>
       </div>

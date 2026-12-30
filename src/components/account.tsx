@@ -8,7 +8,7 @@ import { LinkedAccounts } from "./connections";
 import { Field, Modal, TextInput, useConfirm, useToast } from "./overlay";
 import { Badge, Button, Card } from "./ui";
 
-const OFFLINE = "Couldn't reach the RealPass server. Check your connection and try again.";
+const OFFLINE = "Couldn't reach the HallTempo server. Check your connection and try again.";
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** Runs a server action and says what went wrong in words. */
@@ -254,7 +254,7 @@ function TwoStepCard({ info, onDone, onFinished }: { info: AccountInfo; onDone: 
           Turn on two-step sign-in
         </Button>
       ) : (
-        <p className="text-sm text-ink-3">Not available yet: this RealPass server hasn&apos;t been set up for it. Whoever runs the server can turn it on.</p>
+        <p className="text-sm text-ink-3">Not available yet: this HallTempo server hasn&apos;t been set up for it. Whoever runs the server can turn it on.</p>
       )}
       {ask && (
         <PasswordPrompt

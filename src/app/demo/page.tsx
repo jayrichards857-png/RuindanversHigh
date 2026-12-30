@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { RealPassApp } from "@/components/app";
+import { HallTempoApp } from "@/components/app";
 
 export const metadata: Metadata = {
-  title: "Interactive demo · RealPass",
-  description: "Try RealPass as a student, teacher or administrator. Choose one of three fictional demo schools with simulated sensors.",
+  title: "Interactive demo · HallTempo",
+  description: "Try HallTempo as a student, teacher or administrator. Choose one of three fictional demo schools with simulated sensors.",
 };
 
 export default function DemoPage() {
-  return <RealPassApp />;
+  return <HallTempoApp />;
 }

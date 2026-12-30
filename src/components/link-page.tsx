@@ -18,9 +18,9 @@ export function LinkPage({ token, feature, children }: { token: string | null; f
       <div className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-sm">
         <div className="mb-5 flex items-center gap-2.5">
           <BrandMark className="size-9" />
-          <span className="font-display text-lg font-bold text-navy-900">RealPass</span>
+          <span className="font-display text-lg font-bold text-navy-900">HallTempo</span>
         </div>
-        {token === null ? <p className="text-sm text-ink-3">Loading…</p> : STATIC ? <LinkProblem title="Not available here" text={`${feature} need a RealPass server. This is the offline preview, which only includes the demo schools.`} /> : children}
+        {token === null ? <p className="text-sm text-ink-3">Loading…</p> : STATIC ? <LinkProblem title="Not available here" text={`${feature} need a HallTempo server. This is the offline preview, which only includes the demo schools.`} /> : children}
       </div>
     </div>
   );
@@ -32,7 +32,7 @@ export function LinkProblem({ title, text }: { title: string; text: string }) {
       <h1 className="font-display text-xl font-bold text-ink">{title}</h1>
       <p className="mt-2 text-sm text-ink-2">{text}</p>
       <a href={siteHref("/")} className="mt-4 inline-block text-sm font-semibold text-brand-700 hover:underline">
-        Go to the RealPass website
+        Go to the HallTempo website
       </a>
     </>
   );

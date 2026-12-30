@@ -172,7 +172,7 @@ describe("sign-in links for people who were added", () => {
 
   test("are emailed when the server can send email", async () => {
     const mail = await mailCatcher();
-    Object.assign(process.env, { SMTP_URL: mail.url, MAIL_FROM: "RealPass <no-reply@realpass.test>" });
+    Object.assign(process.env, { SMTP_URL: mail.url, MAIL_FROM: "HallTempo <no-reply@realpass.test>" });
     try {
       const x = await links(A.admin, [await idOf("Stu Rowe"), await idOf("Mo Watch")]);
       assert.deepEqual([x.data.emailed, x.data.links.length], [2, 0]);
@@ -229,7 +229,7 @@ describe(`a complete list from ${provider}`, () => {
     C.id = school.schoolId;
     const first = await run([P(1), P(2), { ...P(3), email: `student@${CODE.toLowerCase()}.test`, firstName: "Student", lastName: CODE, grade: 10 }]);
     assert.deepEqual([first.plan.add.length, first.plan.change.length], [2, 1]);
-    assert.match(first.plan.change[0].text, provider === "google" ? /Can now sign in with Google/ : /Can sign in with Clever after typing their RealPass password once/);
+    assert.match(first.plan.change[0].text, provider === "google" ? /Can now sign in with Google/ : /Can sign in with Clever after typing their HallTempo password once/);
     // Same person, new email address.
     const moved = await run([P(1, { email: "new1@ccc-1.test" }), P(2), { ...P(3), email: `student@${CODE.toLowerCase()}.test`, firstName: "Student", lastName: CODE, grade: 10 }]);
     assert.match(moved.plan.change[0].text, /Email was c1@ccc-1.test/);

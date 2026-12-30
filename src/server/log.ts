@@ -33,7 +33,7 @@ function report(event: string, fields: Fields) {
   const minute = Math.floor(Date.now() / 60_000);
   if (sent.minute !== minute) sent = { minute, count: 0 };
   if (++sent.count > 10) return; // a flood of errors must not become a flood of messages
-  const text = `RealPass: ${event} (${fields.error ?? ""} ${fields.message ?? ""})`.slice(0, 500);
+  const text = `HallTempo: ${event} (${fields.error ?? ""} ${fields.message ?? ""})`.slice(0, 500);
   void fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, content: text, event, ...fields }), signal: AbortSignal.timeout(5000) }).catch(() => console.warn("[realpass] the error webhook did not answer"));
 }
 

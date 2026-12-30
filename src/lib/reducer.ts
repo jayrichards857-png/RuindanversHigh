@@ -32,7 +32,7 @@ export interface Actor {
   id?: string;
 }
 
-export const SYSTEM: Actor = { name: "RealPass system", role: "System" };
+export const SYSTEM: Actor = { name: "HallTempo system", role: "System" };
 
 export type AlertSpec = Pick<OpsAlert, "key" | "type" | "severity" | "title" | "detail" | "scope"> &
   Partial<Pick<OpsAlert, "facilityId" | "destinationId" | "passId" | "teacherId" | "why" | "source" | "sensorId" | "zoneId">>;
@@ -572,9 +572,9 @@ export function reducer(state: DemoState, action: Action): DemoState {
         action.spec,
         action.now,
         action.spec.source === "anonymous-sensors"
-          ? "Detected by RealPass AI (simulated) from anonymous hallway counts"
+          ? "Detected by HallTempo AI (simulated) from anonymous hallway counts"
           : action.spec.source === "pass-requests"
-            ? "Detected by RealPass AI (simulated) from pass requests"
+            ? "Detected by HallTempo AI (simulated) from pass requests"
             : "Raised by monitoring",
       );
 

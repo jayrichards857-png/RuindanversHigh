@@ -1,6 +1,6 @@
 // A stand-in for Clever, for tests only: the sign-in page, tokens, and the
 // lists of schools, people and classes, as Clever's documentation describes
-// them (dev.clever.com, December 2026). It checks what RealPass sends as
+// them (dev.clever.com, December 2026). It checks what HallTempo sends as
 // strictly as Clever would. It shows that our side follows the rules. It does
 // not prove that the real Clever agrees: that takes real credentials
 // (docs/clever.md).
@@ -20,7 +20,7 @@ export async function fakeClever(port = 0) {
     account: null,
     /** What the next answers do differently: { deny, me, idToken, owner, next, foreign } */
     odd: {},
-    /** Districts that share their data with RealPass: id → key. */
+    /** Districts that share their data with HallTempo: id → key. */
     districts: new Map(),
     schools: [],
     users: [],
@@ -44,7 +44,7 @@ export async function fakeClever(port = 0) {
       }
       return back.href;
     },
-    /** The person clicked RealPass on Clever's own page: no state at all. */
+    /** The person clicked HallTempo on Clever's own page: no state at all. */
     portal(redirect) {
       const code = random();
       codes.set(code, { redirect, id: c.account });

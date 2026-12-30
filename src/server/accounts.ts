@@ -87,8 +87,8 @@ export async function inviteMember(db: Db, session: Session, body: unknown) {
 export const emailInvitation = (by: Session, i: { token: string; email: string; role: Role }) =>
   sendMail({
     to: i.email,
-    subject: `Your RealPass invitation (${by.schoolName})`,
-    lines: [`${by.userName} invited you to RealPass at ${by.schoolName} (${ROLE_NAME[i.role].toLowerCase()}).`, "RealPass is how the school handles hall passes. The link works once, for 7 days."],
+    subject: `Your HallTempo invitation (${by.schoolName})`,
+    lines: [`${by.userName} invited you to HallTempo at ${by.schoolName} (${ROLE_NAME[i.role].toLowerCase()}).`, "HallTempo is how the school handles hall passes. The link works once, for 7 days."],
     link: { label: "Set up your account", url: `${publicUrl()}/app/invite#token=${i.token}` },
   });
 
@@ -352,8 +352,8 @@ export async function setupLinks(db: Db, session: Session, body: unknown): Promi
         made.slice(i, i + 5).map(async (l) => {
           const sent = await sendMail({
             to: l.email,
-            subject: `Set up your RealPass account (${session.schoolName})`,
-            lines: [`${session.schoolName} uses RealPass for hall passes and has added you (${ROLE_NAME[l.role].toLowerCase()}).`, `Choose a password to get started. The link works once, for ${LINK_DAYS} days.`],
+            subject: `Set up your HallTempo account (${session.schoolName})`,
+            lines: [`${session.schoolName} uses HallTempo for hall passes and has added you (${ROLE_NAME[l.role].toLowerCase()}).`, `Choose a password to get started. The link works once, for ${LINK_DAYS} days.`],
             link: { label: "Set up your account", url: `${publicUrl()}/app/invite#token=${l.token}` },
           });
           if (!sent) failed.push(l);

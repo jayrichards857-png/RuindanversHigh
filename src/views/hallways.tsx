@@ -107,7 +107,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
           <div>
             <div className="text-sm font-semibold text-ink">Student alerts come from passes, not cameras</div>
             <p className="text-[13px] text-ink-2">
-              Alerts about a specific student come only from pass records, return confirmations or staff reports. RealPass never makes a discipline decision on its own.
+              Alerts about a specific student come only from pass records, return confirmations or staff reports. HallTempo never makes a discipline decision on its own.
             </p>
           </div>
         </div>
@@ -156,7 +156,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
         {unmonitored.length > 0 && (
           <p className="mt-2 flex items-start gap-2 text-[13px] text-ink-3">
             <EyeOff className="mt-0.5 size-4 shrink-0" aria-hidden />
-            Not monitored (no sensor reporting): {unmonitored.map((f) => f.name).join(", ")}. RealPass uses pass records for these.
+            Not monitored (no sensor reporting): {unmonitored.map((f) => f.name).join(", ")}. HallTempo uses pass records for these.
           </p>
         )}
       </section>
@@ -171,7 +171,7 @@ export function HallwaysView({ onNavigate }: { onNavigate: (v: View) => void }) 
             {!running && <Badge tone="muted">Paused</Badge>}
           </div>
           <p className="mb-3 text-[13px] text-ink-3">
-            Drawn by RealPass, not video. Each fictional camera looks down a public hallway at bathroom entrances. A dot appears when someone crosses the count line. No one is identified and no image is stored.
+            Drawn by HallTempo, not video. Each fictional camera looks down a public hallway at bathroom entrances. A dot appears when someone crosses the count line. No one is identified and no image is stored.
           </p>
           <div className="grid gap-4 xl:grid-cols-3">
             {CAMERAS.map((c) => (
@@ -350,7 +350,7 @@ function WatchAreas({ zones, states, running, limit, inClass }: { zones: WatchZo
         {!running && <Badge tone="muted">Paused</Badge>}
       </div>
       <p className="mb-3 max-w-3xl text-[13px] text-ink-3">
-        Drawn by RealPass, not video. Each floor has fictional cameras on the main hallway, both stairwells and a quiet back hallway. Each one times how long anonymous figures stay. It can&apos;t tell who anyone is, or whether
+        Drawn by HallTempo, not video. Each floor has fictional cameras on the main hallway, both stairwells and a quiet back hallway. Each one times how long anonymous figures stay. It can&apos;t tell who anyone is, or whether
         someone is a student, a teacher or a visitor. During class, anyone staying past the limit raises an alert so a staff member can walk by and ask for a pass code.
       </p>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -527,7 +527,7 @@ function HardwareCard({ simulated, demo, onNavigate }: { simulated: boolean; dem
   return (
     <Card title="Connect approved hardware" icon={Cable}>
       <p className="text-[13px] text-ink-2">
-        RealPass accepts anonymous doorway counts from approved sensors at bathroom entrances: only a bathroom, a direction (in or out) and a time. It never accepts images, video, faces or names.
+        HallTempo accepts anonymous doorway counts from approved sensors at bathroom entrances: only a bathroom, a direction (in or out) and a time. It never accepts images, video, faces or names.
       </p>
       <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13px] text-ink-2">
         <li>Get school approval and complete a privacy review.</li>

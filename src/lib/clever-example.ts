@@ -3,7 +3,7 @@
  * /api/connections, but in the browser and with made-up people, so that anyone
  * can see how it works before there is an agreement with Clever.
  *
- * Nothing is sent to Clever or to the RealPass server, nobody is added to the
+ * Nothing is sent to Clever or to the HallTempo server, nobody is added to the
  * demo school, and it starts over when the page is left. The screen says so.
  * Real schools never use this file: see src/server/connections.ts.
  */
@@ -18,7 +18,7 @@ const STUDENTS: [string, number][] = [["Tobias Lindqvist", 9], ["Imani Okonedo",
 const ADD = [...TEACHERS.map((n) => line(n, "teacher", "Teacher")), ...STUDENTS.map(([n, g]) => line(n, "student", `Student, grade ${g}`))];
 const NOTES = [line(TEACHERS[2], "teacher", "No room yet. You can add it on the People page.")];
 const NO_EMAIL = [{ ...line("Percival Nash", "student", "The email address is missing."), email: "" }];
-const TOO_YOUNG = ["Juniper Hale", "Mateus Cordeiro", "Anneliese Roth"].map((n) => line(n, "student", "RealPass works with grades 9 to 12."));
+const TOO_YOUNG = ["Juniper Hale", "Mateus Cordeiro", "Anneliese Roth"].map((n) => line(n, "student", "HallTempo works with grades 9 to 12."));
 
 export function cleverExample(schoolName: string, by: string) {
   const [mine, other] = ["example-high", "example-middle"];

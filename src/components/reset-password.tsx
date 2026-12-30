@@ -34,7 +34,7 @@ function Form({ token }: { token: string }) {
         if (r.ok) setWho(r.data);
         else setProblem(r.data.error ?? "This link can't be used.");
       })
-      .catch(() => live && setProblem("Couldn't reach the RealPass server. Try the link again in a moment."));
+      .catch(() => live && setProblem("Couldn't reach the HallTempo server. Try the link again in a moment."));
     return () => {
       live = false;
     };

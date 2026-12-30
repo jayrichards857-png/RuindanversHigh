@@ -1,6 +1,6 @@
 # API
 
-Every address the RealPass server answers. The screens use the same ones; there is no hidden second API. `tests/unit/access.test.mjs` checks each of them, and fails when one is missing from this page.
+Every address the HallTempo server answers. The screens use the same ones; there is no hidden second API. `tests/unit/access.test.mjs` checks each of them, and fails when one is missing from this page.
 
 ## Rules for all of them
 
@@ -8,7 +8,7 @@ Every address the RealPass server answers. The screens use the same ones; there 
 |---|---|
 | **Format** | JSON in and out. An error is `{"error": "A sentence people can understand."}` |
 | **Who is asking** | The `rp_session` cookie. The server looks up the person, their role and their **school** from it. A school in the request is ignored |
-| **Changing something** | `POST` with the header `x-realpass: 1`, from RealPass's own address. Otherwise 403. This stops other websites from acting in someone's name |
+| **Changing something** | `POST` with the header `x-realpass: 1`, from HallTempo's own address. Otherwise 403. This stops other websites from acting in someone's name |
 | **Never cached** | Every answer has `cache-control: no-store` |
 
 | Status | Meaning |
@@ -38,7 +38,7 @@ Every address the RealPass server answers. The screens use the same ones; there 
 | `POST /api/auth/reset` | `{token, password}`: sets a new password and signs out every device |
 | `POST /api/auth/start` | `{provider: "google" \| "clever", code}`: the address there to go to ([google.md](google.md), [clever.md](clever.md)) |
 | `GET /api/auth/google/callback` | Google sends the browser back here. Answers with a redirect |
-| `GET /api/auth/clever/callback` | The same for Clever. Also where people arrive who click RealPass on Clever's own page |
+| `GET /api/auth/clever/callback` | The same for Clever. Also where people arrive who click HallTempo on Clever's own page |
 | `POST /api/auth/link` | `{password}`: links the Google account the browser just came back with |
 | `POST /api/invitations/preview` | `{token}`: which school and role an invitation is for |
 | `POST /api/invitations/accept` | `{token, name, password}`: joins the school and signs in |

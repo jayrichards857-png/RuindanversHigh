@@ -139,7 +139,7 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
    * nobody has used yet, and never for an administrator's.
    */
   const trusted = (k: Known) => source === "google" || (k.joined_at === null && k.role !== "admin");
-  const canNow = (k: Known) => (trusted(k) ? `Can now sign in with ${at}` : `Can sign in with ${at} after typing their RealPass password once`);
+  const canNow = (k: Known) => (trusted(k) ? `Can now sign in with ${at}` : `Can sign in with ${at} after typing their HallTempo password once`);
   const bySubject = new Map(all.filter((k) => k.subject).map((k) => [k.subject!, k]));
   const byEmail = new Map(all.filter((k) => k.email).map((k) => [k.email!, k]));
   const w: Work = { plan: { add: [], change: [], leave: [], problems: [], notes: [], same: 0 }, users: [], memberships: [], students: [], teachers: [], names: [], links: [], leave: [], free: [] };
@@ -183,7 +183,7 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
     if (!EMAIL.test(email)) { wrong(email ? "The email address doesn't look right." : "The email address is missing."); continue; }
     if (seen.has(email)) { wrong(`This email is on the list twice${seen.get(email) ? ` (also line ${seen.get(email)})` : ""}.`); continue; }
     seen.set(email, raw.line);
-    if (raw.role === "student" && !(Number.isInteger(raw.grade) && raw.grade! >= 9 && raw.grade! <= 12)) { wrong(raw.grade === undefined ? "The grade is missing." : "RealPass works with grades 9 to 12."); continue; }
+    if (raw.role === "student" && !(Number.isInteger(raw.grade) && raw.grade! >= 9 && raw.grade! <= 12)) { wrong(raw.grade === undefined ? "The grade is missing." : "HallTempo works with grades 9 to 12."); continue; }
     if (raw.floor !== undefined && ![1, 2, 3].includes(raw.floor)) { wrong("The floor must be 1, 2 or 3."); continue; }
     const other = byEmail.get(email);
     if (k && other && other !== k) { wrong("This email now belongs to somebody else at the school. Remove that person first."); continue; }
@@ -243,7 +243,7 @@ async function work(t: Tx, source: Source, people: RosterPerson[], everyone: boo
       // Until they have shown that the Clever account is theirs, it can't move their email:
       // a password reset would then go to somebody else.
       const address = k.confirmed === false ? k.email! : email;
-      if (address !== email) say(w.plan.notes, `Has a new email in ${at} (${email}). RealPass keeps the old one until they have signed in with ${at} once.`);
+      if (address !== email) say(w.plan.notes, `Has a new email in ${at} (${email}). HallTempo keeps the old one until they have signed in with ${at} once.`);
       if (k.name !== name) changes.unshift(`Name was ${k.name}`);
       if (k.email !== address) changes.push(`Email was ${k.email}`);
       if (k.name !== name || k.email !== address) w.names.push({ id: k.user_id, name, email: address });

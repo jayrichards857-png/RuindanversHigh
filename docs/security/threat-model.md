@@ -1,6 +1,6 @@
 # Threat model
 
-Who might attack RealPass, what they would want, what stops them, and what doesn't. Read it again whenever something big changes: a new way to sign in, a new outside service, a new kind of data.
+Who might attack HallTempo, what they would want, what stops them, and what doesn't. Read it again whenever something big changes: a new way to sign in, a new outside service, a new kind of data.
 
 This is our own analysis. It doesn't replace an independent penetration test.
 
@@ -14,7 +14,7 @@ This is our own analysis. It doesn't replace an independent penetration test.
 | **Change history** | Has to be believable in a dispute |
 | **Sign-ins**, above all administrators' | One administrator account opens a whole school |
 | **The permission to read a school's Google list** | Names and emails of everyone there |
-| **The Clever client secret** | Opens the lists of every district that shares with RealPass |
+| **The Clever client secret** | Opens the lists of every district that shares with HallTempo |
 | **Staying available** | If it is down, students still need to go. **Every school needs a paper fallback** |
 
 There is deliberately little to steal: no grades, addresses, photos, phone numbers, health records or camera pictures, and no location beyond "has a pass to the library".
@@ -46,7 +46,7 @@ Curious, inventive, many, and already inside. The likeliest "attackers", mostly 
 | Lock a teacher out on purpose with wrong guesses | Browsers used before have their own tries | A teacher on a brand-new device waits up to 15 minutes |
 | Send a prank: script in a name or note | Shown as text only, and the page runs no foreign scripts | Rude words. Notes show who wrote them |
 | Share a pass code or screenshot | Codes are for one pass, end with it, and staff see the name | Someone who doesn't compare name and face |
-| Report "back" while still outside | A teacher confirms the return. Not confirmed is shown, **not treated as proof of anything** | RealPass knows pass times, not where a person is |
+| Report "back" while still outside | A teacher confirms the return. Not confirmed is shown, **not treated as proof of anything** | HallTempo knows pass times, not where a person is |
 
 ## 2. Teachers and hall monitors
 
@@ -74,15 +74,15 @@ Can do everything at their school. The question is damage control.
 
 | They try to | What stops it | What is left |
 |---|---|---|
-| Guess or try stolen passwords (from other websites' leaks) | Limits per account and address; two-step sign-in | RealPass doesn't check against lists of leaked passwords |
-| Trick someone into typing their password on a fake page | Two-step sign-in, and Google or Clever, help | **Codes from an app can be tricked out of people too.** Only passkeys would really stop it; RealPass has none |
+| Guess or try stolen passwords (from other websites' leaks) | Limits per account and address; two-step sign-in | HallTempo doesn't check against lists of leaked passwords |
+| Trick someone into typing their password on a fake page | Two-step sign-in, and Google or Clever, help | **Codes from an app can be tricked out of people too.** Only passkeys would really stop it; HallTempo has none |
 | Database commands in text fields | Values never become commands | — |
 | Scripts in the page | Escaped text plus a strict page policy | A hole in React or Next.js itself |
 | Act through someone's open session from another website | Own header, same address, `SameSite` cookie | — |
 | Read the traffic | HTTPS with HSTS | The first visit ever, unless the domain is put on browsers' preload list |
 | Forge an answer from Google | Signature, receiver, age and one-time numbers are checked; bound to the browser that started | — |
 | Forge an answer from Clever | Bound to the browser that started; the code is swapped directly with Clever, with our secret; a login that starts on Clever's page is started again by us | — |
-| Put somebody else's email on a Clever account | Clever's emails open nothing by themselves: the school's list or the RealPass password has to agree | A wrong *list*: whoever can edit the district's data in Clever can add people. They never become administrators |
+| Put somebody else's email on a Clever account | Clever's emails open nothing by themselves: the school's list or the HallTempo password has to agree | A wrong *list*: whoever can edit the district's data in Clever can add people. They never become administrators |
 | Get in through a package we use | Few packages, versions fixed by the lock file, a weekly check, Dependabot | **A brand-new malicious version.** Read what you update |
 | Overload it | Limits on expensive things, small requests | **No protection against a large flood.** The hosting service or a service in front has to do that |
 | Read the public code for ideas | Nothing secret is in it | The repository is public. Consider making it private |
@@ -95,18 +95,18 @@ Can do everything at their school. The question is damage control.
 | A teacher's | One class, and who is out | The same | The same, and two-step |
 | An administrator's | **One whole school** | The same; new administrators, exports | The same; look through the history; a school's data was exposed: get advice about your duty to report it |
 | A doorway counter's key | Wrong counts at its own doors | Odd numbers | Revoke the key |
-| `CLEVER_CLIENT_SECRET` | **Names and more of every district that shares with RealPass**, directly from Clever | Clever's own logs | Make a new one in Clever's dashboard, tell Clever and the districts |
-| A district administrator's Clever account | May log in to apps as other people, if Clever allows it | RealPass can't tell ([clever.md](../clever.md#good-to-know)) | Suspend in Clever, sign out everywhere |
-| The school's Google account | What Google allows; for RealPass, sign-in as that person | Google's own alerts | Suspend at Google, then sign out everywhere in RealPass |
+| `CLEVER_CLIENT_SECRET` | **Names and more of every district that shares with HallTempo**, directly from Clever | Clever's own logs | Make a new one in Clever's dashboard, tell Clever and the districts |
+| A district administrator's Clever account | May log in to apps as other people, if Clever allows it | HallTempo can't tell ([clever.md](../clever.md#good-to-know)) | Suspend in Clever, sign out everywhere |
+| The school's Google account | What Google allows; for HallTempo, sign-in as that person | Google's own alerts | Suspend at Google, then sign out everywhere in HallTempo |
 | `REALPASS_SECRET_KEY` alone | Nothing without the database | — | Change it ([deployment.md](../deployment.md)) |
 | A backup file alone | Nothing without its key | — | Change the backup key |
 | **The database password or the server** | **Every school** | Hosting service's alerts | Shut it off, change every key and password, end all sessions, get professional help, tell the schools |
 
-**There is no automatic warning about odd behaviour inside RealPass**, such as an administrator signing in at 3 a.m. from another country. The history shows it to someone who looks.
+**There is no automatic warning about odd behaviour inside HallTempo**, such as an administrator signing in at 3 a.m. from another country. The history shows it to someone who looks.
 
 ## 6. Cameras and counters
 
-RealPass has no camera connection. What the demo schools show is made up and says so. If real sensors ever come: only anonymous counts at entrances, never pictures, faces or names, and nothing inside bathrooms. The API for counters refuses anything else. An elapsed time or a count never proves where a person is or what they did, and RealPass takes no action against anyone by itself.
+HallTempo has no camera connection. What the demo schools show is made up and says so. If real sensors ever come: only anonymous counts at entrances, never pictures, faces or names, and nothing inside bathrooms. The API for counters refuses anything else. An elapsed time or a count never proves where a person is or what they did, and HallTempo takes no action against anyone by itself.
 
 ## What to do first, in order
 

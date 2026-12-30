@@ -75,7 +75,7 @@ export function ProviderCard<P extends Provider>({ provider, title, subtitle, st
   const disconnect = async (password: string) => {
     const r = await call<{ revoked: boolean }>({ action: "disconnect", provider, password });
     if (r.error !== undefined) return r.error;
-    toast(example ? "The example is disconnected." : r.data.revoked ? `${name} is disconnected.` : `${name} is disconnected here, but ${name} didn't confirm. Also remove RealPass in your ${name} account's settings, under third-party connections.`, r.data.revoked ? "good" : "warn");
+    toast(example ? "The example is disconnected." : r.data.revoked ? `${name} is disconnected.` : `${name} is disconnected here, but ${name} didn't confirm. Also remove HallTempo in your ${name} account's settings, under third-party connections.`, r.data.revoked ? "good" : "warn");
     setAsk(null);
     await onChange();
     return null;
@@ -91,7 +91,7 @@ export function ProviderCard<P extends Provider>({ provider, title, subtitle, st
       {s.testStandIn && <p className="mb-4 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-ink">This server uses a test stand-in, not the real {name}.</p>}
       {!s.available ? (
         <p className="text-sm text-ink-2">
-          <strong className="text-ink">Not set up on this server.</strong> The person who runs RealPass has to register it with {name} first. The steps are in <code className="font-mono text-[13px]">docs/{provider}.md</code>. Until then people sign in another way.
+          <strong className="text-ink">Not set up on this server.</strong> The person who runs HallTempo has to register it with {name} first. The steps are in <code className="font-mono text-[13px]">docs/{provider}.md</code>. Until then people sign in another way.
         </p>
       ) : !c ? (
         <div className="space-y-4 text-sm text-ink-2">{offer(setAsk)}</div>
@@ -112,7 +112,7 @@ export function ProviderCard<P extends Provider>({ provider, title, subtitle, st
             ))}
           </dl>
           <div className="border-t border-line">
-            <Toggle checked={c.signIn} onChange={(on) => void setSignIn(on)} label={SIGN_IN_BUTTON[provider]} description="Shows the button on your school's sign-in page. Two-step sign-in in RealPass still applies." />
+            <Toggle checked={c.signIn} onChange={(on) => void setSignIn(on)} label={SIGN_IN_BUTTON[provider]} description="Shows the button on your school's sign-in page. Two-step sign-in in HallTempo still applies." />
           </div>
           <div className="border-t border-line pt-4">
             <h3 className="text-sm font-semibold text-ink">People from {name}</h3>
@@ -136,7 +136,7 @@ export function ProviderCard<P extends Provider>({ provider, title, subtitle, st
           title={`Disconnect ${name}?`}
           description={
             <>
-              Nobody can sign in with {name} any more, and the list of people stops updating. Everyone stays in RealPass.
+              Nobody can sign in with {name} any more, and the list of people stops updating. Everyone stays in HallTempo.
               {(c?.onlyWay ?? 0) > 0 && (
                 <strong className="mt-2 block text-ink">
                   {people(c!.onlyWay)} {c!.onlyWay === 1 ? "has" : "have"} no password and won&apos;t be able to sign in until you send a sign-in link or a reset link.
@@ -227,7 +227,7 @@ export function CheckAndApply<L extends Preview>({ provider, look, choice, night
           {example && "In a real school: "}
           {people(done.add.length)} added, {done.change.length} updated, {done.leave.length} removed. {done.add.length > 0 && `They can sign in with ${name} now. Nobody needs a link.`}
         </p>
-        <p className="mt-2 text-sm text-ink-2">{nightly ? "RealPass checks again every night." : "Come back here to update again."}</p>
+        <p className="mt-2 text-sm text-ink-2">{nightly ? "HallTempo checks again every night." : "Come back here to update again."}</p>
         <div className="mt-6 flex justify-end">
           <Button onClick={onClose}>Close</Button>
         </div>
@@ -243,8 +243,8 @@ export function CheckAndApply<L extends Preview>({ provider, look, choice, night
         <PlanList title="Will be removed" text={`${left} They lose access; their past passes stay.`} lines={plan.leave} open={tooMany} warn />
         <PlanList title="Left out" text={`Something is missing or doesn't fit. Fix it in ${name}, or add them by hand.`} lines={plan.problems} open warn />
         <PlanList title="Needs a look" text="These people are fine to add, but something is not complete." lines={plan.notes} warn />
-        <PlanList title="Will be added" text="New to RealPass." lines={plan.add} />
-        <PlanList title="Will be updated" text="Already in RealPass." lines={plan.change} />
+        <PlanList title="Will be added" text="New to HallTempo." lines={plan.add} />
+        <PlanList title="Will be updated" text="Already in HallTempo." lines={plan.change} />
       </div>
       {tooMany && (
         <label className="mt-4 flex items-start gap-3 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-ink">

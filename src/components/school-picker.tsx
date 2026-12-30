@@ -82,7 +82,7 @@ export function SchoolPicker({
     if (!c) return setError("Enter your school code.");
     if (mode === "local") {
       if (isDemoCode(c)) setFound({ code: c, name: DEMO_SCHOOLS.find((s) => s.code === c)!.name, demo: true, emailReset: false, signInWith: [] });
-      else setError("This offline preview only includes the three demo schools. Real schools sign in on a RealPass server.");
+      else setError("This offline preview only includes the three demo schools. Real schools sign in on a HallTempo server.");
       return;
     }
     setBusy("lookup");
@@ -91,7 +91,7 @@ export function SchoolPicker({
       if (r.ok) setFound(r.data);
       else setError(r.data.error ?? "No school uses that code.");
     } catch {
-      setError("Couldn't reach the RealPass server.");
+      setError("Couldn't reach the HallTempo server.");
     } finally {
       setBusy(null);
     }
@@ -117,7 +117,7 @@ export function SchoolPicker({
       </h2>
       {!ready && (
         <>
-          <p className="mt-1 text-sm text-ink-3">Your school code tells RealPass which school you belong to. Real schools then ask for your own email and password.</p>
+          <p className="mt-1 text-sm text-ink-3">Your school code tells HallTempo which school you belong to. Real schools then ask for your own email and password.</p>
           <form onSubmit={lookup} className="mt-4 flex flex-wrap items-end gap-2">
             <Field label="School code" className="min-w-0 flex-1">
               <TextInput value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. RPS-DEMO-1042" autoComplete="off" autoCapitalize="characters" className="h-11 font-mono uppercase" />
@@ -209,7 +209,7 @@ export function SchoolPicker({
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4 sm:px-6">
           <BrandMark className="size-9" />
-          <span className="font-display text-lg font-bold text-navy-900">RealPass</span>
+          <span className="font-display text-lg font-bold text-navy-900">HallTempo</span>
           <a href={siteHref("/")} className="ml-auto inline-flex items-center gap-1.5 text-sm font-semibold text-ink-2 hover:text-ink">
             <ArrowLeft className="size-4" aria-hidden /> Back to website
           </a>
@@ -219,11 +219,11 @@ export function SchoolPicker({
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
         <h1 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">{direct || !demos ? "Sign in to your school" : "Choose your school"}</h1>
         <p className="mt-2 max-w-2xl text-[15px] text-ink-2">
-          {direct || !demos ? "Your school decides who has an account. Ask the office if you don't have one yet." : "Open a demo school to try RealPass with fictional people and simulated sensors, or enter your school's code to sign in."}
+          {direct || !demos ? "Your school decides who has an account. Ask the office if you don't have one yet." : "Open a demo school to try HallTempo with fictional people and simulated sensors, or enter your school's code to sign in."}
         </p>
         {mode === "local" && (
           <p className="mt-3 max-w-2xl rounded-lg border border-warn/40 bg-warn-bg px-4 py-3 text-sm text-ink">
-            <strong>Offline preview.</strong> This copy has no server, so each demo school is saved in this browser only. The full version keeps every school on the RealPass server and works across devices.
+            <strong>Offline preview.</strong> This copy has no server, so each demo school is saved in this browser only. The full version keeps every school on the HallTempo server and works across devices.
           </p>
         )}
         {back.problem && !direct && (
@@ -301,9 +301,9 @@ function SignInForm({ school, back, onSignedIn }: { school: Found; back: ReturnT
     return (
       <form onSubmit={submit} className="mt-5 grid gap-3 border-t border-line pt-4">
         <p className="text-sm text-ink">
-          <strong>One time only: type your RealPass password.</strong> You already have an account at {school.name}. This shows that it&apos;s yours. After this, {PROVIDER_NAME[link]} is enough.
+          <strong>One time only: type your HallTempo password.</strong> You already have an account at {school.name}. This shows that it&apos;s yours. After this, {PROVIDER_NAME[link]} is enough.
         </p>
-        <Field label="Your RealPass password">
+        <Field label="Your HallTempo password">
           <TextInput type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required className="h-11" />
         </Field>
         <FormError>{error}</FormError>
@@ -347,7 +347,7 @@ function SignInForm({ school, back, onSignedIn }: { school: Found; back: ReturnT
         {busy ? "Signing in…" : "Sign in"}
       </Button>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3">
-        <span>New to RealPass? Your administrator sends you an invitation link.</span>
+        <span>New to HallTempo? Your administrator sends you an invitation link.</span>
         <button type="button" onClick={() => setForgot(true)} className="text-sm font-semibold text-brand-700 hover:underline">
           Forgot your password?
         </button>
@@ -383,7 +383,7 @@ function CodeForm({ challenge, onSignedIn, onBack }: { challenge: string; onSign
   };
   return (
     <form onSubmit={submit} className="mt-5 grid gap-3 border-t border-line pt-4">
-      <p className="text-sm text-ink">{recovery ? "Type one of the recovery codes you saved. It works once." : "Open your authenticator app and type the 6-digit code for RealPass."}</p>
+      <p className="text-sm text-ink">{recovery ? "Type one of the recovery codes you saved. It works once." : "Open your authenticator app and type the 6-digit code for HallTempo."}</p>
       <Field label={recovery ? "Recovery code" : "6-digit code"}>
         <TextInput key={String(recovery)} autoFocus required value={code} onChange={(e) => setCode(e.target.value)} inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" className="h-11 font-mono tracking-widest" />
       </Field>
@@ -433,9 +433,9 @@ function ForgotForm({ school, email: typed, onBack }: { school: Found; email: st
     return (
       <div className="mt-5 grid gap-3 border-t border-line pt-4 text-sm text-ink-2">
         <p>
-          <strong className="text-ink">Ask a RealPass administrator at {school.name}.</strong> They can make you a link to set a new password, in People and devices.
+          <strong className="text-ink">Ask a HallTempo administrator at {school.name}.</strong> They can make you a link to set a new password, in People and devices.
         </p>
-        <p>Are you the only administrator? The person who runs your RealPass server can make the link.</p>
+        <p>Are you the only administrator? The person who runs your HallTempo server can make the link.</p>
         {back}
       </div>
     );

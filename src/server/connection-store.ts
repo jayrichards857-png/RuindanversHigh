@@ -24,7 +24,7 @@ export interface CleverSettings extends Common {
   district: string;
   /** Clever schools that the person who connected works at. null: they run the district. */
   allowed: string[] | null;
-  /** The Clever school that is this RealPass school. Always one of `allowed`. */
+  /** The Clever school that is this HallTempo school. Always one of `allowed`. */
   school: string | null;
   schoolName: string;
 }
@@ -69,7 +69,7 @@ export const saveConnection = <P extends Provider>(t: Tx, p: P, session: Session
 
 /** What each provider has to be able to do. `About` is what its own window shows. */
 export interface PeopleSource<P extends Provider, About extends object> {
-  /** RealPass may see the list of people, and knows who to take from it. */
+  /** HallTempo may see the list of people, and knows who to take from it. */
   ready(c: Connection<P>): boolean;
   /** What the administrator chose in the browser, checked. */
   choice(body: Record<string, unknown>, saved: SettingsOf[P]): SettingsOf[P];

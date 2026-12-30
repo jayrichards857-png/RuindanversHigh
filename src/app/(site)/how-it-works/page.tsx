@@ -4,8 +4,8 @@ import { siteHref } from "@/site/links";
 import { ButtonLink, CheckList, Container, FinalCta, Screenshot, SectionHeading } from "@/site/ui";
 
 export const metadata: Metadata = {
-  title: "How it works · RealPass",
-  description: "The RealPass workflow in five steps: request, check, decide, track and return.",
+  title: "How it works · HallTempo",
+  description: "The HallTempo workflow in five steps: request, check, decide, track and return.",
 };
 
 const STEPS: { title: string; body: string; detail: string[]; shot: { file: string; alt: string } }[] = [
@@ -16,7 +16,7 @@ const STEPS: { title: string; body: string; detail: string[]; shot: { file: stri
     shot: { file: "student-bathrooms.jpg", alt: "Student request screen with boys', girls' and all-gender bathrooms and how busy each one is." },
   },
   {
-    title: "RealPass checks the rules and the room",
+    title: "HallTempo checks the rules and the room",
     body: "School, period and grade rules are checked first, then student exceptions. For bathrooms, the doorway count is compared with the bathroom's limit, as long as the count is reliable.",
     detail: ["Closed bathrooms and blackout minutes are respected", "Unreliable counts are never read as empty", "“Which rule applies?” shows administrators exactly why"],
     shot: { file: "which-rule.jpg", alt: "Which rule applies? panel listing the student exception, grade rule, period rule and school default for one student and bathroom." },

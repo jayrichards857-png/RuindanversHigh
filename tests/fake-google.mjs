@@ -1,6 +1,6 @@
 // A stand-in for Google, for tests only: the sign-in page, tokens, signing
 // keys and the list of people, as Google's documentation describes them. It
-// checks what RealPass sends as strictly as Google would. It shows that our
+// checks what HallTempo sends as strictly as Google would. It shows that our
 // side follows the rules. It does not prove that the real Google agrees: that
 // takes real credentials (docs/google.md).
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";

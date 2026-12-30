@@ -8,7 +8,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
   return (
     <html lang="en">
       <body>
-        <title>RealPass</title>
+        <title>HallTempo</title>
         <PageCrash error={error} onRetry={retry} />
       </body>
     </html>

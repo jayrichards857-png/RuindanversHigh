@@ -49,7 +49,7 @@ function InviteForm({ token }: { token: string }) {
           setName(r.data.name);
         } else setLoadError(r.data.error ?? "This invitation can't be used.");
       })
-      .catch(() => live && setLoadError("Couldn't reach the RealPass server."));
+      .catch(() => live && setLoadError("Couldn't reach the HallTempo server."));
     return () => {
       live = false;
     };
@@ -71,7 +71,7 @@ function InviteForm({ token }: { token: string }) {
       }
       setError(r.data.error ?? "Couldn't accept the invitation.");
     } catch {
-      setError("Couldn't reach the RealPass server.");
+      setError("Couldn't reach the HallTempo server.");
     }
     setBusy(false);
   };
@@ -97,7 +97,7 @@ function InviteForm({ token }: { token: string }) {
       <Button type="submit" className="h-11" disabled={busy}>
         {busy ? "Setting up…" : "Create my account"}
       </Button>
-      <p className="text-xs text-ink-3">This account is for {preview.schoolName} only. If you also use RealPass at another school, you have a separate account there.</p>
+      <p className="text-xs text-ink-3">This account is for {preview.schoolName} only. If you also use HallTempo at another school, you have a separate account there.</p>
     </form>
   );
 }

@@ -7,8 +7,8 @@ import { siteHref } from "@/site/links";
 import { ButtonLink, CheckList, Container } from "@/site/ui";
 
 export const metadata: Metadata = {
-  title: "Request a demo · RealPass",
-  description: "Ask for a RealPass walkthrough using your school's bell schedule, bathrooms and pass rules.",
+  title: "Request a demo · HallTempo",
+  description: "Ask for a HallTempo walkthrough using your school's bell schedule, bathrooms and pass rules.",
 };
 
 export default function RequestDemoPage() {

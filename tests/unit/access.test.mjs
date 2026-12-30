@@ -1,5 +1,5 @@
 // Every address of the API, one by one: who may use it, that it only accepts
-// requests from RealPass's own pages, what it does with nonsense and database
+// requests from HallTempo's own pages, what it does with nonsense and database
 // commands typed into text fields, and with another school's records.
 //
 // The lists below are written by hand on purpose. If the code and this file

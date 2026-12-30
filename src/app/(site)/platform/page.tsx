@@ -3,7 +3,7 @@ import { SiteHeader } from "@/site/header";
 import { CheckList, Container, FinalCta, Screenshot, SectionHeading } from "@/site/ui";
 
 export const metadata: Metadata = {
-  title: "Platform · RealPass",
+  title: "Platform · HallTempo",
   description: "Digital passes, automatic bathroom approvals, occupancy and congestion monitoring, staff dashboards, overdue alerts, hallway monitoring, reporting and administrator controls.",
 };
 
@@ -20,7 +20,7 @@ const SECTIONS: { id: string; eyebrow: string; title: string; body: string; poin
     id: "auto",
     eyebrow: "Automatic bathroom approval",
     title: "Approved in a second when there's room",
-    body: "RealPass checks school rules first, then compares the doorway count with the bathroom's limit. When there's room the pass starts right away; when the bathroom is full the student is told and the teacher can decide.",
+    body: "HallTempo checks school rules first, then compares the doorway count with the bathroom's limit. When there's room the pass starts right away; when the bathroom is full the student is told and the teacher can decide.",
     points: [
       "On or off for the whole school, and per bathroom",
       "Choose what happens when a bathroom is full: teacher decides, or the student waits",
@@ -57,7 +57,7 @@ const SECTIONS: { id: string; eyebrow: string; title: string; body: string; poin
     id: "hallways",
     eyebrow: "Hallway monitoring",
     title: "Spot traffic that passes don't explain",
-    body: "When doorway counts are well above normal but bathroom passes aren't, RealPass raises a reviewable alert so a staff member can look in. It never says who was there, and staff can check any student's pass code on the spot.",
+    body: "When doorway counts are well above normal but bathroom passes aren't, HallTempo raises a reviewable alert so a staff member can look in. It never says who was there, and staff can check any student's pass code on the spot.",
     points: ["Anonymous counts from public hallways only", "No cameras inside bathrooms, no facial recognition, no biometrics", "Alerts suggest a place to check, never a person to blame", "Unmonitored areas are never shown as monitored"],
     shot: { file: "cameras.jpg", alt: "Simulated hallway camera view at bathroom entrances showing anonymous dots crossing a count line." },
   },

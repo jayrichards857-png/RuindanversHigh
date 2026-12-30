@@ -1,6 +1,6 @@
 # Remaining vulnerabilities and risks
 
-What is still open, sorted by how serious it is. "Yours" means nobody but the owner of RealPass can do it.
+What is still open, sorted by how serious it is. "Yours" means nobody but the owner of HallTempo can do it.
 
 ## High: before any real student data
 
@@ -22,7 +22,7 @@ What is still open, sorted by how serious it is. "Yours" means nobody but the ow
 | R9 | Looking at records isn't written down, only changing them | You can't tell who read a student's passes | Decide with your first school whether they need it. It is a lot of extra data about staff |
 | R10 | No warning about unusual sign-ins | A stolen account is noticed late | Someone at the school looks at "People and sign-ins" weekly. Later: an email about a new device |
 | R11 | Passwords aren't compared with known leaks | People reuse leaked passwords | Two-step sign-in, or Google or Clever. Later: a check against a downloaded list, so that no password leaves the server |
-| R12 | A flood of requests | RealPass is down for a while | A hosting service or a service in front with flood protection. **Schools keep paper passes ready** |
+| R12 | A flood of requests | HallTempo is down for a while | A hosting service or a service in front with flood protection. **Schools keep paper passes ready** |
 | R13 | An erased student is still in older backups and named in the history | A family asks for everything to be gone | Backups end after 35 days, history after the school's retention time. Put this in the privacy policy |
 | R14 | The repository is public | Others study the code for weak points | Make it private in GitHub's settings. Nothing secret is in it either way |
 

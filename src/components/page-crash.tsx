@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 const STATIC = process.env.REALPASS_LINKS === "static";
 
-/** Shown instead of a white page when something in RealPass breaks. */
+/** Shown instead of a white page when something in HallTempo breaks. */
 export function PageCrash({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   useEffect(() => {
     console.error(error);

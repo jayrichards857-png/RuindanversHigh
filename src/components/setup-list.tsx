@@ -44,7 +44,7 @@ export function SetupList({ onNavigate }: { onNavigate: (v: View) => void }) {
   const waiting = people.filter((p) => p.joinedAt === null).length;
   const steps: { title: string; text: string; done: boolean; go: () => void; mark?: SetupMark }[] = [
     { title: "Check your school's name and time zone", text: "Class periods and pass times use this time zone.", done: marks.includes("school"), mark: "school", go: () => (openSection("preferences", "school"), onNavigate("preferences")) },
-    { title: "Check your bell schedule", text: "RealPass starts with an example schedule. Change the times to yours.", done: marks.includes("schedule"), mark: "schedule", go: () => (openSection("preferences", "schedules"), onNavigate("preferences")) },
+    { title: "Check your bell schedule", text: "HallTempo starts with an example schedule. Change the times to yours.", done: marks.includes("schedule"), mark: "schedule", go: () => (openSection("preferences", "schedules"), onNavigate("preferences")) },
     { title: "Check the bathrooms and other places", text: "Rename them, say where they are, and switch off the ones your building doesn't have.", done: marks.includes("places"), mark: "places", go: () => (openSection("building", "destinations"), onNavigate("building")) },
     { title: "Check the pass rules", text: "Time limits for each place, and how many students may be out at once.", done: marks.includes("rules"), mark: "rules", go: () => (openSection("preferences", "rules"), onNavigate("preferences")) },
     { title: "Add your teachers", text: teachers ? `${teachers} added.` : "One at a time, or all at once from a spreadsheet.", done: teachers > 0, go: () => onNavigate("people") },

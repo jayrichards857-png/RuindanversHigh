@@ -35,7 +35,7 @@ const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)}
 /** Says whether the mail server accepted it. Never throws: a mail problem must not undo what the person did. */
 export async function sendMail(m: Mail): Promise<boolean> {
   if (!mailReady()) return false;
-  const footer = "RealPass sends this only about your own account. Nobody from RealPass will ask for your password.";
+  const footer = "HallTempo sends this only about your own account. Nobody from HallTempo will ask for your password.";
   try {
     await transport().sendMail({
       from: process.env.MAIL_FROM,

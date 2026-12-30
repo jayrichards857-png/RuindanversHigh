@@ -117,7 +117,7 @@ describe("backups", () => {
     flipped[Math.floor(good.length / 2)] ^= 1;
     for (const bytes of [flipped, good.subarray(0, good.length - 500), Buffer.from("hello")]) {
       writeFileSync(bad, bytes);
-      await assert.rejects(checkBackup(bad, app.database.admin), /damaged|not a RealPass backup/);
+      await assert.rejects(checkBackup(bad, app.database.admin), /damaged|not a HallTempo backup/);
     }
     const key = process.env.REALPASS_BACKUP_KEY;
     process.env.REALPASS_BACKUP_KEY = randomBytes(32).toString("base64");

@@ -1,5 +1,5 @@
 /**
- * RealPass server administration.
+ * HallTempo server administration.
  *
  *   npm run db:migrate                      create or update the database (owner)
  *   npm run db:seed                         create the three demo schools (idempotent)

@@ -11,7 +11,7 @@ The last complete run, 22 December 2026, on synthetic data only. Repeat it with 
 | Known holes in packages (`npm audit`) | | 0 |
 | Keys and passwords in the code and its whole history (`gitleaks`) | | No real ones. One exception on the list: the example key printed in the two-step standard (RFC 6238), used by a test |
 
-**What this means:** what we thought of testing works. **What it doesn't mean:** that RealPass is secure or free of mistakes. The tests come from the same author as the code.
+**What this means:** what we thought of testing works. **What it doesn't mean:** that HallTempo is secure or free of mistakes. The tests come from the same author as the code.
 
 ## Unit and database tests
 

@@ -1,4 +1,4 @@
-// End-to-end check of the multi-school platform against a running RealPass
+// End-to-end check of the multi-school platform against a running HallTempo
 // server: the school picker, all three demo codes, isolation between schools,
 // persistence across browsers, Hallway Intelligence, a real school's
 // invitation and sign-in, every admin page, and the phone layout.
@@ -163,7 +163,7 @@ const SCHOOLS = [
     check('Twelve hallway and stairwell cameras, grouped by floor', (await watch.locator('article').count()) === 12 && (await watch.getByRole('group').count()) === 3);
     const wt = await watch.innerText();
     check('Watch areas include under-stairwell spaces', wt.includes('Under the east stairwell') && wt.includes('Under the west stairwell') && wt.includes('Back hallway by the gym'));
-    check('Camera wall says it is drawn, not video', wt.includes('Drawn by RealPass, not video') && (await watch.locator('svg[aria-label*="not video"]').count()) === 12);
+    check('Camera wall says it is drawn, not video', wt.includes('Drawn by HallTempo, not video') && (await watch.locator('svg[aria-label*="not video"]').count()) === 12);
     check('Staying-during-class tile', /Staying during class\s*[1-6]/.test(text));
     check('Stairwell group flagged for a walk-by', wt.includes('Flagged for a staff walk-by. A pattern, not a violation.'));
     await watch.getByRole('radio', { name: 'Second floor' }).click();

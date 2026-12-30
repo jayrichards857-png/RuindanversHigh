@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------
-   RealPass design tokens
+   HallTempo design tokens
    Navy sidebar, white workspace, restrained blue accent.
    Status colors are reserved for meaning (normal / busy / congested,
    overdue, approved) and always ship with an icon + label.

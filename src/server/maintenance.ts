@@ -1,5 +1,5 @@
 /**
- * Housekeeping that keeps RealPass's promises about how long things are kept.
+ * Housekeeping that keeps HallTempo's promises about how long things are kept.
  * Runs every hour inside the server (src/instrumentation.api.ts), or by hand
  * with `npm run maintenance`. Several servers can share one database: only
  * the first to ask in an hour does the work.

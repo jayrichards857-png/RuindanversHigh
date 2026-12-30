@@ -17,11 +17,11 @@ export const HEADERS: Record<string, string> = {
   "Strict-Transport-Security": "max-age=31536000",
   // Never guess a file's type: a file sent as text is not run as a script.
   "X-Content-Type-Options": "nosniff",
-  // No other site may show RealPass inside a frame and trick people into clicking (clickjacking). Older browsers; frame-ancestors covers the rest.
+  // No other site may show HallTempo inside a frame and trick people into clicking (clickjacking). Older browsers; frame-ancestors covers the rest.
   "X-Frame-Options": "DENY",
-  // Links to other sites do not tell them which RealPass page someone came from.
+  // Links to other sites do not tell them which HallTempo page someone came from.
   "Referrer-Policy": "same-origin",
-  // RealPass never uses these. Its camera data comes from the server, never from the device someone is using.
+  // HallTempo never uses these. Its camera data comes from the server, never from the device someone is using.
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), display-capture=()",
   // Windows opened from or by other sites cannot reach into this one.
   "Cross-Origin-Opener-Policy": "same-origin",
@@ -36,7 +36,7 @@ export const API_CSP = "default-src 'none'; frame-ancestors 'none'";
  * no script can be loaded from another site.
  *
  * 'strict-dynamic' is left out on purpose: it lets a running script load more
- * scripts from anywhere, which RealPass never needs. If the site ever serves
+ * scripts from anywhere, which HallTempo never needs. If the site ever serves
  * files that people upload, revisit 'self' here: such a file must not count
  * as one of our scripts.
  *

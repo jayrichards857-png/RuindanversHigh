@@ -6,8 +6,8 @@ import { COMPARE, CORE, ONBOARDING, PLANS, SUPPORT } from "@/site/pricing";
 import { ButtonLink, CheckList, Container, Faq, FinalCta, SectionHeading } from "@/site/ui";
 
 export const metadata: Metadata = {
-  title: "Pricing · RealPass",
-  description: "Proposed launch pricing for RealPass: Starter $250/month up to 500 students, School $500/month up to 1,000, Campus $1,000/month up to 2,500. Every plan includes the complete core platform.",
+  title: "Pricing · HallTempo",
+  description: "Proposed launch pricing for HallTempo: Starter $250/month up to 500 students, School $500/month up to 1,000, Campus $1,000/month up to 2,500. Every plan includes the complete core platform.",
 };
 
 export default function PricingPage() {
@@ -70,7 +70,7 @@ export default function PricingPage() {
 
         <section className="border-y border-line bg-canvas py-14" aria-labelledby="core-h">
           <Container className="grid gap-10 lg:grid-cols-[1fr_1.4fr]">
-            <SectionHeading id="core-h" eyebrow="Every plan" title="Included in every plan" intro="No plan is a cut-down version. Starter schools get the same core RealPass as Campus schools." />
+            <SectionHeading id="core-h" eyebrow="Every plan" title="Included in every plan" intro="No plan is a cut-down version. Starter schools get the same core HallTempo as Campus schools." />
             <CheckList items={CORE} />
           </Container>
         </section>
@@ -80,7 +80,7 @@ export default function PricingPage() {
             <SectionHeading id="compare-h" title="Compare plans" />
             <div className="mt-8 overflow-x-auto rounded-2xl border border-line">
               <table className="w-full min-w-[620px] text-left text-[15px]">
-                <caption className="sr-only">Features included in each RealPass plan</caption>
+                <caption className="sr-only">Features included in each HallTempo plan</caption>
                 <thead className="bg-canvas">
                   <tr>
                     <th scope="col" className="px-5 py-4 font-semibold text-ink-2">
@@ -137,7 +137,7 @@ export default function PricingPage() {
               id="extra-h"
               eyebrow="Priced separately"
               title="Hardware, installation and third-party costs"
-              intro="Plan prices cover the RealPass software and the support listed for each plan. These are quoted separately, only if you need them:"
+              intro="Plan prices cover the HallTempo software and the support listed for each plan. These are quoted separately, only if you need them:"
             />
             <CheckList
               items={[
@@ -154,13 +154,13 @@ export default function PricingPage() {
             <SectionHeading id="pfaq-h" eyebrow="Pricing questions" title="Good to know" />
             <Faq
               items={[
-                { q: "What counts as a student?", a: "Students enrolled at the school using RealPass. Pick the plan whose limit covers your enrollment. If you're close to a limit, talk to us." },
+                { q: "What counts as a student?", a: "Students enrolled at the school using HallTempo. Pick the plan whose limit covers your enrollment. If you're close to a limit, talk to us." },
                 {
                   q: "Does Starter include occupancy monitoring?",
                   a: "Starter shows bathroom availability and busy levels from active passes, and automatic approval checks pass limits. Live occupancy from doorway sensors needs a supported sensor integration, included from the School plan.",
                 },
                 { q: "Do we have to buy sensors?", a: "No. Every plan works without sensors. Sensors only add live occupancy counts, and they're priced separately." },
-                { q: "Is this the final price?", a: "These are proposed launch prices. They may change before RealPass launches. Any quote you receive will state the final price." },
+                { q: "Is this the final price?", a: "These are proposed launch prices. They may change before HallTempo launches. Any quote you receive will state the final price." },
                 { q: "What about several schools?", a: "Each school is priced on its own enrollment. For a district or a deployment above 2,500 students, contact us for pricing." },
               ]}
             />

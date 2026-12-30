@@ -17,7 +17,7 @@ import { HttpError } from "./errors";
 import { networkOf } from "./network";
 
 /** The actor for things done with the command line on the server itself. */
-export const SERVER_COMMAND = "RealPass server command";
+export const SERVER_COMMAND = "HallTempo server command";
 
 export const ROLE_NAME: Record<Role, string> = { student: "Student", teacher: "Teacher", monitor: "Hall monitor", admin: "Administrator" };
 

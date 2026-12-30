@@ -1,5 +1,5 @@
 /**
- * Simulated "RealPass AI" activity alerts.
+ * Simulated "HallTempo AI" activity alerts.
  *
  * Nothing here is real machine learning and nothing connects to a sensor. It
  * produces believable demonstration alerts from two kinds of input, kept
@@ -15,7 +15,7 @@ import { HALLWAY_SENSORS, getDestination } from "./school";
 import type { DemoState, OpsAlert } from "./types";
 
 const MIN = 60_000;
-export const AI_NAME = "RealPass AI (simulated)";
+export const AI_NAME = "HallTempo AI (simulated)";
 
 const ANON_TYPES: OpsAlert["type"][] = ["hallway-activity", "movement-pattern"];
 export const isAnonymousAlert = (a: OpsAlert) => ANON_TYPES.includes(a.type);

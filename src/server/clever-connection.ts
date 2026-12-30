@@ -1,10 +1,10 @@
 /**
  * What is special about a school's link to Clever. The rest is in connections.ts.
  *
- * Clever gives RealPass one key for a whole district. RealPass itself has to
+ * Clever gives HallTempo one key for a whole district. HallTempo itself has to
  * make sure that a school only ever gets its own people: whoever connects must
  * be staff at that school in Clever, or run the district there. An
- * administrator of one RealPass school can't choose somebody else's school.
+ * administrator of one HallTempo school can't choose somebody else's school.
  */
 import { str } from "@/lib/commands";
 import type { ConnectProblem } from "@/lib/providers";
@@ -56,7 +56,7 @@ export const cleverSource: PeopleSource<"clever", CleverAbout> = {
     // Only one to choose from: that is the one.
     const school = choice.school ?? (schools.length === 1 ? schools[0].id : null);
     const found = schools.find((s) => s.id === school);
-    if (school && !found) throw new HttpError(409, "Clever doesn't share that school with RealPass any more. A district administrator can check this in Clever.");
+    if (school && !found) throw new HttpError(409, "Clever doesn't share that school with HallTempo any more. A district administrator can check this in Clever.");
     const roster = school ? await cleverPeople(token, c.settings.district, school) : [];
     return { roster, about: { schools, school }, settings: { ...choice, school, schoolName: found?.name ?? "" } };
   },

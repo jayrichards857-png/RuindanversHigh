@@ -217,7 +217,7 @@ async function syncSchool<P extends Provider>(db: Db, schoolId: string, p: P): P
   try {
     read = await reading(db, schoolId, p, c, c.settings);
   } catch (e) {
-    await inSchool(db, schoolId, (t) => saveRun(t, p, started, false, "Automatic", { error: e instanceof HttpError ? e.message : "Something went wrong on the RealPass server. Nothing was changed." }));
+    await inSchool(db, schoolId, (t) => saveRun(t, p, started, false, "Automatic", { error: e instanceof HttpError ? e.message : "Something went wrong on the HallTempo server. Nothing was changed." }));
     if (!(e instanceof HttpError)) log.error("a nightly roster update failed", e, { school: schoolId });
     return "stopped";
   }

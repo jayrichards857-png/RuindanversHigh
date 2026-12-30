@@ -39,7 +39,7 @@ function RealConnections() {
       if (r.ok) setStatus(r.data);
       setError(r.ok ? null : (r.data.error ?? "Couldn't load this page."));
     } catch {
-      setError("Couldn't reach the RealPass server. Check your connection and try again.");
+      setError("Couldn't reach the HallTempo server. Check your connection and try again.");
     }
   }, []);
   useEffect(() => {
@@ -86,7 +86,7 @@ export function LinkedAccounts({ ways, hasPassword, onDone }: { ways: Provider[]
   const [ask, setAsk] = useState<Provider | null>(null);
   if (!ways.length) return null;
   return (
-    <Card title="Linked accounts" subtitle="Other ways to sign in to your RealPass account." icon={Link2}>
+    <Card title="Linked accounts" subtitle="Other ways to sign in to your HallTempo account." icon={Link2}>
       <ul className="divide-y divide-line text-sm">
         {ways.map((p) => (
           <li key={p} className="flex flex-wrap items-center gap-3 py-2">

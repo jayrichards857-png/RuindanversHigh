@@ -6,7 +6,7 @@ import { log } from "@/server/log";
 
 export const runtime = "nodejs";
 
-/** The kind of error and where in RealPass it happened. Emails and numbers are blanked: they could be somebody's. */
+/** The kind of error and where in HallTempo it happened. Emails and numbers are blanked: they could be somebody's. */
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max).replace(/\S+@\S+/g, "[email]").replace(/\d{4,}/g, "[number]").replace(/[\r\n]+/g, " ") : undefined);
 
 /** A page crashed in somebody's browser. Without this, only the person looking at it would know. */

@@ -5,7 +5,7 @@ import "@fontsource-variable/plus-jakarta-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "RealPass — School movement management",
+  title: "HallTempo — School movement management",
   description: "Digital hall passes with automatic bathroom approval, staff dashboards and privacy-conscious occupancy monitoring for schools.",
 };
 

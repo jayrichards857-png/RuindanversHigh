@@ -1,6 +1,6 @@
 # Architecture
 
-How RealPass is put together, why, and where to look. Written for someone who is taking over the code.
+How HallTempo is put together, why, and where to look. Written for someone who is taking over the code.
 
 ## The pieces
 
@@ -36,7 +36,7 @@ Files that end in `.api.ts` are left out of the offline preview, which has no se
 ## What happens when a teacher approves a pass
 
 1. The screen sends `POST /api/commands` with `{"type":"approve","passId":"P-1012"}` and its cookie.
-2. `src/server/http.ts` checks that the request comes from RealPass's own page and looks up the session. That gives the person, their role and **their school**.
+2. `src/server/http.ts` checks that the request comes from HallTempo's own page and looks up the session. That gives the person, their role and **their school**.
 3. `src/lib/commands.ts` checks the shape of the request.
 4. `src/server/schools.ts` opens a database transaction for that school, takes its turn (so two people can't overwrite each other), and loads the school's records.
 5. `src/server/commands.ts` decides whether this person may do this to this pass.

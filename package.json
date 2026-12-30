@@ -27,7 +27,7 @@
     "school:delete": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/realpass.ts delete-school"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/inter": "^6.0.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "lucide-react": "^1.95.0",
     "next": "16.5.3",
